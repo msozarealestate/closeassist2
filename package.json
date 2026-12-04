@@ -4,8 +4,14 @@
   "type": "module",
   "private": true,
   "description": "CloseAssist backend — contract upload + offer analysis via Claude",
-  "engines": { "node": ">=18" },
+  "engines": {
+    "node": ">=18"
+  },
   "dependencies": {
-    "@anthropic-ai/sdk": "^0.32.1"
+    "@anthropic-ai/sdk": "^0.32.1",
+    "@vercel/blob": "^2.9.0"
+  },
+  "scripts": {
+    "test": "node --test test/video.test.js"
   }
 }

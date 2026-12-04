@@ -1,0 +1,84 @@
+// POST /api/video — start a Listing Video render (Phase A private demo, owner only).
+// Validates, reserves the estimated cost against the persisted spend guard,
+// starts Gemini Omni 1.2 Flash in background mode, saves a job record, and
+// returns 202 { job_id } right away. The browser polls /api/video-job.
+import { estimateCents, guardLimits, JOB_TTL_SECONDS, MODEL_ID } from "../lib/video-config.js";
+import { validateVideoRequest, ValidationError } from "../lib/video-validate.js";
+import { buildPrompt } from "../lib/video-prompt.js";
+import { createGuard, GuardError } from "../lib/video-guard.js";
+import { STORAGE_NOT_CONFIGURED, saveJob } from "../lib/video-store.js";
+import { setCors, rejectUnlessOwner, defaultDeps, publicJob } from "../lib/video-http.js";
+import { finishJob } from "../lib/video-finish.js";
+
+export const config = { maxDuration: 60 };
+
+export function createVideoHandler(deps) {
+  return async function handler(req, res) {
+    setCors(req, res, "POST, OPTIONS");
+    if (req.method === "OPTIONS") return res.status(200).end();
+    if (req.method !== "POST") return res.status(405).json({ error: "Use POST." });
+    if (rejectUnlessOwner(req, res, deps.env)) return;
+
+    const cfg = deps.storageConfig();
+    if (!cfg.ok) return res.status(503).json({ error: STORAGE_NOT_CONFIGURED, code: "storage_not_configured", missing: cfg.missing });
+    if (!deps.hasProviderKey()) {
+      return res.status(503).json({ error: "GEMINI_API_KEY is not set on the server. Nothing was sent or charged.", code: "provider_not_configured" });
+    }
+
+    let input;
+    try {
+      const body = typeof req.body === "string" ? JSON.parse(req.body) : (req.body || {});
+      input = validateVideoRequest(body);
+    } catch (err) {
+      if (err instanceof ValidationError) return res.status(400).json({ error: err.message, code: err.code });
+      return res.status(400).json({ error: "Bad request body.", code: "bad_body" });
+    }
+
+    const redis = deps.makeRedis(cfg);
+    const guard = createGuard(redis);
+    const id = deps.newId();
+    const now = deps.now();
+    const cents = estimateCents(input.duration);
+
+    let reservation;
+    try {
+      reservation = await guard.reserve({ account: "owner", member: id, estimateCents: cents, now, ...guardLimits(deps.env) });
+    } catch (err) {
+      if (err instanceof GuardError) return res.status(err.status).json({ error: err.message, code: err.code });
+      return res.status(503).json({ error: "Video storage is unreachable right now. Nothing was sent or charged.", code: "storage_error" });
+    }
+
+    let started;
+    try {
+      started = await deps.makeProvider().startJob({
+        prompt: buildPrompt(input.prompt, input.images.length),
+        images: input.images, duration: input.duration, ratio: input.ratio, resolution: input.resolution,
+      });
+      if (started.status === "failed" || started.status === "cancelled") throw new Error(started.error || "Gemini refused the request.");
+    } catch (err) {
+      await guard.release(reservation).catch(() => {});
+      return res.status(502).json({
+        error: `The video service did not start the clip: ${err.message}. Your daily budget was refunded.`,
+        code: "provider_failed", refunded: true,
+      });
+    }
+
+    const job = {
+      id, account: "owner", model: MODEL_ID, providerId: started.id, status: "running",
+      duration: input.duration, ratio: input.ratio, resolution: input.resolution,
+      hasPeople: input.hasPeople, acknowledgements: input.acknowledgements,
+      prompt: input.prompt.slice(0, 2000), imageCount: input.images.length,
+      estimateCents: cents, reservation, refunded: false, createdAt: now, updatedAt: now,
+    };
+    try {
+      await saveJob(redis, job, JOB_TTL_SECONDS);
+      // Rare: Gemini returned the finished video inline already.
+      if (started.status === "succeeded") await finishJob({ job, result: started, redis, guard, deps, cfg });
+    } catch (err) {
+      return res.status(500).json({ error: `The clip started but could not be saved: ${err.message}`, code: "storage_error", job_id: id });
+    }
+    return res.status(202).json(publicJob(job));
+  };
+}
+
+export default createVideoHandler(defaultDeps());

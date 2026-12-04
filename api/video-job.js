@@ -1,0 +1,65 @@
+// GET /api/video-job?id=<job_id> — poll a Listing Video render (owner only).
+// Asks Gemini for the interaction status; on success copies the MP4 to Vercel
+// Blob and returns its URL; on failure refunds the spend reservation.
+import { JOB_EXPIRE_MS, JOB_TTL_SECONDS } from "../lib/video-config.js";
+import { createGuard } from "../lib/video-guard.js";
+import { STORAGE_NOT_CONFIGURED, loadJob, saveJob } from "../lib/video-store.js";
+import { setCors, rejectUnlessOwner, defaultDeps, publicJob } from "../lib/video-http.js";
+import { finishJob } from "../lib/video-finish.js";
+
+export const config = { maxDuration: 120 };
+
+const TERMINAL = new Set(["succeeded", "failed", "cancelled", "expired"]);
+
+export function createVideoJobHandler(deps) {
+  return async function handler(req, res) {
+    setCors(req, res, "GET, OPTIONS");
+    if (req.method === "OPTIONS") return res.status(200).end();
+    if (req.method !== "GET") return res.status(405).json({ error: "Use GET." });
+    if (rejectUnlessOwner(req, res, deps.env)) return;
+
+    const cfg = deps.storageConfig();
+    if (!cfg.ok) return res.status(503).json({ error: STORAGE_NOT_CONFIGURED, code: "storage_not_configured", missing: cfg.missing });
+
+    const id = String((req.query && req.query.id) || "");
+    if (!/^[A-Za-z0-9-]{8,64}$/.test(id)) return res.status(400).json({ error: "Missing or bad job id.", code: "bad_id" });
+
+    const redis = deps.makeRedis(cfg);
+    let job = await loadJob(redis, id);
+    if (!job || job.account !== "owner") return res.status(404).json({ error: "No such video job.", code: "not_found" });
+    if (TERMINAL.has(job.status)) return res.status(200).json(publicJob(job));
+
+    const now = deps.now();
+    if (now - job.createdAt > JOB_EXPIRE_MS) {
+      // Not refunded: Google may already have billed a render that never reported back.
+      job.status = "expired";
+      job.error = "The render took too long and was abandoned. It was not refunded in case Google billed it.";
+      job.updatedAt = now;
+      await saveJob(redis, job, JOB_TTL_SECONDS);
+      return res.status(200).json(publicJob(job));
+    }
+
+    // One finisher at a time, so two polls never double-upload or double-refund.
+    if (!(await redis.setNx(`lv:lock:${id}`, "1", 120))) return res.status(200).json(publicJob(job));
+    try {
+      let result;
+      try {
+        result = await deps.makeProvider().getJob(job.providerId);
+      } catch (err) {
+        // Transient lookup error: keep the job running; the browser polls again.
+        return res.status(200).json({ ...publicJob(job), note: "Status check failed; will retry." });
+      }
+      if (result.status !== "running") {
+        const guard = createGuard(redis);
+        job = await finishJob({ job, result, redis, guard, deps, cfg });
+      }
+      return res.status(200).json(publicJob(job));
+    } catch (err) {
+      return res.status(500).json({ ...publicJob(job), error: `Could not save the finished clip: ${err.message}`, code: "storage_error" });
+    } finally {
+      await redis.del(`lv:lock:${id}`).catch(() => {});
+    }
+  };
+}
+
+export default createVideoJobHandler(defaultDeps());

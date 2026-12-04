@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Listing Video — CloseAssist™</title>
+<meta name="robots" content="noindex" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=DM+Sans:opsz,wght@9..40,400;9..40,600;9..40,700&display=swap" rel="stylesheet" />
+<!--
+  Listing Video — Phase A private demo (owner login only).
+  Standalone page so it does not touch Muse's app build. It reuses the app's
+  login token (localStorage "closeassist-token") and language ("ca-lang").
+  See docs/LISTING_VIDEO.md → "Porting into the app build".
+-->
+<style>
+  :root { --ink:#2b2622; --paper:#faf6ef; --card:#fff; --amber:#e0703c; --amberDeep:#b34d24; --moss:#0e7c66; --line:#e9dfd0; --faint:#9c8d7c; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--paper); color:var(--ink); font-family:'DM Sans',system-ui,sans-serif; }
+  .wrap { max-width:760px; margin:0 auto; padding:18px 18px 60px; }
+  header { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:6px; }
+  a.back { color:var(--amberDeep); font-weight:700; text-decoration:none; font-size:14px; }
+  h1 { font-family:'Fraunces',serif; font-size:30px; margin:10px 0 4px; }
+  .sub { color:var(--faint); margin:0 0 18px; font-size:14.5px; line-height:1.5; }
+  .badge { display:inline-block; font-size:11.5px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; color:var(--moss); background:#e3f2ee; border-radius:999px; padding:3px 10px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:18px; margin-bottom:14px; box-shadow:0 1px 3px rgba(0,0,0,.04); }
+  label.h { display:block; font-weight:700; font-size:14px; margin:0 0 8px; }
+  .hint { color:var(--faint); font-size:12.5px; margin:6px 0 0; line-height:1.45; }
+  textarea, select { width:100%; font:inherit; font-size:15px; border:1.5px solid var(--line); border-radius:12px; padding:11px 12px; background:#fff; color:var(--ink); }
+  textarea { min-height:110px; resize:vertical; }
+  .row { display:flex; gap:12px; flex-wrap:wrap; }
+  .row > div { flex:1 1 180px; }
+  .drop { border:2px dashed var(--line); border-radius:14px; padding:18px; text-align:center; cursor:pointer; color:var(--faint); font-size:14px; }
+  .drop.over { border-color:var(--amber); background:#fff6f0; }
+  .thumbs { display:grid; grid-template-columns:repeat(auto-fill,minmax(96px,1fr)); gap:8px; margin-top:10px; }
+  .thumb { position:relative; border-radius:10px; overflow:hidden; aspect-ratio:4/3; background:#eee; }
+  .thumb img { width:100%; height:100%; object-fit:cover; display:block; }
+  .thumb span { position:absolute; left:6px; top:6px; background:rgba(0,0,0,.6); color:#fff; font-size:11px; font-weight:700; border-radius:6px; padding:1px 6px; }
+  .thumb button { position:absolute; right:4px; top:4px; border:none; border-radius:999px; width:24px; height:24px; background:rgba(0,0,0,.6); color:#fff; cursor:pointer; font-size:14px; line-height:24px; padding:0; }
+  .check { display:flex; gap:10px; align-items:flex-start; margin:10px 0; font-size:14px; line-height:1.45; }
+  .check input { width:18px; height:18px; margin-top:2px; accent-color:var(--amber); flex:none; }
+  .cost { display:flex; justify-content:space-between; align-items:baseline; font-size:15px; }
+  .cost b { font-size:22px; font-family:'Fraunces',serif; }
+  button.go { width:100%; font:inherit; font-size:16px; font-weight:700; color:#fff; background:var(--amber); border:none; border-radius:14px; padding:14px; cursor:pointer; margin-top:6px; }
+  button.go:disabled { background:var(--faint); cursor:default; }
+  .err { color:var(--amberDeep); font-size:14px; margin:10px 0 0; white-space:pre-wrap; }
+  .status { font-size:15px; display:flex; align-items:center; gap:10px; }
+  .spin { width:18px; height:18px; border:3px solid var(--line); border-top-color:var(--amber); border-radius:50%; animation:s 1s linear infinite; flex:none; }
+  @keyframes s { to { transform:rotate(360deg); } }
+  video { width:100%; border-radius:12px; background:#000; margin-top:10px; }
+  .actions { display:flex; gap:10px; margin-top:10px; flex-wrap:wrap; }
+  .actions a, .actions button { font:inherit; font-size:14px; font-weight:700; text-decoration:none; border-radius:12px; padding:10px 14px; border:1.5px solid var(--line); background:#fff; color:var(--ink); cursor:pointer; }
+  .actions a.primary { background:var(--moss); color:#fff; border-color:var(--moss); }
+  .lang { font:inherit; font-size:13px; font-weight:700; border:1.5px solid var(--line); background:#fff; border-radius:999px; padding:5px 12px; cursor:pointer; }
+  .gate { text-align:center; padding:30px 18px; }
+  .hidden { display:none !important; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <a class="back" href="/app.html" data-t="back">← Back to CloseAssist</a>
+    <button class="lang" id="lang" type="button">ES</button>
+  </header>
+  <h1 data-t="title">Listing Video</h1>
+  <p class="sub"><span class="badge" data-t="badge">Private demo</span> <span data-t="sub">Turn listing photos and a short direction into an AI video clip.</span></p>
+
+  <div id="gate" class="card gate hidden"></div>
+
+  <div id="form">
+    <div class="card">
+      <label class="h" data-t="photos">Listing photos (up to 6)</label>
+      <div class="drop" id="drop" tabindex="0" role="button"><span data-t="drop">Tap to add photos, or drop them here. JPEG, PNG, or WebP, under 10 MB each.</span></div>
+      <input type="file" id="file" accept="image/jpeg,image/png,image/webp" multiple class="hidden" />
+      <div class="thumbs" id="thumbs"></div>
+      <p class="hint" data-t="photoHint">Photos are resized in your browser before upload (no edits to what they show). Refer to them as Photo 1, Photo 2… in your direction.</p>
+    </div>
+
+    <div class="card">
+      <label class="h" for="prompt" data-t="direction">Direction</label>
+      <textarea id="prompt" maxlength="8000" data-tp="promptPh"></textarea>
+      <div class="row" style="margin-top:12px">
+        <div>
+          <label class="h" for="duration" data-t="length">Length</label>
+          <select id="duration"></select>
+        </div>
+        <div>
+          <label class="h" for="ratio" data-t="ratio">Shape</label>
+          <select id="ratio">
+            <option value="16:9" data-t="landscape">Landscape 16:9</option>
+            <option value="9:16" data-t="portrait">Portrait 9:16 (Reels / TikTok)</option>
+          </select>
+        </div>
+      </div>
+      <p class="hint" data-t="res">Quality: 720p. No voice or music is added.</p>
+    </div>
+
+    <div class="card">
+      <label class="check"><input type="checkbox" id="people" /> <span data-t="people">A real person appears in this clip (for example an agent or the sellers).</span></label>
+      <label class="check hidden" id="consentRow"><input type="checkbox" id="consent" /> <span data-t="consent">I have that person’s written consent to create an AI likeness of them (required under Illinois law), and the clip keeps them exactly as they appear.</span></label>
+      <label class="check"><input type="checkbox" id="noChanges" /> <span data-t="noChanges">The clip must not add, remove, or change any feature of the property. I will review it for changes before using it.</span></label>
+      <label class="check"><input type="checkbox" id="disclose" /> <span data-t="disclose">I will label this clip as AI-generated wherever I share it (NAR recommends disclosure).</span></label>
+    </div>
+
+    <div class="card">
+      <div class="cost"><span data-t="estimate">Estimated cost</span><b id="cost">$0.56</b></div>
+      <p class="hint" data-t="costHint">Billed by Google to the owner’s key (~$0.07 per second at 720p). A daily cap protects the account.</p>
+      <button class="go" id="go" type="button" disabled data-t="generate">Make the video</button>
+      <p class="err" id="err"></p>
+    </div>
+  </div>
+
+  <div id="result" class="card hidden">
+    <div class="status" id="status"></div>
+    <video id="player" class="hidden" controls playsinline></video>
+    <div class="actions">
+      <a id="download" class="primary hidden" target="_blank" rel="noopener" data-t="download">Download MP4</a>
+      <button id="again" type="button" class="hidden" data-t="again">Make another</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  var API_START = "/api/video", API_JOB = "/api/video-job", APP_CLIENT = "closeassist-web";
+  var DURATIONS = [4, 5, 6, 8, 10, 15], DEFAULT_DURATION = 8, PRICE = 0.07, MAX_FILES = 6;
+  var MAX_BYTES = 10 * 1024 * 1024, MAX_EDGE = 1600, POLL_MS = 8000, MAX_PAYLOAD = 4 * 1024 * 1024;
+  var T = {
+    en: { back:"← Back to CloseAssist", title:"Listing Video", badge:"Private demo", sub:"Turn listing photos and a short direction into an AI video clip.",
+      photos:"Listing photos (up to 6)", drop:"Tap to add photos, or drop them here. JPEG, PNG, or WebP, under 10 MB each.",
+      photoHint:"Photos are resized in your browser before upload (no edits to what they show). Refer to them as Photo 1, Photo 2… in your direction.",
+      direction:"Direction", promptPh:"Example: Slow camera glide along the kitchen island toward the window in Photo 1, then pan to the dining area in Photo 2.",
+      length:"Length", ratio:"Shape", landscape:"Landscape 16:9", portrait:"Portrait 9:16 (Reels / TikTok)", res:"Quality: 720p. No voice or music is added.",
+      people:"A real person appears in this clip (for example an agent or the sellers).",
+      consent:"I have that person’s written consent to create an AI likeness of them (required under Illinois law), and the clip keeps them exactly as they appear.",
+      noChanges:"The clip must not add, remove, or change any feature of the property. I will review it for changes before using it.",
+      disclose:"I will label this clip as AI-generated wherever I share it (NAR recommends disclosure).",
+      estimate:"Estimated cost", costHint:"Billed by Google to the owner’s key (~$0.07 per second at 720p). A daily cap protects the account.",
+      generate:"Make the video", working:"Sending…", download:"Download MP4", again:"Make another", sec:"seconds",
+      rendering:"Rendering your clip… this usually takes a few minutes. You can leave this page open.",
+      done:"Done. Review it for any changes to the property before sharing, and label it as AI-generated.",
+      failed:"The clip failed: ", refunded:" (the daily budget was refunded)", expired:"The render took too long and was stopped.",
+      needLogin:"Please log in to CloseAssist first.", openApp:"Open CloseAssist", ownerOnly:"Listing Video is a private demo for the account owner only.",
+      tooMany:"Up to 6 photos.", badType:" is not a JPEG, PNG, or WebP.", tooBig:" is over 10 MB.", payload:"These photos are too large together. Remove one and try again.",
+      sessionExpired:"Your session expired. Log in again in CloseAssist.", network:"Network problem. Check your connection and try again." },
+    es: { back:"← Volver a CloseAssist", title:"Video del listado", badge:"Demo privada", sub:"Convierte fotos del listado y una breve indicación en un video con IA.",
+      photos:"Fotos del listado (hasta 6)", drop:"Toca para agregar fotos o arrástralas aquí. JPEG, PNG o WebP, menos de 10 MB cada una.",
+      photoHint:"Las fotos se reducen en tu navegador antes de subirlas (sin cambiar lo que muestran). Refiérete a ellas como Foto 1, Foto 2… en tu indicación.",
+      direction:"Indicación", promptPh:"Ejemplo: La cámara avanza despacio junto a la isla de la cocina hacia la ventana de la Foto 1 y luego gira hacia el comedor de la Foto 2.",
+      length:"Duración", ratio:"Formato", landscape:"Horizontal 16:9", portrait:"Vertical 9:16 (Reels / TikTok)", res:"Calidad: 720p. No se agrega voz ni música.",
+      people:"En este video aparece una persona real (por ejemplo un agente o los vendedores).",
+      consent:"Tengo el consentimiento por escrito de esa persona para crear una imagen suya con IA (requerido por la ley de Illinois), y el video la mantiene tal como aparece.",
+      noChanges:"El video no debe agregar, quitar ni cambiar ninguna característica de la propiedad. Lo revisaré antes de usarlo.",
+      disclose:"Indicaré que este video fue generado con IA dondequiera que lo comparta (NAR recomienda divulgarlo).",
+      estimate:"Costo estimado", costHint:"Google lo cobra a la clave del propietario (~$0.07 por segundo en 720p). Un límite diario protege la cuenta.",
+      generate:"Crear el video", working:"Enviando…", download:"Descargar MP4", again:"Crear otro", sec:"segundos",
+      rendering:"Creando tu video… normalmente tarda unos minutos. Puedes dejar esta página abierta.",
+      done:"Listo. Revisa que no haya cambios en la propiedad antes de compartirlo e indica que fue generado con IA.",
+      failed:"El video falló: ", refunded:" (se devolvió el presupuesto diario)", expired:"El video tardó demasiado y se detuvo.",
+      needLogin:"Primero inicia sesión en CloseAssist.", openApp:"Abrir CloseAssist", ownerOnly:"Video del listado es una demo privada solo para el propietario de la cuenta.",
+      tooMany:"Hasta 6 fotos.", badType:" no es JPEG, PNG ni WebP.", tooBig:" pesa más de 10 MB.", payload:"Las fotos son demasiado grandes en conjunto. Quita una e inténtalo de nuevo.",
+      sessionExpired:"Tu sesión expiró. Vuelve a iniciar sesión en CloseAssist.", network:"Problema de red. Revisa tu conexión e inténtalo de nuevo." }
+  };
+  function ls(k) { try { return localStorage.getItem(k) || ""; } catch (e) { return ""; } }
+  function lsSet(k, v) { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch (e) {} }
+  var lang = ls("ca-lang") === "es" ? "es" : "en";
+  function t(k) { return (T[lang] && T[lang][k]) || T.en[k] || k; }
+  var $ = function (id) { return document.getElementById(id); };
+  var TOKEN = ls("closeassist-token");
+  var photos = []; // { name, dataUrl }
+  var pollTimer = null;
+
+  function applyLang() {
+    document.documentElement.lang = lang;
+    $("lang").textContent = lang === "es" ? "EN" : "ES";
+    document.querySelectorAll("[data-t]").forEach(function (el) { el.textContent = t(el.getAttribute("data-t")); });
+    document.querySelectorAll("[data-tp]").forEach(function (el) { el.placeholder = t(el.getAttribute("data-tp")); });
+    var sel = $("duration"), cur = sel.value || String(DEFAULT_DURATION);
+    sel.innerHTML = "";
+    DURATIONS.forEach(function (d) { var o = document.createElement("option"); o.value = d; o.textContent = d + " " + t("sec") + " — $" + (d * PRICE).toFixed(2); sel.appendChild(o); });
+    sel.value = cur;
+    refresh();
+  }
+  $("lang").onclick = function () { lang = lang === "es" ? "en" : "es"; lsSet("ca-lang", lang); applyLang(); };
+
+  function gate(msg) {
+    $("form").classList.add("hidden");
+    var g = $("gate"); g.classList.remove("hidden"); g.innerHTML = "";
+    var p = document.createElement("p"); p.textContent = msg; g.appendChild(p);
+    var a = document.createElement("a"); a.href = "/app.html"; a.className = "back"; a.textContent = t("openApp"); g.appendChild(a);
+  }
+
+  function refresh() {
+    var d = Number($("duration").value || DEFAULT_DURATION);
+    $("cost").textContent = "$" + (d * PRICE).toFixed(2);
+    $("consentRow").classList.toggle("hidden", !$("people").checked);
+    var ok = photos.length > 0 && $("prompt").value.trim().length > 0 && $("noChanges").checked && $("disclose").checked && (!$("people").checked || $("consent").checked);
+    $("go").disabled = !ok;
+  }
+  ["duration", "people", "consent", "noChanges", "disclose"].forEach(function (id) { $(id).addEventListener("change", refresh); });
+  $("prompt").addEventListener("input", refresh);
+
+  function renderThumbs() {
+    var box = $("thumbs"); box.innerHTML = "";
+    photos.forEach(function (p, i) {
+      var d = document.createElement("div"); d.className = "thumb";
+      var img = document.createElement("img"); img.src = p.dataUrl; img.alt = "Photo " + (i + 1);
+      var s = document.createElement("span"); s.textContent = (lang === "es" ? "Foto " : "Photo ") + (i + 1);
+      var x = document.createElement("button"); x.type = "button"; x.textContent = "×"; x.setAttribute("aria-label", "Remove");
+      x.onclick = function () { photos.splice(i, 1); renderThumbs(); refresh(); };
+      d.appendChild(img); d.appendChild(s); d.appendChild(x); box.appendChild(d);
+    });
+  }
+
+  // Downscale to fit Vercel's ~4.5 MB request limit. Only size changes; content does not.
+  function resize(file) {
+    return new Promise(function (resolve, reject) {
+      var url = URL.createObjectURL(file), img = new Image();
+      img.onload = function () {
+        var w = img.naturalWidth, h = img.naturalHeight, k = Math.min(1, MAX_EDGE / Math.max(w, h));
+        var c = document.createElement("canvas"); c.width = Math.round(w * k); c.height = Math.round(h * k);
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url);
+        resolve(c.toDataURL("image/jpeg", 0.85));
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error("decode")); };
+      img.src = url;
+    });
+  }
+
+  function addFiles(list) {
+    $("err").textContent = "";
+    var files = Array.prototype.slice.call(list || []);
+    var jobs = [];
+    files.forEach(function (f) {
+      if (photos.length + jobs.length >= MAX_FILES) { $("err").textContent = t("tooMany"); return; }
+      if (["image/jpeg", "image/png", "image/webp"].indexOf(f.type) < 0) { $("err").textContent = f.name + t("badType"); return; }
+      if (f.size > MAX_BYTES) { $("err").textContent = f.name + t("tooBig"); return; }
+      jobs.push(resize(f).then(function (dataUrl) { return { name: f.name, dataUrl: dataUrl }; }).catch(function () { $("err").textContent = f.name + t("badType"); return null; }));
+    });
+    Promise.all(jobs).then(function (r) { r.forEach(function (p) { if (p) photos.push(p); }); renderThumbs(); refresh(); });
+  }
+  var drop = $("drop");
+  drop.onclick = function () { $("file").click(); };
+  drop.onkeydown = function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("file").click(); } };
+  $("file").onchange = function (e) { addFiles(e.target.files); e.target.value = ""; };
+  drop.ondragover = function (e) { e.preventDefault(); drop.classList.add("over"); };
+  drop.ondragleave = function () { drop.classList.remove("over"); };
+  drop.ondrop = function (e) { e.preventDefault(); drop.classList.remove("over"); addFiles(e.dataTransfer.files); };
+
+  function headers() { return { "Content-Type": "application/json", "x-app-token": TOKEN, "x-app-client": APP_CLIENT }; }
+  function handleAuth(res, body) {
+    if (res.status === 401) { gate(t("sessionExpired")); return true; }
+    if (res.status === 403 && body && body.code === "owner_only") { gate(t("ownerOnly")); return true; }
+    return false;
+  }
+
+  function showStatus(kind, text) {
+    var s = $("status"); s.innerHTML = "";
+    if (kind === "running") { var sp = document.createElement("div"); sp.className = "spin"; s.appendChild(sp); }
+    var span = document.createElement("span"); span.textContent = text; s.appendChild(span);
+  }
+
+  function showJob(job) {
+    $("result").classList.remove("hidden");
+    if (job.status === "running") { showStatus("running", t("rendering")); return; }
+    lsSet("lv-last-job", "");
+    $("again").classList.remove("hidden");
+    if (job.status === "succeeded" && job.video_url) {
+      showStatus("done", t("done"));
+      $("player").src = job.video_url; $("player").classList.remove("hidden");
+      var dl = $("download"); dl.href = job.video_url + (job.video_url.indexOf("?") < 0 ? "?" : "&") + "download=1"; dl.classList.remove("hidden");
+    } else if (job.status === "expired") {
+      showStatus("err", t("expired"));
+    } else {
+      showStatus("err", t("failed") + (job.error || "") + (job.refunded ? t("refunded") : ""));
+    }
+  }
+
+  function poll(id) {
+    clearTimeout(pollTimer);
+    fetch(API_JOB + "?id=" + encodeURIComponent(id), { headers: headers(), cache: "no-store" })
+      .then(function (res) { return res.json().catch(function () { return {}; }).then(function (b) { return { res: res, b: b }; }); })
+      .then(function (r) {
+        if (handleAuth(r.res, r.b)) return;
+        if (r.b && r.b.status) showJob(r.b);
+        if (!r.b || !r.b.status || r.b.status === "running") pollTimer = setTimeout(function () { poll(id); }, POLL_MS);
+      })
+      .catch(function () { pollTimer = setTimeout(function () { poll(id); }, POLL_MS * 2); });
+  }
+
+  $("go").onclick = function () {
+    $("err").textContent = "";
+    var body = {
+      prompt: $("prompt").value.trim(),
+      duration: Number($("duration").value || DEFAULT_DURATION),
+      aspect_ratio: $("ratio").value, resolution: "720p",
+      images: photos.map(function (p) { return { data: p.dataUrl }; }),
+      has_people: $("people").checked,
+      acknowledgements: { no_property_changes: $("noChanges").checked, ai_disclosure: $("disclose").checked, people_consent: $("people").checked && $("consent").checked }
+    };
+    var json = JSON.stringify(body);
+    if (json.length > MAX_PAYLOAD) { $("err").textContent = t("payload"); return; }
+    $("go").disabled = true; $("go").textContent = t("working");
+    fetch(API_START, { method: "POST", headers: headers(), body: json })
+      .then(function (res) { return res.json().catch(function () { return {}; }).then(function (b) { return { res: res, b: b }; }); })
+      .then(function (r) {
+        $("go").textContent = t("generate");
+        if (handleAuth(r.res, r.b)) return;
+        if (r.res.status === 202 && r.b.job_id) {
+          lsSet("lv-last-job", r.b.job_id);
+          $("form").classList.add("hidden");
+          showJob(r.b);
+          if (r.b.status === "running") poll(r.b.job_id);
+        } else {
+          $("err").textContent = (r.b && r.b.error) || ("Error " + r.res.status);
+          refresh();
+        }
+      })
+      .catch(function () { $("go").textContent = t("generate"); $("err").textContent = t("network"); refresh(); });
+  };
+
+  $("again").onclick = function () {
+    clearTimeout(pollTimer); lsSet("lv-last-job", "");
+    $("result").classList.add("hidden"); $("player").classList.add("hidden"); $("player").removeAttribute("src");
+    $("download").classList.add("hidden"); $("again").classList.add("hidden");
+    $("form").classList.remove("hidden"); refresh();
+  };
+
+  applyLang();
+  if (!TOKEN) { gate(t("needLogin")); }
+  else if (ls("ca-acct") === "guest") { gate(t("ownerOnly")); }
+  else {
+    var last = ls("lv-last-job");
+    if (last) { $("form").classList.add("hidden"); showJob({ status: "running" }); poll(last); }
+  }
+})();
+</script>
+</body>
+</html>
