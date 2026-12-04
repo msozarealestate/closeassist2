@@ -4,7 +4,7 @@
 import { JOB_EXPIRE_MS, JOB_TTL_SECONDS } from "../lib/video-config.js";
 import { createGuard } from "../lib/video-guard.js";
 import { STORAGE_NOT_CONFIGURED, loadJob, saveJob } from "../lib/video-store.js";
-import { setCors, rejectUnlessOwner, defaultDeps, publicJob } from "../lib/video-http.js";
+import { setCors, rejectUnlessOwner, defaultDeps, publicJob, isOwnerRequest } from "../lib/video-http.js";
 import { finishJob } from "../lib/video-finish.js";
 
 export const config = { maxDuration: 120 };
@@ -17,6 +17,7 @@ export function createVideoJobHandler(deps) {
     if (req.method === "OPTIONS") return res.status(200).end();
     if (req.method !== "GET") return res.status(405).json({ error: "Use GET." });
     if (rejectUnlessOwner(req, res, deps.env)) return;
+    const ownerView = isOwnerRequest(req, deps.env);
 
     const cfg = deps.storageConfig();
     if (!cfg.ok) return res.status(503).json({ error: STORAGE_NOT_CONFIGURED, code: "storage_not_configured", missing: cfg.missing });
@@ -27,7 +28,7 @@ export function createVideoJobHandler(deps) {
     const redis = deps.makeRedis(cfg);
     let job = await loadJob(redis, id);
     if (!job || job.account !== "owner") return res.status(404).json({ error: "No such video job.", code: "not_found" });
-    if (TERMINAL.has(job.status)) return res.status(200).json(publicJob(job));
+    if (TERMINAL.has(job.status)) return res.status(200).json(publicJob(job, { owner: ownerView }));
 
     const now = deps.now();
     if (now - job.createdAt > JOB_EXPIRE_MS) {
@@ -36,26 +37,26 @@ export function createVideoJobHandler(deps) {
       job.error = "The render took too long and was abandoned. It was not refunded in case Google billed it.";
       job.updatedAt = now;
       await saveJob(redis, job, JOB_TTL_SECONDS);
-      return res.status(200).json(publicJob(job));
+      return res.status(200).json(publicJob(job, { owner: ownerView }));
     }
 
     // One finisher at a time, so two polls never double-upload or double-refund.
-    if (!(await redis.setNx(`lv:lock:${id}`, "1", 120))) return res.status(200).json(publicJob(job));
+    if (!(await redis.setNx(`lv:lock:${id}`, "1", 120))) return res.status(200).json(publicJob(job, { owner: ownerView }));
     try {
       let result;
       try {
         result = await deps.makeProvider().getJob(job.providerId);
       } catch (err) {
         // Transient lookup error: keep the job running; the browser polls again.
-        return res.status(200).json({ ...publicJob(job), note: "Status check failed; will retry." });
+        return res.status(200).json({ ...publicJob(job, { owner: ownerView }), note: "Status check failed; will retry." });
       }
       if (result.status !== "running") {
         const guard = createGuard(redis);
         job = await finishJob({ job, result, redis, guard, deps, cfg });
       }
-      return res.status(200).json(publicJob(job));
+      return res.status(200).json(publicJob(job, { owner: ownerView }));
     } catch (err) {
-      return res.status(500).json({ ...publicJob(job), error: `Could not save the finished clip: ${err.message}`, code: "storage_error" });
+      return res.status(500).json({ ...publicJob(job, { owner: ownerView }), error: `Could not save the finished clip: ${err.message}`, code: "storage_error" });
     } finally {
       await redis.del(`lv:lock:${id}`).catch(() => {});
     }

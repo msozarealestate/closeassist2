@@ -8,6 +8,7 @@ import { buildPrompt, HONEST_LISTING_PREFIX } from "../lib/video-prompt.js";
 import { buildBody, jobFromInteraction, createGeminiOmni } from "../lib/gemini-omni.js";
 import { storageConfig, STORAGE_NOT_CONFIGURED } from "../lib/video-store.js";
 import { estimateCents, displayCredits } from "../lib/video-config.js";
+import { publicJob } from "../lib/video-http.js";
 import {
   MemoryRedis, fakeProvider, makeDeps, mockReq, mockRes, validBody,
   ownerToken, guestToken, JPEG, PNG, WEBP, GIF,
@@ -204,6 +205,7 @@ describe("happy path", () => {
     assert.equal(res.body.status, "running");
     assert.equal(res.body.credits, 3);
     assert.equal(res.body.estimate_usd, undefined);
+    assert.equal(res.body.cost_usd, 0.56);
     assert.equal(res.body.resolution, "720p");
     const id = res.body.job_id;
 
@@ -352,6 +354,21 @@ describe("prompt + pricing", () => {
     assert.equal(displayCredits(8), 3);
     assert.equal(displayCredits(10), 4);
     assert.equal(displayCredits(4), 2);
+  });
+});
+
+describe("publicJob cost visibility", () => {
+  const job = { id: "job-1", status: "succeeded", videoUrl: "https://x/v.mp4", error: null, refunded: false, duration: 8, ratio: "16:9", resolution: "720p", createdAt: 1, estimateCents: 56 };
+  test("default view: credits only, no dollar cost anywhere", () => {
+    const v = publicJob(job);
+    assert.equal(v.credits, 3);
+    assert.equal(v.cost_usd, undefined);
+    assert.ok(!JSON.stringify(v).includes("0.56"));
+  });
+  test("owner view: credits plus the real cost", () => {
+    const v = publicJob(job, { owner: true });
+    assert.equal(v.credits, 3);
+    assert.equal(v.cost_usd, 0.56);
   });
 });
 

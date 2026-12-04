@@ -7,7 +7,7 @@ import { validateVideoRequest, ValidationError } from "../lib/video-validate.js"
 import { buildPrompt } from "../lib/video-prompt.js";
 import { createGuard, GuardError } from "../lib/video-guard.js";
 import { STORAGE_NOT_CONFIGURED, saveJob } from "../lib/video-store.js";
-import { setCors, rejectUnlessOwner, defaultDeps, publicJob } from "../lib/video-http.js";
+import { setCors, rejectUnlessOwner, defaultDeps, publicJob, isOwnerRequest } from "../lib/video-http.js";
 import { finishJob } from "../lib/video-finish.js";
 
 export const config = { maxDuration: 60 };
@@ -77,7 +77,7 @@ export function createVideoHandler(deps) {
     } catch (err) {
       return res.status(500).json({ error: `The clip started but could not be saved: ${err.message}`, code: "storage_error", job_id: id });
     }
-    return res.status(202).json(publicJob(job));
+    return res.status(202).json(publicJob(job, { owner: isOwnerRequest(req, deps.env) }));
   };
 }
 

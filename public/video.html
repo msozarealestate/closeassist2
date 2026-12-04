@@ -112,6 +112,7 @@
 
   <div id="result" class="card hidden">
     <div class="status" id="status"></div>
+    <p class="hint hidden" id="ownCost"></p>
     <video id="player" class="hidden" controls playsinline></video>
     <div class="actions">
       <a id="download" class="primary hidden" target="_blank" rel="noopener" data-t="download">Download MP4</a>
@@ -141,7 +142,7 @@
       generate:"Make the video", working:"Sending…", download:"Download MP4", again:"Make another", sec:"seconds", credits:"credits",
       rendering:"Rendering your clip… this usually takes a few minutes. You can leave this page open.",
       done:"Done. Review it for any changes to the property before sharing, and label it as AI-generated.",
-      failed:"The clip failed: ", refunded:" (the daily budget was refunded)", expired:"The render took too long and was stopped.",
+      failed:"The clip failed: ", ownCost:"Your cost: ~", refunded:" (the daily budget was refunded)", expired:"The render took too long and was stopped.",
       needLogin:"Please log in to CloseAssist first.", openApp:"Open CloseAssist", ownerOnly:"Listing Video is a private demo for the account owner only.",
       tooMany:"Up to 6 photos.", badType:" is not a JPEG, PNG, or WebP.", tooBig:" is over 10 MB.", payload:"These photos are too large together. Remove one and try again.",
       sessionExpired:"Your session expired. Log in again in CloseAssist.", network:"Network problem. Check your connection and try again." },
@@ -158,7 +159,7 @@
       generate:"Crear el video", working:"Enviando…", download:"Descargar MP4", again:"Crear otro", sec:"segundos", credits:"créditos",
       rendering:"Creando tu video… normalmente tarda unos minutos. Puedes dejar esta página abierta.",
       done:"Listo. Revisa que no haya cambios en la propiedad antes de compartirlo e indica que fue generado con IA.",
-      failed:"El video falló: ", refunded:" (se devolvió el presupuesto diario)", expired:"El video tardó demasiado y se detuvo.",
+      failed:"El video falló: ", ownCost:"Tu costo: ~", refunded:" (se devolvió el presupuesto diario)", expired:"El video tardó demasiado y se detuvo.",
       needLogin:"Primero inicia sesión en CloseAssist.", openApp:"Abrir CloseAssist", ownerOnly:"Video del listado es una demo privada solo para el propietario de la cuenta.",
       tooMany:"Hasta 6 fotos.", badType:" no es JPEG, PNG ni WebP.", tooBig:" pesa más de 10 MB.", payload:"Las fotos son demasiado grandes en conjunto. Quita una e inténtalo de nuevo.",
       sessionExpired:"Tu sesión expiró. Vuelve a iniciar sesión en CloseAssist.", network:"Problema de red. Revisa tu conexión e inténtalo de nuevo." }
@@ -265,6 +266,9 @@
 
   function showJob(job) {
     $("result").classList.remove("hidden");
+    var oc = $("ownCost");
+    if (job.cost_usd != null) { oc.textContent = t("ownCost") + "$" + Number(job.cost_usd).toFixed(2); oc.classList.remove("hidden"); }
+    else { oc.classList.add("hidden"); }
     if (job.status === "running") { showStatus("running", t("rendering")); return; }
     lsSet("lv-last-job", "");
     $("again").classList.remove("hidden");
