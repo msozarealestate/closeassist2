@@ -103,8 +103,8 @@
     </div>
 
     <div class="card">
-      <div class="cost"><span data-t="estimate">Estimated cost</span><b id="cost">$0.56</b></div>
-      <p class="hint" data-t="costHint">Billed by Google to the owner’s key (~$0.07 per second at 720p). A daily cap protects the account.</p>
+      <div class="cost"><span data-t="estimate">Credits</span><b id="cost">3</b></div>
+      <p class="hint" data-t="costHint">Credits are based on the video length — longer clips use more credits.</p>
       <button class="go" id="go" type="button" disabled data-t="generate">Make the video</button>
       <p class="err" id="err"></p>
     </div>
@@ -124,7 +124,8 @@
 (function () {
   "use strict";
   var API_START = "/api/video", API_JOB = "/api/video-job", APP_CLIENT = "closeassist-web";
-  var DURATIONS = [4, 5, 6, 8, 10, 15], DEFAULT_DURATION = 8, PRICE = 0.07, MAX_FILES = 6;
+  var DURATIONS = [4, 5, 6, 8, 10, 15], DEFAULT_DURATION = 8, MAX_FILES = 6;
+  function creditsFor(d) { return Math.max(1, Math.round(d * 0.4)); }
   var MAX_BYTES = 10 * 1024 * 1024, MAX_EDGE = 1600, POLL_MS = 8000, MAX_PAYLOAD = 4 * 1024 * 1024;
   var T = {
     en: { back:"← Back to CloseAssist", title:"Listing Video", badge:"Private demo", sub:"Turn listing photos and a short direction into an AI video clip.",
@@ -136,8 +137,8 @@
       consent:"I have that person’s written consent to create an AI likeness of them (required under Illinois law), and the clip keeps them exactly as they appear.",
       noChanges:"The clip must not add, remove, or change any feature of the property. I will review it for changes before using it.",
       disclose:"I will label this clip as AI-generated wherever I share it (NAR recommends disclosure).",
-      estimate:"Estimated cost", costHint:"Billed by Google to the owner’s key (~$0.07 per second at 720p). A daily cap protects the account.",
-      generate:"Make the video", working:"Sending…", download:"Download MP4", again:"Make another", sec:"seconds",
+      estimate:"Credits", costHint:"Credits are based on the video length — longer clips use more credits.",
+      generate:"Make the video", working:"Sending…", download:"Download MP4", again:"Make another", sec:"seconds", credits:"credits",
       rendering:"Rendering your clip… this usually takes a few minutes. You can leave this page open.",
       done:"Done. Review it for any changes to the property before sharing, and label it as AI-generated.",
       failed:"The clip failed: ", refunded:" (the daily budget was refunded)", expired:"The render took too long and was stopped.",
@@ -153,8 +154,8 @@
       consent:"Tengo el consentimiento por escrito de esa persona para crear una imagen suya con IA (requerido por la ley de Illinois), y el video la mantiene tal como aparece.",
       noChanges:"El video no debe agregar, quitar ni cambiar ninguna característica de la propiedad. Lo revisaré antes de usarlo.",
       disclose:"Indicaré que este video fue generado con IA dondequiera que lo comparta (NAR recomienda divulgarlo).",
-      estimate:"Costo estimado", costHint:"Google lo cobra a la clave del propietario (~$0.07 por segundo en 720p). Un límite diario protege la cuenta.",
-      generate:"Crear el video", working:"Enviando…", download:"Descargar MP4", again:"Crear otro", sec:"segundos",
+      estimate:"Créditos", costHint:"Los créditos dependen de la duración del video: los clips más largos usan más créditos.",
+      generate:"Crear el video", working:"Enviando…", download:"Descargar MP4", again:"Crear otro", sec:"segundos", credits:"créditos",
       rendering:"Creando tu video… normalmente tarda unos minutos. Puedes dejar esta página abierta.",
       done:"Listo. Revisa que no haya cambios en la propiedad antes de compartirlo e indica que fue generado con IA.",
       failed:"El video falló: ", refunded:" (se devolvió el presupuesto diario)", expired:"El video tardó demasiado y se detuvo.",
@@ -178,7 +179,7 @@
     document.querySelectorAll("[data-tp]").forEach(function (el) { el.placeholder = t(el.getAttribute("data-tp")); });
     var sel = $("duration"), cur = sel.value || String(DEFAULT_DURATION);
     sel.innerHTML = "";
-    DURATIONS.forEach(function (d) { var o = document.createElement("option"); o.value = d; o.textContent = d + " " + t("sec") + " — $" + (d * PRICE).toFixed(2); sel.appendChild(o); });
+    DURATIONS.forEach(function (d) { var o = document.createElement("option"); o.value = d; o.textContent = d + " " + t("sec") + " — " + creditsFor(d) + " " + t("credits"); sel.appendChild(o); });
     sel.value = cur;
     refresh();
   }
@@ -193,7 +194,7 @@
 
   function refresh() {
     var d = Number($("duration").value || DEFAULT_DURATION);
-    $("cost").textContent = "$" + (d * PRICE).toFixed(2);
+    $("cost").textContent = creditsFor(d);
     $("consentRow").classList.toggle("hidden", !$("people").checked);
     var ok = photos.length > 0 && $("prompt").value.trim().length > 0 && $("noChanges").checked && $("disclose").checked && (!$("people").checked || $("consent").checked);
     $("go").disabled = !ok;

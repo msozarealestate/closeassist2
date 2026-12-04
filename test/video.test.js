@@ -7,7 +7,7 @@ import { validateVideoRequest } from "../lib/video-validate.js";
 import { buildPrompt, HONEST_LISTING_PREFIX } from "../lib/video-prompt.js";
 import { buildBody, jobFromInteraction, createGeminiOmni } from "../lib/gemini-omni.js";
 import { storageConfig, STORAGE_NOT_CONFIGURED } from "../lib/video-store.js";
-import { estimateCents } from "../lib/video-config.js";
+import { estimateCents, displayCredits } from "../lib/video-config.js";
 import {
   MemoryRedis, fakeProvider, makeDeps, mockReq, mockRes, validBody,
   ownerToken, guestToken, JPEG, PNG, WEBP, GIF,
@@ -202,7 +202,8 @@ describe("happy path", () => {
     const res = await start(deps);
     assert.equal(res.statusCode, 202);
     assert.equal(res.body.status, "running");
-    assert.equal(res.body.estimate_usd, 0.56);
+    assert.equal(res.body.credits, 3);
+    assert.equal(res.body.estimate_usd, undefined);
     assert.equal(res.body.resolution, "720p");
     const id = res.body.job_id;
 
@@ -345,6 +346,12 @@ describe("prompt + pricing", () => {
     assert.equal(estimateCents(8), 56);
     assert.equal(estimateCents(6), 42);
     assert.equal(estimateCents(15), 105);
+  });
+  test("display credits hide the real cost (15s = 6 credits)", () => {
+    assert.equal(displayCredits(15), 6);
+    assert.equal(displayCredits(8), 3);
+    assert.equal(displayCredits(10), 4);
+    assert.equal(displayCredits(4), 2);
   });
 });
 
