@@ -103,7 +103,7 @@
     </div>
 
     <div class="card">
-      <div class="cost"><span data-t="estimate">Credits</span><b id="cost">4</b></div>
+      <div class="cost"><span data-t="estimate">Credits</span><b id="cost">5.5</b></div>
       <p class="hint" data-t="costHint">Credits are based on the video length — longer clips use more credits.</p>
       <button class="go" id="go" type="button" disabled data-t="generate">Make the video</button>
       <p class="err" id="err"></p>
@@ -126,7 +126,7 @@
   "use strict";
   var API_START = "/api/video", API_JOB = "/api/video-job", APP_CLIENT = "closeassist-web";
   var DURATIONS = [4, 5, 6, 8, 10, 15], DEFAULT_DURATION = 8, MAX_FILES = 6;
-  function creditsFor(d) { var T = { 4: 2, 5: 3, 6: 3, 8: 4, 10: 5, 15: 7 }; return T[d] != null ? T[d] : Math.max(1, Math.round(d * 0.5)); }
+  function creditsFor(d) { var T = { 4: 3, 5: 3.5, 6: 4, 8: 5.5, 10: 7, 15: 10.5 }; return T[d] != null ? T[d] : Math.max(0.5, Math.round(d * 0.7 * 2) / 2); }
   var MAX_BYTES = 10 * 1024 * 1024, MAX_EDGE = 1600, POLL_MS = 8000, MAX_PAYLOAD = 4 * 1024 * 1024;
   var T = {
     en: { back:"← Back to CloseAssist", title:"Listing Video", badge:"Private demo", sub:"Turn listing photos and a short direction into an AI video clip.",

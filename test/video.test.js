@@ -203,7 +203,7 @@ describe("happy path", () => {
     const res = await start(deps);
     assert.equal(res.statusCode, 202);
     assert.equal(res.body.status, "running");
-    assert.equal(res.body.credits, 4);
+    assert.equal(res.body.credits, 5.5);
     assert.equal(res.body.estimate_usd, undefined);
     assert.equal(res.body.cost_usd, 0.56);
     assert.equal(res.body.resolution, "720p");
@@ -350,10 +350,10 @@ describe("prompt + pricing", () => {
     assert.equal(estimateCents(15), 105);
   });
   test("display credits follow the owner's price ladder", () => {
-    assert.equal(displayCredits(15), 7);
-    assert.equal(displayCredits(10), 5);
-    assert.equal(displayCredits(8), 4);
-    assert.equal(displayCredits(4), 2);
+    assert.equal(displayCredits(15), 10.5);
+    assert.equal(displayCredits(10), 7);
+    assert.equal(displayCredits(8), 5.5);
+    assert.equal(displayCredits(4), 3);
   });
 });
 
@@ -361,13 +361,13 @@ describe("publicJob cost visibility", () => {
   const job = { id: "job-1", status: "succeeded", videoUrl: "https://x/v.mp4", error: null, refunded: false, duration: 8, ratio: "16:9", resolution: "720p", createdAt: 1, estimateCents: 56 };
   test("default view: credits only, no dollar cost anywhere", () => {
     const v = publicJob(job);
-    assert.equal(v.credits, 4);
+    assert.equal(v.credits, 5.5);
     assert.equal(v.cost_usd, undefined);
     assert.ok(!JSON.stringify(v).includes("0.56"));
   });
   test("owner view: credits plus the real cost", () => {
     const v = publicJob(job, { owner: true });
-    assert.equal(v.credits, 4);
+    assert.equal(v.credits, 5.5);
     assert.equal(v.cost_usd, 0.56);
   });
 });
