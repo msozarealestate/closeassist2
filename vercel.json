@@ -1,5 +1,13 @@
 {
   "functions": {
-    "api/analyze.js": { "maxDuration": 60 }
+    "api/analyze.js": {
+      "maxDuration": 60
+    },
+    "api/video.js": {
+      "maxDuration": 60
+    },
+    "api/video-job.js": {
+      "maxDuration": 120
+    }
   }
 }
