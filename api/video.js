@@ -14,6 +14,7 @@ import { finishJob } from "../lib/video-finish.js";
 import { displayCredits } from "../lib/video-config.js";
 import { billingStorageConfig, debit, refundDebit, getBalanceTenths } from "../lib/billing-store.js";
 import { creditsToTenths, tenthsToCredits } from "../lib/billing-config.js";
+import { accountStatus } from "../lib/accounts-store.js";
 
 export const config = { maxDuration: 60 };
 
@@ -54,6 +55,9 @@ export function createVideoHandler(deps) {
     if (account !== "owner") {
       if (!billingStorageConfig(deps.env).ok) {
         return res.status(503).json({ error: "Billing storage is not connected yet. Nothing was charged.", code: "billing_not_configured" });
+      }
+      if (account.startsWith("u_") && (await accountStatus(redis, account)) !== "active") {
+        return res.status(403).json({ error: "This account is not active. Contact the owner.", code: "account_not_active" });
       }
       const neededTenths = creditsToTenths(displayCredits(input.duration));
       const paid = await debit(redis, account, neededTenths, "video", id, now);
