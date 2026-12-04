@@ -1,10 +1,11 @@
-// GET /api/video-job?id=<job_id> — poll a Listing Video render (owner only).
+// GET /api/video-job?id=<job_id> — poll a Listing Video render (the
+// caller's own jobs only; owner-only until the agent rollout switch).
 // Asks Gemini for the interaction status; on success copies the MP4 to Vercel
 // Blob and returns its URL; on failure refunds the spend reservation.
 import { JOB_EXPIRE_MS, JOB_TTL_SECONDS } from "../lib/video-config.js";
 import { createGuard } from "../lib/video-guard.js";
 import { STORAGE_NOT_CONFIGURED, loadJob, saveJob } from "../lib/video-store.js";
-import { setCors, rejectUnlessOwner, defaultDeps, publicJob, isOwnerRequest } from "../lib/video-http.js";
+import { setCors, gateVideo, defaultDeps, publicJob, isOwnerRequest } from "../lib/video-http.js";
 import { finishJob } from "../lib/video-finish.js";
 
 export const config = { maxDuration: 120 };
@@ -16,8 +17,9 @@ export function createVideoJobHandler(deps) {
     setCors(req, res, "GET, OPTIONS");
     if (req.method === "OPTIONS") return res.status(200).end();
     if (req.method !== "GET") return res.status(405).json({ error: "Use GET." });
-    if (rejectUnlessOwner(req, res, deps.env)) return;
-    const ownerView = isOwnerRequest(req, deps.env);
+    const account = gateVideo(req, res, deps);
+    if (!account) return;
+    const ownerView = account === "owner";
 
     const cfg = deps.storageConfig();
     if (!cfg.ok) return res.status(503).json({ error: STORAGE_NOT_CONFIGURED, code: "storage_not_configured", missing: cfg.missing });
@@ -27,7 +29,7 @@ export function createVideoJobHandler(deps) {
 
     const redis = deps.makeRedis(cfg);
     let job = await loadJob(redis, id);
-    if (!job || job.account !== "owner") return res.status(404).json({ error: "No such video job.", code: "not_found" });
+    if (!job || job.account !== account) return res.status(404).json({ error: "No such video job.", code: "not_found" });
     if (TERMINAL.has(job.status)) return res.status(200).json(publicJob(job, { owner: ownerView }));
 
     const now = deps.now();

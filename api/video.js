@@ -1,4 +1,6 @@
-// POST /api/video — start a Listing Video render (Phase A private demo, owner only).
+// POST /api/video — start a Listing Video render. Owner-only while the
+// private demo runs; agent accounts join when VIDEO_ALLOW_AGENTS=1 and
+// pay credits per render (see lib/billing-store.js).
 // Validates, reserves the estimated cost against the persisted spend guard,
 // starts Gemini Omni 1.2 Flash in background mode, saves a job record, and
 // returns 202 { job_id } right away. The browser polls /api/video-job.
@@ -7,8 +9,11 @@ import { validateVideoRequest, ValidationError } from "../lib/video-validate.js"
 import { buildPrompt } from "../lib/video-prompt.js";
 import { createGuard, GuardError } from "../lib/video-guard.js";
 import { STORAGE_NOT_CONFIGURED, saveJob } from "../lib/video-store.js";
-import { setCors, rejectUnlessOwner, defaultDeps, publicJob, isOwnerRequest } from "../lib/video-http.js";
+import { setCors, gateVideo, defaultDeps, publicJob, isOwnerRequest } from "../lib/video-http.js";
 import { finishJob } from "../lib/video-finish.js";
+import { displayCredits } from "../lib/video-config.js";
+import { billingStorageConfig, debit, refundDebit, getBalanceTenths } from "../lib/billing-store.js";
+import { creditsToTenths, tenthsToCredits } from "../lib/billing-config.js";
 
 export const config = { maxDuration: 60 };
 
@@ -17,7 +22,8 @@ export function createVideoHandler(deps) {
     setCors(req, res, "POST, OPTIONS");
     if (req.method === "OPTIONS") return res.status(200).end();
     if (req.method !== "POST") return res.status(405).json({ error: "Use POST." });
-    if (rejectUnlessOwner(req, res, deps.env)) return;
+    const account = gateVideo(req, res, deps);
+    if (!account) return;
 
     const cfg = deps.storageConfig();
     if (!cfg.ok) return res.status(503).json({ error: STORAGE_NOT_CONFIGURED, code: "storage_not_configured", missing: cfg.missing });
@@ -40,10 +46,34 @@ export function createVideoHandler(deps) {
     const now = deps.now();
     const cents = estimateCents(input.duration);
 
+    // Agent accounts pay credits per render (the owner is exempt).
+    // Debit first: never consume budget or provider time for a render
+    // the balance cannot cover. Refunded if the start or reserve fails,
+    // and by finishJob if the provider later fails or cancels.
+    let billing = null;
+    if (account !== "owner") {
+      if (!billingStorageConfig(deps.env).ok) {
+        return res.status(503).json({ error: "Billing storage is not connected yet. Nothing was charged.", code: "billing_not_configured" });
+      }
+      const neededTenths = creditsToTenths(displayCredits(input.duration));
+      const paid = await debit(redis, account, neededTenths, "video", id, now);
+      if (!paid.ok) {
+        const balance = await getBalanceTenths(redis, account);
+        return res.status(402).json({
+          error: `Not enough credits for a ${input.duration}s video — it costs ${displayCredits(input.duration)} credits and your balance is ${tenthsToCredits(balance)}. Buy a credit pack to keep going.`,
+          code: "insufficient_credits",
+          balanceCredits: tenthsToCredits(balance),
+          neededCredits: displayCredits(input.duration),
+        });
+      }
+      billing = { account, tenths: neededTenths };
+    }
+
     let reservation;
     try {
-      reservation = await guard.reserve({ account: "owner", member: id, estimateCents: cents, now, ...guardLimits(deps.env) });
+      reservation = await guard.reserve({ account, member: id, estimateCents: cents, now, ...guardLimits(deps.env) });
     } catch (err) {
+      if (billing) await refundDebit(redis, account, id, deps.now()).catch(() => {});
       if (err instanceof GuardError) return res.status(err.status).json({ error: err.message, code: err.code });
       return res.status(503).json({ error: "Video storage is unreachable right now. Nothing was sent or charged.", code: "storage_error" });
     }
@@ -57,14 +87,15 @@ export function createVideoHandler(deps) {
       if (started.status === "failed" || started.status === "cancelled") throw new Error(started.error || "Gemini refused the request.");
     } catch (err) {
       await guard.release(reservation).catch(() => {});
+      if (billing) await refundDebit(redis, account, id, deps.now()).catch(() => {});
       return res.status(502).json({
-        error: `The video service did not start the clip: ${err.message}. Your daily budget was refunded.`,
+        error: `The video service did not start the clip: ${err.message}. ${billing ? "Your credits were refunded." : "Your daily budget was refunded."}`,
         code: "provider_failed", refunded: true,
       });
     }
 
     const job = {
-      id, account: "owner", model: MODEL_ID, providerId: started.id, status: "running",
+      id, account, ...(billing ? { billing } : {}), model: MODEL_ID, providerId: started.id, status: "running",
       duration: input.duration, ratio: input.ratio, resolution: input.resolution,
       hasPeople: input.hasPeople, acknowledgements: input.acknowledgements,
       prompt: input.prompt.slice(0, 2000), imageCount: input.images.length,

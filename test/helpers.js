@@ -11,6 +11,10 @@ export class MemoryRedis {
   async del(k) { this.kv.delete(k); return 1; }
   async incrBy(k, n) { const v = Number(this.kv.get(k) || 0) + n; this.kv.set(k, String(v)); return v; }
   async expire() { return 1; }
+  _l(k) { if (!this._lists) this._lists = new Map(); if (!this._lists.has(k)) this._lists.set(k, []); return this._lists.get(k); }
+  async lpush(k, v) { const a = this._l(k); a.unshift(v); return a.length; }
+  async lrange(k, start, stop) { return this._l(k).slice(start, stop + 1); }
+  async ltrim(k, start, stop) { const a = this._l(k); this._lists.set(k, a.slice(start, stop + 1)); return "OK"; }
   _z(k) { if (!this.z.has(k)) this.z.set(k, new Map()); return this.z.get(k); }
   async zadd(k, score, m) { this._z(k).set(m, score); return 1; }
   async zrem(k, m) { return this._z(k).delete(m) ? 1 : 0; }
