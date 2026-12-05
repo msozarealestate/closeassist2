@@ -19,8 +19,9 @@ import { normalizeListing, ListingError } from "../lib/listing-facts.js";
 import { SAMPLE_LISTING, SAMPLE_LABEL } from "../lib/launch-kit.js";
 import { DURATIONS, DEFAULT_DURATION, addonEstimateCents, guardLimits } from "../lib/video-config.js";
 import { createGuard, GuardError } from "../lib/video-guard.js";
-import { pricingSummary, buyPack, listPacks, PackError, tierById } from "../lib/video-pricing.js";
-import { billingStorageConfig } from "../lib/billing-store.js";
+import { pricingSummary } from "../lib/video-pricing.js";
+import { billingStorageConfig, getBalanceTenths } from "../lib/billing-store.js";
+import { tenthsToCredits } from "../lib/billing-config.js";
 import { setCors } from "../lib/video-http.js";
 import { STORAGE_NOT_CONFIGURED } from "../lib/video-store.js";
 import { accountStatus } from "../lib/accounts-store.js";
@@ -30,17 +31,17 @@ import {
   VOICES, LANGUAGES, ROOM_TYPES, STYLES, DEFAULT_STYLE, STAGED_LABEL, STAGED_LABEL_LONG, VOICEOVER_LABEL,
   DEFAULT_VOICE, voiceById, langOf, wordBudget, MAX_SCRIPT_CHARS,
 } from "../lib/video-studio-config.js";
-import { STAGING_RULES, stagingPrompt, isRoom, isStyle, verifyStagedResult, signReceipt, sha256 } from "../lib/video-staging.js";
+import { STAGING_RULES, stagingPrompt, isRoom, isStyle, verifyStagedResult, signReceipt, verifyReceipt, sha256 } from "../lib/video-staging.js";
 import { buildStudioPlan, resolveStudio, PlanError } from "../lib/video-export.js";
 import { defaultStudioDeps, gateVideo, takeCap, giveBackCap, capUsed } from "../lib/video-studio-http.js";
 import { PLATFORMS, PLATFORM_IDS, templateCaptions, writeCaptions, checkCaption } from "../lib/video-captions.js";
 import { normalizeBranding, getBranding, setBranding, publicBranding, BrandError, DEFAULT_COLORS } from "../lib/video-branding.js";
 import { createShare, MAX_SHARE_BYTES } from "../lib/share-store.js";
 import { loadJob } from "../lib/video-store.js";
-import { isPackSeconds, narrationTarget, mainSeconds } from "../lib/video-pack-config.js";
+import { isPackSeconds, narrationTarget, mainSeconds, MAX_PACK_IMAGES } from "../lib/video-pack-config.js";
 import { MOTIONS, DEFAULT_MOTION, FIX_LIMITS, FIX_POLICY } from "../lib/video-studio-config.js";
 
-export const config = { maxDuration: 120 }; // a 60-second pack narration takes the voice service a while
+export const config = { maxDuration: 120 }; // a 60-second narration takes the voice service a while
 
 const MAX_STAGE_BYTES = 3 * 1024 * 1024; // the staged copy travels back in the JSON response
 
@@ -48,7 +49,7 @@ const str = (v, n) => String(v ?? "").trim().slice(0, n);
 function readBody(req) {
   try { const b = typeof req.body === "string" ? JSON.parse(req.body) : (req.body || {}); return b && typeof b === "object" ? b : null; } catch { return null; }
 }
-// Narration length target in seconds. A 30/45/60 pack video is ONE video with ONE narration across all of it
+// Narration length target in seconds. A 30/45/60 full-length video is ONE video with ONE narration across all of it
 // (minus the crossfade overlaps, and leaving room so nothing is cut off), so the script targets that length.
 function durationOf(v) {
   if (isPackSeconds(v)) return narrationTarget(Number(v));
@@ -96,7 +97,6 @@ export function createVideoStudioHandler(deps) {
 
       // ---- paid-step helpers (real providers only; the stubs cost nothing) ----
       const live = !deps.providers.stub;
-      const packId = body.pack_id ? String(body.pack_id).slice(0, 64) : undefined;
       // Reserve the step's estimated dollars against the shared daily cap. -> { guard, reservation } | { fail: [status, body] }
       const reserveSpend = async (kind, opts) => {
         if (!live) return {};
@@ -123,20 +123,9 @@ export function createVideoStudioHandler(deps) {
           platforms: Object.fromEntries(PLATFORM_IDS.map((id) => [id, { label: PLATFORMS[id].label, limit: PLATFORMS[id].limit }])),
           motions: Object.fromEntries(Object.entries(MOTIONS).map(([k, v]) => [k, v.label])), default_motion: DEFAULT_MOTION,
           fix_limits: FIX_LIMITS, fix_policy: FIX_POLICY, default_colors: DEFAULT_COLORS,
-          live: !deps.providers.stub, pricing: pricingSummary(),
-          ...(owner ? {} : { packs: live ? await listPacks(redis, account, now()) : [] }),
+          live: !deps.providers.stub, pricing: pricingSummary(), owner,
+          ...(!owner && billingStorageConfig(deps.env).ok ? { balance_credits: tenthsToCredits(await getBalanceTenths(redis, account)) } : {}),
         });
-      }
-
-      // ---- full listing packs (credits) ----
-      if (action === "packs") return res.status(200).json({ pricing: pricingSummary(), live, packs: owner || !live ? [] : await listPacks(redis, account, now()) });
-      if (action === "pack_buy") {
-        if (owner) return res.status(400).json({ error: "The owner account does not pay credits, so there is nothing to buy.", code: "owner_exempt" });
-        if (!live) return res.status(409).json({ error: "Real AI is not switched on yet, so packs cannot be bought. Nothing was charged.", code: "not_live" });
-        if (!billingStorageConfig(deps.env).ok) return res.status(503).json({ error: "Billing storage is not connected yet. Nothing was charged.", code: "billing_not_configured" });
-        if (!tierById(String(body.tier || ""))) return res.status(400).json({ error: "Pick the 30, 45 or 60 second pack.", code: "bad_pack" });
-        try { return res.status(200).json({ pack: await buyPack(redis, { account, tierId: String(body.tier), newId: deps.newId, now: now() }) }); }
-        catch (err) { if (err instanceof PackError) return res.status(err.status).json({ error: err.message, code: err.code }); throw err; }
       }
 
       if (action === "script" || action === "check" || action === "voiceover") {
@@ -185,7 +174,14 @@ export function createVideoStudioHandler(deps) {
           return res.status(sp.fail[0]).json(sp.fail[1]);
         }
         const refId = deps.newId();
-        const paid = await deps.credits.charge({ account, kind: "voiceover", units: 1, refId, packId });
+        // One free redo is included with a paid voiceover: the receipt of the paid one (rid) can be handed back ONCE
+        // (body.redo_of) for a second try that costs no credits. The claim is released if the redo fails.
+        let redoClaim = null;
+        if (!owner && live && body.redo_of) {
+          const prev = verifyReceipt(secret, body.redo_of);
+          if (prev && prev.t === "vo" && prev.account === account && prev.rid && Number.isFinite(prev.iat) && now() - prev.iat <= 7 * 86400_000 && await redis.setNx(`vstudio:vo-redo:${prev.rid}`, "1", 8 * 86400)) redoClaim = prev.rid;
+        }
+        const paid = redoClaim ? { ok: true, via: "free_redo" } : await deps.credits.charge({ account, kind: "voiceover", units: 1, refId });
         if (!paid || paid.ok === false) {
           if (!owner) await giveBackCap(redis, { kind: "voiceover", account, now: now() });
           await releaseSpend(sp);
@@ -194,7 +190,8 @@ export function createVideoStudioHandler(deps) {
         const giveBack = async () => {
           if (!owner) await giveBackCap(redis, { kind: "voiceover", account, now: now() });
           await releaseSpend(sp);
-          await deps.credits.refund({ account, kind: "voiceover", units: 1, refId, packId }).catch(() => {});
+          if (redoClaim) await redis.del(`vstudio:vo-redo:${redoClaim}`).catch(() => {}); // the free redo is not used up by a failure
+          else await deps.credits.refund({ account, kind: "voiceover", units: 1, refId }).catch(() => {});
         };
         const fail = async (status, message, code) => { await giveBack(); return res.status(status).json({ error: `${message} Your daily allowance and credits were returned.`, code, refunded: true }); };
         let audio;
@@ -216,17 +213,19 @@ export function createVideoStudioHandler(deps) {
           catch (err) { return fail(502, "The narration could not be saved.", "storage_error"); }
         }
         const audioHash = sha256(audio.bytes);
-        const receipt = signReceipt(secret, { t: "vo", account, script_sha256: sha256(Buffer.from(script)), voice: voice.id, lang, words: wordCount(script), audio_sha256: audioHash, duration_sec: audio.durationSec, ...(audioUrl ? { audio_url: audioUrl } : {}), iat: now() });
+        const redoAvailable = !owner && live && !redoClaim && !audio.stub; // this one was paid for, so its free redo is still unused
+        const receipt = signReceipt(secret, { t: "vo", account, script_sha256: sha256(Buffer.from(script)), voice: voice.id, lang, words: wordCount(script), audio_sha256: audioHash, duration_sec: audio.durationSec, ...(audioUrl ? { audio_url: audioUrl } : {}), ...(redoAvailable ? { rid: refId } : {}), iat: now() });
         return res.status(200).json({
           audio: { mime: audio.mime, base64: audio.bytes.toString("base64"), duration_sec: audio.durationSec, sha256: audioHash, stub: !!audio.stub },
           voice: voice.id, lang, words: wordCount(script), label: VOICEOVER_LABEL, receipt,
+          charged: !owner && live && !redoClaim, free_redo: redoAvailable ? { available: true, redo_of: receipt } : { available: false, used: !!redoClaim },
           ...(audio.stub ? { notice: "Demo audio: the voice service is not connected yet, so this track is silent." } : {}),
         });
       }
 
       if (action === "stage") {
         const photo = Number(body.photo);
-        if (!Number.isInteger(photo) || photo < 1 || photo > 6) return res.status(400).json({ error: "Say which photo (1 to 6) this is.", code: "bad_photo_number" });
+        if (!Number.isInteger(photo) || photo < 1 || photo > MAX_PACK_IMAGES) return res.status(400).json({ error: `Say which photo (1 to ${MAX_PACK_IMAGES}) this is.`, code: "bad_photo_number" });
         if (body.acknowledged !== true) return res.status(400).json({ error: "Please confirm what virtual staging does and doesn't change.", code: "ack_staging" });
         const room = str(body.room, 20), style = str(body.style || DEFAULT_STYLE, 20);
         if (!isRoom(room)) return res.status(400).json({ error: "Pick the room type for this photo.", code: "bad_room" });
@@ -244,7 +243,7 @@ export function createVideoStudioHandler(deps) {
           return res.status(sp.fail[0]).json(sp.fail[1]);
         }
         const refId = deps.newId();
-        const paid = await deps.credits.charge({ account, kind: "staging", units: 1, refId, packId });
+        const paid = await deps.credits.charge({ account, kind: "staging", units: 1, refId });
         if (!paid || paid.ok === false) {
           if (!owner) await giveBackCap(redis, { kind: "staging", account, now: now() });
           await releaseSpend(sp);
@@ -253,7 +252,7 @@ export function createVideoStudioHandler(deps) {
         const giveBack = async () => {
           if (!owner) await giveBackCap(redis, { kind: "staging", account, now: now() });
           await releaseSpend(sp);
-          await deps.credits.refund({ account, kind: "staging", units: 1, refId, packId }).catch(() => {});
+          await deps.credits.refund({ account, kind: "staging", units: 1, refId }).catch(() => {});
         };
         let staged;
         try {
@@ -299,7 +298,7 @@ export function createVideoStudioHandler(deps) {
         const sp = await reserveSpend("captions");
         if (sp.fail) return res.status(sp.fail[0]).json(sp.fail[1]);
         const refId = deps.newId();
-        const paid = await deps.credits.charge({ account, kind: "captions", units: 1, refId, packId });
+        const paid = await deps.credits.charge({ account, kind: "captions", units: 1, refId });
         if (!paid || paid.ok === false) {
           await releaseSpend(sp);
           return res.status(402).json({ error: (paid && paid.error) || "Not enough credits for AI captions. The template captions are free.", code: (paid && paid.code) || "insufficient_credits" });
@@ -307,7 +306,7 @@ export function createVideoStudioHandler(deps) {
         const out = await writeCaptions(listing, { lang, agent, generate: (p) => deps.providers.generate({ ...p, kind: "captions" }) });
         // Charge only on success: if no AI caption survived the checks, the credit goes back.
         if (out.source !== "ai") {
-          await deps.credits.refund({ account, kind: "captions", units: 1, refId, packId }).catch(() => {});
+          await deps.credits.refund({ account, kind: "captions", units: 1, refId }).catch(() => {});
           await releaseSpend(sp);
           return res.status(200).json({ ...out, refunded: true });
         }

@@ -1,4 +1,4 @@
-// Full-length listing packs: 30 / 45 / 60 seconds as ONE stitched video.
+// Full-length videos: 30 / 45 / 60 seconds as ONE stitched video, bought on their own (video only) with credits.
 // Fakes only: a fake Omni provider, a fake composer / Sandbox, in-memory Redis and Blob. NO network, NO paid calls.
 // One test runs real ffmpeg locally (skipped if ffmpeg is missing) to check the crossfades.
 import { test, describe, before, after } from "node:test";
@@ -11,7 +11,7 @@ import { createVideoHandler } from "../api/video.js";
 import { createVideoJobHandler } from "../api/video-job.js";
 import { createVideoStudioHandler } from "../api/video-studio.js";
 import { createStudioProviders } from "../lib/video-studio-providers.js";
-import { createStudioCredits, buyPack, packStatus, PACK_TIERS } from "../lib/video-pricing.js";
+import { createStudioCredits, VIDEO_PRICES } from "../lib/video-pricing.js";
 import { creditTopup, getBalanceTenths } from "../lib/billing-store.js";
 import { packById } from "../lib/billing-config.js";
 import { estimateCents } from "../lib/video-config.js";
@@ -62,11 +62,11 @@ function world({ env = {}, getImpl, startImpl, composeImpl, lastFrameImpl, live 
   made.deps.credits = createStudioCredits({ live: true, getRedis: () => made.redis, now: () => made.deps._now });
   return { ...made, store, calls };
 }
+// Fund the account; `after` is the balance a started video of that length leaves behind (22 / 32 / 42 credits come out at start).
 async function fundAndBuy(w, tierId = "pack30") {
   await creditTopup(w.redis, "guest", packById("p150"), "seed", NOW);
   const before = await bal(w.redis);
-  const pack = await buyPack(w.redis, { account: "guest", tierId, newId: () => `pack-0000-${tierId}`, now: NOW });
-  return { pack, before, after: await bal(w.redis) };
+  return { before, after: before - VIDEO_PRICES.video[Number(tierId.replace("pack", ""))] * 10 };
 }
 async function start(w, body, token = guestToken()) { const res = mockRes(); await createVideoHandler(w.deps)(mockReq({ body, token }), res); return res; }
 async function poll(w, id, token = guestToken()) { const res = mockRes(); await createVideoJobHandler(w.deps)(mockReq({ method: "GET", query: { id }, token }), res); return res; }
@@ -75,7 +75,7 @@ async function pollUntil(w, id, done = (b) => b.status !== "running", max = 20) 
   for (let i = 0; i < max; i++) { last = await poll(w, id); assert.equal(last.statusCode, 200, JSON.stringify(last.body)); if (done(last.body)) return last.body; }
   throw new Error("still running: " + JSON.stringify(last.body));
 }
-const packBody = (seconds, over = {}) => validBody({ duration: seconds, images: photos(4), pack_id: `pack-0000-pack${seconds}`, ...over });
+const packBody = (seconds, over = {}) => validBody({ duration: seconds, images: photos(4), ...over });
 const tail = (url) => url.split("/").pop();
 
 describe("pack lengths, narration target and photo split (pure)", () => {
@@ -102,72 +102,67 @@ describe("pack lengths, narration target and photo split (pure)", () => {
   });
 });
 
-describe("starting a pack video", () => {
-  test("30s pack: one job, shot 1 starts with its own photos, the pack's video is taken, nothing is released yet", async () => {
-    const w = world(); const { pack, before, after } = await fundAndBuy(w);
-    assert.equal(before - after, 250);
+describe("starting a full-length video", () => {
+  test("30s: one job, shot 1 starts with its own photos, ONLY the video's 22 credits are taken, nothing is released yet", async () => {
+    const w = world(); const { before, after } = await fundAndBuy(w);
     const r = await start(w, packBody(30));
     assert.equal(r.statusCode, 202, JSON.stringify(r.body));
-    assert.equal(r.body.status, "running"); assert.equal(r.body.pack_video, true); assert.equal(r.body.video_url, null); assert.equal(r.body.credits, null);
+    assert.equal(r.body.status, "running"); assert.equal(r.body.pack_video, true); assert.equal(r.body.video_url, null); assert.equal(r.body.credits, 22);
     assert.deepEqual(r.body.progress, { shots_total: 2, shots_done: 0, stage: "shots", main_seconds: 29.6 });
     assert.equal(w.calls.start.length, 1);
     const s = w.calls.start[0];
     assert.equal(s.duration, 15); assert.equal(s.resolution, "720p"); assert.equal(s.images.length, 2);
     assert.deepEqual(s.images.map((i) => i.bytes.toString()), [jpegN(1).toString(), jpegN(2).toString()]);
     assert.match(s.prompt, /shot 1 of 2 of ONE continuous/);
-    assert.equal((await packStatus(w.redis, "guest", pack.id, NOW)).remaining.video_seconds, 0);
-    assert.equal(await bal(w.redis), after); // no new charge: the pack was paid for at purchase
+    assert.equal(before - (await bal(w.redis)), 220); assert.equal(await bal(w.redis), after); // video only: no voiceover, photos or captions bundled in
     assert.equal(await spent(w.redis), 2 * PER_CLIP);
     assert.ok(w.uploads.some((u) => /-s2-p3\.jpg$/.test(u.path)) && w.uploads.some((u) => /-s2-p4\.jpg$/.test(u.path))); // shot 2's photos wait in Blob
     assert.equal(w.calls.compose.length, 0);
   });
-  test("pack required, right length, not expired, one video per pack", async () => {
-    const w = world(); const { pack } = await fundAndBuy(w);
-    assert.equal((await start(w, validBody({ duration: 30, images: photos(2) }))).body.code, "pack_required");
-    assert.equal((await start(w, packBody(45))).body.code, "pack_not_found");
-    await creditTopup(w.redis, "guest", packById("p150"), "seed2", NOW);
-    await buyPack(w.redis, { account: "guest", tierId: "pack45", newId: () => "pack-0000-pack45", now: NOW });
-    const wrong = await start(w, packBody(30, { pack_id: "pack-0000-pack45" }));
-    assert.equal(wrong.statusCode, 400); assert.equal(wrong.body.code, "pack_length"); assert.match(wrong.body.error, /45-second/);
-    assert.equal((await start(w, packBody(30))).statusCode, 202);
-    const again = await start(w, packBody(30));
-    assert.equal(again.statusCode, 402); assert.equal(again.body.code, "pack_exhausted"); assert.match(again.body.error, /already made/);
-    const old = world(); w.deps._now = NOW; old.deps._now = NOW + 31 * 86400_000; // expired: another world sharing nothing, so rebuild
-    await creditTopup(old.redis, "guest", packById("p150"), "s", NOW); await buyPack(old.redis, { account: "guest", tierId: "pack30", newId: () => "pack-0000-pack30", now: NOW });
-    assert.equal((await start(old, packBody(30))).body.code, "pack_expired");
-    assert.equal(pack.id, "pack-0000-pack30");
+  test("each length costs its own price (22 / 32 / 42), nothing else, and a stale pack_id is simply ignored", async () => {
+    for (const secs of [30, 45, 60]) {
+      const w = world(); const { before } = await fundAndBuy(w, `pack${secs}`);
+      const r = await start(w, packBody(secs, { pack_id: "pack-0000-old" }));
+      assert.equal(r.statusCode, 202, JSON.stringify(r.body));
+      assert.equal(before - (await bal(w.redis)), VIDEO_PRICES.video[secs] * 10); assert.equal(r.body.credits, VIDEO_PRICES.video[secs]);
+    }
+    assert.deepEqual([22, 32, 42], [30, 45, 60].map((d) => VIDEO_PRICES.video[d]));
   });
-  test("a short render can't use a pack; the 4-15 second ladder still works as before", async () => {
+  test("not enough credits: 402 with the price, nothing charged, nothing rendered; no purchase needed first", async () => {
+    const w = world(); await creditTopup(w.redis, "guest", packById("p20"), "seed", NOW); // 20 credits
+    const r = await start(w, packBody(30));
+    assert.equal(r.statusCode, 402); assert.equal(r.body.code, "insufficient_credits"); assert.match(r.body.error, /30-second video costs 22 credits and your balance is 20/);
+    assert.equal(await bal(w.redis), 200); assert.equal(w.calls.start.length, 0); assert.equal(await spent(w.redis), 0);
+  });
+  test("a short render still follows the 4-15 second ladder", async () => {
     const w = world(); await fundAndBuy(w);
-    const r = await start(w, validBody({ duration: 15, pack_id: "pack-0000-pack30" }));
-    assert.equal(r.statusCode, 400); assert.equal(r.body.code, "pack_length");
     const ladder = await start(w, validBody({ duration: 8 }));
-    assert.equal(ladder.statusCode, 202); assert.equal(ladder.body.pack_video, undefined);
+    assert.equal(ladder.statusCode, 202); assert.equal(ladder.body.pack_video, undefined); assert.equal(ladder.body.credits, 5.5);
   });
-  test("owner needs no pack and is never charged; the finishing step must be switched on; too many photos are refused", async () => {
+  test("owner is never charged; the finishing step must be switched on; too many photos are refused", async () => {
     const w = world(); await fundAndBuy(w);
-    const o = await start(w, packBody(30, { pack_id: undefined }), ownerToken());
+    const o = await start(w, packBody(30), ownerToken());
     assert.equal(o.statusCode, 202, JSON.stringify(o.body)); assert.equal(o.body.pack_video, true);
     assert.equal((await loadJob(w.redis, o.body.job_id)).billing, undefined);
     const off = world({ live: false }); await fundAndBuy(off);
     const r = await start(off, packBody(30));
     assert.equal(r.statusCode, 503); assert.equal(r.body.code, "compose_not_live");
-    assert.equal((await packStatus(off.redis, "guest", "pack-0000-pack30", NOW)).remaining.video_seconds, 30); assert.equal(off.calls.start.length, 0);
-    const many = await start(w, packBody(60, { images: photos(11), pack_id: undefined }), ownerToken());
+    assert.equal(await bal(off.redis), 2000); assert.equal(off.calls.start.length, 0);
+    const many = await start(w, packBody(60, { images: photos(11) }), ownerToken());
     assert.equal(many.statusCode, 400); assert.equal(many.body.code, "too_many_images");
   });
-  test("the daily cap must fit the WHOLE pack: otherwise nothing starts and the pack is untouched", async () => {
+  test("the daily cap must fit the WHOLE video: otherwise nothing starts and nothing is charged", async () => {
     const w = world({ env: { VIDEO_DAILY_SPEND_CAP_USD: "2" } }); await fundAndBuy(w, "pack60");
     const r = await start(w, packBody(60));
     assert.equal(r.statusCode, 402); assert.equal(r.body.code, "daily_cap");
     assert.equal(w.calls.start.length, 0); assert.equal(await spent(w.redis), 0);
-    assert.equal((await packStatus(w.redis, "guest", "pack-0000-pack60", NOW)).remaining.video_seconds, 60);
+    assert.equal(await bal(w.redis), 2000);
   });
-  test("a refused first shot starts nothing: the pack and the budget are untouched", async () => {
+  test("a refused first shot starts nothing: the credits and the budget come straight back", async () => {
     const w = world({ startImpl: () => { throw new Error("refused"); } }); await fundAndBuy(w);
     const r = await start(w, packBody(30));
     assert.equal(r.statusCode, 502); assert.equal(r.body.refunded, true);
-    assert.equal((await packStatus(w.redis, "guest", "pack-0000-pack30", NOW)).remaining.video_seconds, 30);
+    assert.equal(await bal(w.redis), 2000);
     assert.equal(await spent(w.redis), 0);
   });
 });
@@ -197,8 +192,7 @@ describe("rendering the shots and stitching ONE video", () => {
     assert.equal(done.body.video_url, "https://blob.example/listing-video/" + id + "-final.mp4");
     assert.doesNotMatch(JSON.stringify(done.body), /clip\d|-frame|-s2-p/); // no single shot, frame or photo address ever reaches the page
     assert.equal(done.body.pack_video, true); assert.equal(done.body.refunded, false);
-    assert.equal(await bal(w.redis), after); // the pack stays charged: the final file exists
-    assert.equal((await packStatus(w.redis, "guest", "pack-0000-pack30", NOW)).void, false);
+    assert.equal(await bal(w.redis), after); // the video stays charged: the final file exists
     // polling again changes nothing
     const again = await poll(w, id); assert.equal(again.body.video_url, done.body.video_url); assert.equal(w.calls.compose.length, 1);
   });
@@ -209,7 +203,7 @@ describe("rendering the shots and stitching ONE video", () => {
     const stagedHash = sha256(Buffer.from(imgs[4].data, "base64"));
     const rec = signReceipt(SECRET, { t: "stage", account: "guest", photo: 5, original_sha256: "o".repeat(64), staged_sha256: stagedHash, room: "living", style: "neutral", iat: NOW });
     const vo = signReceipt(SECRET, { t: "vo", account: "guest", voice: "warm", lang: "en", words: 120, audio_sha256: "x", duration_sec: 57.5, audio_url: "https://blob.example/n.wav", iat: NOW });
-    const body = packBody(60, { images: imgs, pack_id: "pack-0000-pack60", studio: { lang: "en", staged: [{ photo: 5, receipt: rec }], acknowledgements: { virtual_staging: true }, voiceover_receipt: vo, end_slate: true } });
+    const body = packBody(60, { images: imgs, studio: { lang: "en", staged: [{ photo: 5, receipt: rec }], acknowledgements: { virtual_staging: true }, voiceover_receipt: vo, end_slate: true } });
     const r = await start(w, body);
     assert.equal(r.statusCode, 202, JSON.stringify(r.body));
     assert.equal(r.body.virtually_staged, true); assert.equal(r.body.download_blocked, "virtually_staged_label_pending"); assert.equal(r.body.video_url, null);
@@ -232,11 +226,11 @@ describe("rendering the shots and stitching ONE video", () => {
     assert.equal(done.body.video_url, done.body.finishing_plan && (await loadJob(w.redis, id)).studio.composed_url);
   });
   test("a narration longer than the stitched video is refused up front; nothing is taken", async () => {
-    const w = world(); await fundAndBuy(w);
+    const w = world(); const { before } = await fundAndBuy(w);
     const vo = signReceipt(SECRET, { t: "vo", account: "guest", voice: "warm", lang: "en", words: 120, audio_sha256: "x", duration_sec: 31, audio_url: "https://blob.example/n.wav", iat: NOW });
     const r = await start(w, packBody(30, { studio: { lang: "en", voiceover_receipt: vo } }));
     assert.equal(r.statusCode, 400); assert.equal(r.body.code, "voiceover_too_long");
-    assert.equal((await packStatus(w.redis, "guest", "pack-0000-pack30", NOW)).remaining.video_seconds, 30); assert.equal(w.calls.start.length, 0);
+    assert.equal(await bal(w.redis), before); assert.equal(w.calls.start.length, 0);
   });
   test("PACK_CHAIN_FRAMES=0: every shot renders from its own photos (no frame grabs), all started right away", async () => {
     const w = world({ env: { PACK_CHAIN_FRAMES: "0" } }); await fundAndBuy(w, "pack45");
@@ -265,27 +259,24 @@ describe("rendering the shots and stitching ONE video", () => {
   });
 });
 
-describe("failure: the whole pack is refunded and nothing partial is ever released", () => {
-  test("a shot fails -> job failed, pack refunded and voided, unused spend released, no stitch, no video address", async () => {
+describe("failure: the video is refunded and nothing partial is ever released", () => {
+  test("a shot fails -> job failed, the video's credits refunded, unused spend released, no stitch, no video address", async () => {
     let n = 0;
     const w = world({ getImpl: (id) => (++n === 1 ? { id, status: "succeeded", videoBytes: Buffer.from("MP4:" + id) } : { id, status: "failed", error: "content policy" }) });
     const { before } = await fundAndBuy(w);
     const id = (await start(w, packBody(30))).body.job_id;
     const b = await pollUntil(w, id);
     assert.equal(b.status, "failed"); assert.equal(b.refunded, true); assert.equal(b.video_url, null);
-    assert.match(b.error, /Shot 2 of 2 failed/); assert.match(b.error, /Your pack was refunded/);
-    assert.equal(await bal(w.redis), before); // all 25 credits are back
-    const ps = await packStatus(w.redis, "guest", "pack-0000-pack30", NOW); assert.equal(ps.void, true);
+    assert.match(b.error, /Shot 2 of 2 failed/); assert.match(b.error, /Your credits for the video were refunded/);
+    assert.equal(await bal(w.redis), before); // all 22 credits are back
     assert.equal(w.calls.compose.length, 0);
     assert.equal(await spent(w.redis), PER_CLIP); // shot 1 was rendered (kept); shot 2 never produced a clip (released)
     assert.doesNotMatch(JSON.stringify(b), /clip\d/);
-    // a refund happens once; a voided pack can't be used again
-    await poll(w, id); assert.equal(await bal(w.redis), before);
-    assert.equal((await start(w, packBody(30))).body.code, "pack_refunded");
-    const t = mockRes(); await createVideoStudioHandler(w.deps)(mockReq({ body: { action: "captions", ai: true, agent: {}, listing: { ...SAMPLE_LISTING }, lang: "en", pack_id: "pack-0000-pack30" }, token: guestToken() }), t);
-    assert.ok(t.statusCode >= 400 && t.statusCode < 500, JSON.stringify(t.body));
+    // a refund happens once, and the account can simply try again (nothing is "voided")
+    await poll(w, id); await poll(w, id); assert.equal(await bal(w.redis), before);
+    assert.equal((await start(w, packBody(30))).statusCode, 202); assert.equal(await bal(w.redis), before - 220);
   });
-  test("the stitch fails: the same 3 tries as before, then the whole pack is refunded; the unlabeled shots never get an address", async () => {
+  test("the stitch fails: the same 3 tries as before, then the video is refunded; the unlabeled shots never get an address", async () => {
     const w = world({ composeImpl: () => { throw new ComposeError("ffmpeg exploded"); } });
     const { before } = await fundAndBuy(w);
     const id = (await start(w, packBody(30))).body.job_id;
@@ -294,7 +285,7 @@ describe("failure: the whole pack is refunded and nothing partial is ever releas
     for (let i = 0; i < 12 && !(b && b.status === "failed"); i++) { b = (await poll(w, id)).body; seen.push(b); assert.equal(b.video_url, null); }
     assert.equal(b.status, "failed"); assert.equal(w.calls.compose.length, MAX_COMPOSE_ATTEMPTS);
     assert.match(b.error, /Joining the shots failed: ffmpeg exploded/); assert.match(b.error, /refunded/);
-    assert.equal(await bal(w.redis), before); assert.equal((await packStatus(w.redis, "guest", "pack-0000-pack30", NOW)).void, true);
+    assert.equal(await bal(w.redis), before);
     assert.ok(seen.some((x) => x.status === "running" && x.progress.stage === "finishing")); // it retried while "finishing"
     assert.ok(!w.uploads.some((u) => /-final\.mp4$/.test(u.path)));
     assert.equal(await spent(w.redis), 2 * PER_CLIP); // both shots were rendered: that spend stays
@@ -313,22 +304,22 @@ describe("failure: the whole pack is refunded and nothing partial is ever releas
     const id = (await start(w, packBody(30, { images: imgs, studio: { lang: "en", staged: [{ photo: 1, receipt: rec }], acknowledgements: { virtual_staging: true } } }))).body.job_id;
     for (let i = 0; i < 8; i++) { const b = (await poll(w, id)).body; assert.equal(b.video_url, null); assert.notEqual(b.status, "succeeded"); }
   });
-  test("a pack video that runs out of time is refunded; a shot still running stays reserved (it may be billed)", async () => {
+  test("a full-length video that runs out of time is refunded; a shot still running stays reserved (it may be billed)", async () => {
     const w = world({ getImpl: (id) => ({ id, status: "running" }) });
     const { before } = await fundAndBuy(w);
     const id = (await start(w, packBody(30))).body.job_id;
     await poll(w, id);
     w.deps._now = NOW + PACK_EXPIRE_MS + 1000;
     const b = (await poll(w, id)).body;
-    assert.equal(b.status, "expired"); assert.equal(b.refunded, true); assert.match(b.error, /Your pack was refunded/);
+    assert.equal(b.status, "expired"); assert.equal(b.refunded, true); assert.match(b.error, /refunded/);
     assert.equal(await bal(w.redis), before);
     assert.equal(await spent(w.redis), PER_CLIP); // shot 1 may have been billed; shot 2 never started
   });
-  test("the owner's failed pack video refunds spend only (there is no pack to refund)", async () => {
+  test("the owner's failed full-length video refunds spend only (there are no credits to refund)", async () => {
     const w = world({ getImpl: (id) => ({ id, status: "failed", error: "nope" }) });
-    const id = (await start(w, packBody(30, { pack_id: undefined }), ownerToken())).body.job_id;
+    const id = (await start(w, packBody(30), ownerToken())).body.job_id;
     const b = (await poll(w, id, ownerToken())).body;
-    assert.equal(b.status, "failed"); assert.equal(b.refunded, true); assert.doesNotMatch(b.error, /pack was refunded/);
+    assert.equal(b.status, "failed"); assert.equal(b.refunded, true); assert.doesNotMatch(b.error, /credits/);
     assert.equal(await spent(w.redis), 0);
   });
 });
@@ -357,15 +348,15 @@ describe("voiceover for a pack targets the pack length", () => {
   });
   test("a real narration that overruns the pack's room is refused and refunded; one that fits is kept", async () => {
     const mk = (sec) => { const t = world(); t.deps.providers = createStudioProviders(t.deps.env, { fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ steps: [{ type: "model_output", content: [{ type: "audio", data: wavOf(sec).toString("base64") }] }] }), text: async () => "" }) }); return t; };
-    const body = (pack) => ({ action: "voiceover", listing: { ...SAMPLE_LISTING }, lang: "en", duration: 30, voice: "warm", script: templateScript(L(), "en", 29), pack_id: pack });
-    const over = mk(31); const { pack } = await fundAndBuy(over);
-    const r = await studioCall(over, body(pack.id));
+    const body = () => ({ action: "voiceover", listing: { ...SAMPLE_LISTING }, lang: "en", duration: 30, voice: "warm", script: templateScript(L(), "en", 29) });
+    const over = mk(31); const { before } = await fundAndBuy(over);
+    const r = await studioCall(over, body());
     assert.equal(r.statusCode, 422); assert.equal(r.body.code, "voiceover_too_long");
-    assert.equal((await packStatus(over.redis, "guest", pack.id, NOW)).remaining.voiceover, 2);
-    const ok = mk(27); const p2 = (await fundAndBuy(ok)).pack;
-    const r2 = await studioCall(ok, body(p2.id));
+    assert.equal(await bal(over.redis), before); // refunded
+    const ok = mk(27); const b2 = (await fundAndBuy(ok)).before;
+    const r2 = await studioCall(ok, body());
     assert.equal(r2.statusCode, 200, JSON.stringify(r2.body)); assert.equal(r2.body.audio.duration_sec, 27);
-    assert.equal((await packStatus(ok.redis, "guest", p2.id, NOW)).remaining.voiceover, 1);
+    assert.equal(await bal(ok.redis), b2 - 5); // kept: charged its 0.5
   });
 });
 

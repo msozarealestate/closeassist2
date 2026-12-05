@@ -14,13 +14,12 @@ import { createGuard, GuardError } from "../lib/video-guard.js";
 import { STORAGE_NOT_CONFIGURED, saveJob } from "../lib/video-store.js";
 import { setCors, gateVideo, defaultDeps, publicJob, isOwnerRequest } from "../lib/video-http.js";
 import { finishJob } from "../lib/video-finish.js";
-import { displayCredits } from "../lib/video-config.js";
 import { billingStorageConfig, getBalanceTenths } from "../lib/billing-store.js";
 import { tenthsToCredits } from "../lib/billing-config.js";
-import { chargeVideo, refundVideo, PackError } from "../lib/video-pricing.js";
+import { chargeVideo, refundVideo, videoCredits } from "../lib/video-pricing.js";
 import { accountStatus } from "../lib/accounts-store.js";
 import { startPack } from "../lib/video-pack-job.js";
-import { isPackSeconds, PACK_SECONDS } from "../lib/video-pack-config.js";
+import { isPackSeconds } from "../lib/video-pack-config.js";
 
 export const config = { maxDuration: 60 };
 
@@ -43,14 +42,11 @@ export function createVideoHandler(deps) {
     catch { return res.status(400).json({ error: "Bad request body.", code: "bad_body" }); }
     if (!body || typeof body !== "object") return res.status(400).json({ error: "Bad request body.", code: "bad_body" });
 
-    // 30 / 45 / 60 seconds = a listing pack: 2-4 clips stitched into ONE finished video (lib/video-pack-job.js).
+    // 30 / 45 / 60 seconds = a full-length video: 2-4 clips stitched into ONE finished file (lib/video-pack-job.js).
     if (isPackSeconds(body.duration)) {
       const r = await startPack({ body, deps, cfg, account });
       if (!r.job) return res.status(r.status).json(r.body);
       return res.status(202).json(publicJob(r.job, { owner: isOwnerRequest(req, deps.env) }));
-    }
-    if (body.pack_id) {
-      return res.status(400).json({ error: `A listing pack makes one full-length video. Pick ${PACK_SECONDS.join(", ")} seconds.`, code: "pack_length" });
     }
 
     let input, studio = null;
@@ -83,15 +79,14 @@ export function createVideoHandler(deps) {
       if (account.startsWith("u_") && (await accountStatus(redis, account)) !== "active") {
         return res.status(403).json({ error: "This account is not active. Contact the owner.", code: "account_not_active" });
       }
-      try { billing = await chargeVideo(redis, { account, duration: input.duration, id, now }); }
-      catch (err) { if (err instanceof PackError) return res.status(err.status).json({ error: err.message, code: err.code }); throw err; }
+      billing = await chargeVideo(redis, { account, duration: input.duration, id, now });
       if (!billing) {
         const balance = await getBalanceTenths(redis, account);
         return res.status(402).json({
-          error: `Not enough credits for a ${input.duration}s video — it costs ${displayCredits(input.duration)} credits and your balance is ${tenthsToCredits(balance)}. Buy a credit pack to keep going.`,
+          error: `Not enough credits for a ${input.duration}s video — it costs ${videoCredits(input.duration)} credits and your balance is ${tenthsToCredits(balance)}. Buy a credit pack to keep going.`,
           code: "insufficient_credits",
           balanceCredits: tenthsToCredits(balance),
-          neededCredits: displayCredits(input.duration),
+          neededCredits: videoCredits(input.duration),
         });
       }
     }

@@ -7,7 +7,8 @@ import { validateVideoRequest } from "../lib/video-validate.js";
 import { buildPrompt, HONEST_LISTING_PREFIX } from "../lib/video-prompt.js";
 import { buildBody, jobFromInteraction, createGeminiOmni } from "../lib/gemini-omni.js";
 import { storageConfig, STORAGE_NOT_CONFIGURED } from "../lib/video-store.js";
-import { estimateCents, displayCredits } from "../lib/video-config.js";
+import { estimateCents } from "../lib/video-config.js";
+import { videoCredits as displayCredits } from "../lib/video-pricing.js";
 import { publicJob } from "../lib/video-http.js";
 import {
   MemoryRedis, fakeProvider, makeDeps, mockReq, mockRes, validBody,
