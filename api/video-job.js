@@ -6,6 +6,8 @@ import { JOB_EXPIRE_MS, JOB_TTL_SECONDS } from "../lib/video-config.js";
 import { createGuard } from "../lib/video-guard.js";
 import { STORAGE_NOT_CONFIGURED, loadJob, saveJob } from "../lib/video-store.js";
 import { setCors, gateVideo, defaultDeps, publicJob, isOwnerRequest } from "../lib/video-http.js";
+import { advancePack, failPack } from "../lib/video-pack-job.js";
+import { PACK_EXPIRE_MS } from "../lib/video-pack-config.js";
 import { finishJob, composeIfNeeded, needsCompose, MAX_COMPOSE_ATTEMPTS } from "../lib/video-finish.js";
 
 // 300s: the finishing step (ffmpeg in a Vercel Sandbox) runs inside a poll.
@@ -42,7 +44,14 @@ export function createVideoJobHandler(deps) {
     }
 
     const now = deps.now();
-    if (now - job.createdAt > JOB_EXPIRE_MS) {
+    if (job.pack && now - job.createdAt > PACK_EXPIRE_MS) {
+      // A pack video that ran out of time is refunded in full (shots Google may already have billed stay reserved).
+      if (!(await redis.setNx(`lv:lock:${id}`, "1", 300))) return res.status(200).json(publicJob(job, { owner: ownerView }));
+      try { job = await failPack({ job, redis, deps, status: "expired", message: "The video took too long and was abandoned." }); }
+      finally { await redis.del(`lv:lock:${id}`).catch(() => {}); }
+      return res.status(200).json(publicJob(job, { owner: ownerView }));
+    }
+    if (now - job.createdAt > JOB_EXPIRE_MS && !job.pack) {
       // Not refunded: Google may already have billed a render that never reported back.
       job.status = "expired";
       job.error = "The render took too long and was abandoned. It was not refunded in case Google billed it.";
@@ -54,6 +63,10 @@ export function createVideoJobHandler(deps) {
     // One finisher at a time, so two polls never double-upload or double-refund.
     if (!(await redis.setNx(`lv:lock:${id}`, "1", 300))) return res.status(200).json(publicJob(job, { owner: ownerView }));
     try {
+      if (job.pack) {
+        job = await advancePack({ job, redis, deps, cfg });
+        return res.status(200).json(publicJob(job, { owner: ownerView }));
+      }
       let result;
       try {
         result = await deps.makeProvider().getJob(job.providerId);

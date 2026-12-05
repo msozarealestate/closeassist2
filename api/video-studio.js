@@ -37,9 +37,10 @@ import { PLATFORMS, PLATFORM_IDS, templateCaptions, writeCaptions, checkCaption 
 import { normalizeBranding, getBranding, setBranding, publicBranding, BrandError, DEFAULT_COLORS } from "../lib/video-branding.js";
 import { createShare, MAX_SHARE_BYTES } from "../lib/share-store.js";
 import { loadJob } from "../lib/video-store.js";
+import { isPackSeconds, narrationTarget, mainSeconds } from "../lib/video-pack-config.js";
 import { MOTIONS, DEFAULT_MOTION, FIX_LIMITS, FIX_POLICY } from "../lib/video-studio-config.js";
 
-export const config = { maxDuration: 60 };
+export const config = { maxDuration: 120 }; // a 60-second pack narration takes the voice service a while
 
 const MAX_STAGE_BYTES = 3 * 1024 * 1024; // the staged copy travels back in the JSON response
 
@@ -47,7 +48,10 @@ const str = (v, n) => String(v ?? "").trim().slice(0, n);
 function readBody(req) {
   try { const b = typeof req.body === "string" ? JSON.parse(req.body) : (req.body || {}); return b && typeof b === "object" ? b : null; } catch { return null; }
 }
+// Narration length target in seconds. A 30/45/60 pack video is ONE video with ONE narration across all of it
+// (minus the crossfade overlaps, and leaving room so nothing is cut off), so the script targets that length.
 function durationOf(v) {
+  if (isPackSeconds(v)) return narrationTarget(Number(v));
   const d = v === undefined || v === null || v === "" ? DEFAULT_DURATION : Number(v);
   if (!Number.isInteger(d) || !DURATIONS.includes(d)) throw new ValidationError(`Length must be one of ${DURATIONS.join(", ")} seconds.`, "bad_duration");
   return d;
@@ -201,7 +205,7 @@ export function createVideoStudioHandler(deps) {
         }
         // The narration must fit the clip it will be laid over (the real voice can run slower than the estimate).
         if (!audio.stub && audio.durationSec > duration + 0.5) {
-          return fail(422, `The narration runs ${audio.durationSec}s but the clip is ${duration}s. Shorten the script or pick a longer clip.`, "voiceover_too_long");
+          return fail(422, `The narration runs ${audio.durationSec}s but the video allows ${duration}s. Shorten the script or pick a longer length.`, "voiceover_too_long");
         }
         // Real narration is kept server-side so the composer can lay it under the video (the receipt is signed with its address).
         let audioUrl;
@@ -362,7 +366,7 @@ export function createVideoStudioHandler(deps) {
       }
 
       if (action === "plan") {
-        const duration = durationOf(body.duration);
+        const duration = isPackSeconds(body.duration) ? mainSeconds(Number(body.duration)) : durationOf(body.duration);
         const studio = body.studio && typeof body.studio === "object" ? body.studio : {};
         const resolved = resolveStudio({ secret, account, studio, duration, ratio: body.aspect_ratio || "16:9", now: now() });
         if (resolved) { const { compose_inputs, ...pub } = resolved; return res.status(200).json(pub); }

@@ -48,13 +48,24 @@ Same API, photo plus the furniture-only rules, `image_size: "2K"`, and the photo
 | AI captions | 0.5 |
 | Story cards, ZIP, share page | free |
 
-A pack includes the video seconds, one voiceover per clip, 5 staged photos, 1 AI captions run, and the free extras, for 30 days. One render is at most 15 seconds today (no stitching yet), so a 30 / 45 / 60 second pack is delivered as up to 2 / 3 / 4 clips. Pack allowances are counters in Redis (`lib/video-pricing.js`). Rules: debit first, charge only on success (failed steps return the credit, or the pack unit), owner exempt, nothing charged while the providers are stubs. Template captions and AI script drafts stay free (script drafts are still capped per day).
+A pack includes ONE finished video of its length (30 / 45 / 60 seconds), AI voiceover (one narration for the whole video, plus one redo), 5 staged photos, 1 AI captions run, and the free extras, for 30 days. A pack makes exactly one video, so a 30 / 45 / 60 second video is only sold as a pack (a la carte videos stop at 15 seconds). Pack allowances are counters in Redis (`lib/video-pricing.js`). Rules: debit first, charge only on success (a failed add-on step returns the credit or the pack unit; **a failed pack video refunds the whole pack**, see below), owner exempt, nothing charged while the providers are stubs. Template captions and AI script drafts stay free (script drafts are still capped per day).
+
+## Full-length pack video (one stitched file)
+`lib/video-pack-job.js`, `lib/video-pack-config.js`, `lib/video-compose.js`.
+
+1. **Shots.** 30 / 45 / 60 s = 2 / 3 / 4 Omni clips of 15 s each. Photos are split in order across the shots. Each shot after the first opens from the **last frame of the previous shot** (read with ffmpeg in a Sandbox and sent as that shot's first image), and its prompt says to continue that view, so the shots flow. If a frame can't be read twice, that shot continues from the prompt alone. `PACK_CHAIN_FRAMES=0` turns continuity off: every shot uses only its own photos and all shots render at once (faster, less continuous).
+2. **Finish (one Sandbox run).** The clips are normalized (size of the first clip, 30 fps, yuv420p, H.264), joined in order with 0.4 s crossfades, ONE narration track is laid under the whole video (or silence), the **"Virtually staged" label is burned into every frame of the whole video when any photo was staged** (the stricter option; never just a segment), then the branded end slate is added once. The stitched video is 29.6 / 44.2 / 58.8 s plus the 3 s slate.
+3. **Narration length.** The script and voiceover target the video (word budget for 29 / 43 / 58 s), and a real narration is refused if it would be cut off.
+4. **Money.** The pack's video seconds are taken when the job starts. If any shot fails, the job runs out of time (90 min), or the finish fails 3 times, the **whole pack is refunded** (credits returned, pack voided; the narration and staged pictures already made stay valid for their normal window), unused spend reservations are released, and **nothing is released**. The job's `video_url` exists only when the stitched, labeled file does; single-shot addresses live only in the server-side job record. If the first shot can't start, nothing happened: the pack is untouched.
+5. **Spend guard.** Each shot reserves one Omni clip (15 s x $0.07) plus 1 cent for its Sandbox run up front, so a pack only starts if the whole video fits the daily cap. A 60 s pack reserves about $4.24 against `VIDEO_DAILY_SPEND_CAP_USD` (default $5): raise that cap before selling 45 and 60 second packs.
+
+![frames from a local ffmpeg run: shot 1, mid-crossfade, shot 2, mid-crossfade, a 4:3 clip fitted to 16:9, the end slate](img/pack-stitch-frames.png)
 
 Spend guard (real dollars, server-side only): staging 6 cents, voiceover 1 cent, script 1 cent, captions 1 cent per call (rounded up), video $0.07 per second; they share the daily dollar cap `VIDEO_DAILY_SPEND_CAP_USD`.
 
 ## Env vars to set before turning it on (names only)
 Already in use: `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `KV_REST_API_URL`, `KV_REST_API_TOKEN` (or the `UPSTASH_REDIS_REST_*` pair), `BLOB_READ_WRITE_TOKEN`, `APP_SECRET`, `VIDEO_ALLOW_AGENTS`.
-New: `AI_PROVIDERS_LIVE` (the switch). Optional: `MODEL`, `CAPTIONS_MODEL`, `VIDEO_MODEL`, `VOICEOVER_MODEL`, `STAGING_MODEL`, `STAGING_IMAGE_SIZE`, `COMPOSE_SNAPSHOT_ID`, `TEXT_THINKING`, `ANTHROPIC_VERSION`.
+New: `AI_PROVIDERS_LIVE` (the switch). Optional: `MODEL`, `CAPTIONS_MODEL`, `VIDEO_MODEL`, `VOICEOVER_MODEL`, `STAGING_MODEL`, `STAGING_IMAGE_SIZE`, `COMPOSE_SNAPSHOT_ID`, `PACK_CHAIN_FRAMES`, `TEXT_THINKING`, `ANTHROPIC_VERSION`.
 If `MODEL` is already pinned to an old model in Vercel, that pin wins over the new default; remove it to get `claude-sonnet-5-5`.
 
 ## First live smoke test

@@ -19,6 +19,8 @@ import { billingStorageConfig, getBalanceTenths } from "../lib/billing-store.js"
 import { tenthsToCredits } from "../lib/billing-config.js";
 import { chargeVideo, refundVideo, PackError } from "../lib/video-pricing.js";
 import { accountStatus } from "../lib/accounts-store.js";
+import { startPack } from "../lib/video-pack-job.js";
+import { isPackSeconds, PACK_SECONDS } from "../lib/video-pack-config.js";
 
 export const config = { maxDuration: 60 };
 
@@ -36,10 +38,23 @@ export function createVideoHandler(deps) {
       return res.status(503).json({ error: "GEMINI_API_KEY is not set on the server. Nothing was sent or charged.", code: "provider_not_configured" });
     }
 
-    let input, studio = null, packId;
+    let body;
+    try { body = typeof req.body === "string" ? JSON.parse(req.body) : (req.body || {}); }
+    catch { return res.status(400).json({ error: "Bad request body.", code: "bad_body" }); }
+    if (!body || typeof body !== "object") return res.status(400).json({ error: "Bad request body.", code: "bad_body" });
+
+    // 30 / 45 / 60 seconds = a listing pack: 2-4 clips stitched into ONE finished video (lib/video-pack-job.js).
+    if (isPackSeconds(body.duration)) {
+      const r = await startPack({ body, deps, cfg, account });
+      if (!r.job) return res.status(r.status).json(r.body);
+      return res.status(202).json(publicJob(r.job, { owner: isOwnerRequest(req, deps.env) }));
+    }
+    if (body.pack_id) {
+      return res.status(400).json({ error: `A listing pack makes one full-length video. Pick ${PACK_SECONDS.join(", ")} seconds.`, code: "pack_length" });
+    }
+
+    let input, studio = null;
     try {
-      const body = typeof req.body === "string" ? JSON.parse(req.body) : (req.body || {});
-      packId = body.pack_id ? String(body.pack_id).slice(0, 64) : undefined; // a bought listing pack pays for this render
       input = validateVideoRequest(body);
       // Optional add-ons (AI voiceover, virtually staged photos). Receipts from
       // /api/video-studio are verified; staged photos must be the exact staged pictures.
@@ -68,7 +83,7 @@ export function createVideoHandler(deps) {
       if (account.startsWith("u_") && (await accountStatus(redis, account)) !== "active") {
         return res.status(403).json({ error: "This account is not active. Contact the owner.", code: "account_not_active" });
       }
-      try { billing = await chargeVideo(redis, { account, duration: input.duration, id, packId, now }); }
+      try { billing = await chargeVideo(redis, { account, duration: input.duration, id, now }); }
       catch (err) { if (err instanceof PackError) return res.status(err.status).json({ error: err.message, code: err.code }); throw err; }
       if (!billing) {
         const balance = await getBalanceTenths(redis, account);

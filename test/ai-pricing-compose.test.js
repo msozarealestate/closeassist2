@@ -92,11 +92,11 @@ describe("pricing: the 25/35/45 packs and the a la carte prices", () => {
     assert.deepEqual(DURATIONS.map(displayCredits), [3, 3.5, 4, 5.5, 7, 10.5]); // the video ladder did not change
     assert.deepEqual([packById("p20").credits, packById("p40").credits, packById("p75").credits, packById("p150").credits], [20, 46, 94, 200]);
   });
-  test("a pack never costs more than buying the same pieces a la carte (the saving is small: 0, 1 and 2 credits)", () => {
-    // N clips of 15s + N voiceovers + 5 staged photos + captions
-    const carte = (clips) => clips * displayCredits(15) + clips * 0.5 + 5 * 0.5 + 0.5;
-    assert.deepEqual([2, 3, 4].map(carte), [25, 36, 47]);
-    PACK_TIERS.forEach((t, i) => assert.ok(t.credits <= carte(t.clips), `pack ${t.seconds}s`));
+  test("a la carte videos stop at 15 seconds: a 30 / 45 / 60 second video (one stitched file) is only sold as a pack", () => {
+    assert.equal(Math.max(...DURATIONS), 15);
+    for (const t of PACK_TIERS) assert.ok(!DURATIONS.includes(t.seconds) && t.seconds === t.clips * 15);
+    const s = pricingSummary();
+    for (const p of s.packs) { assert.match(p.delivered_as, /One finished \d+-second video/); assert.doesNotMatch(JSON.stringify(p), /delivered as clips|separate clips/i); }
   });
   test("add-on cost estimates come from the researched prices and round UP to whole cents", () => {
     assert.equal(ADDON_COST_USD.staging, 0.0504);
@@ -106,8 +106,10 @@ describe("pricing: the 25/35/45 packs and the a la carte prices", () => {
     assert.throws(() => addonEstimateCents("nope"));
   });
   test("worst-case AI cost of a full package stays well under the pack price", () => {
-    const usd = 2 * 15 * 0.07 + 5 * ADDON_COST_USD.staging + 2 * 15 * ADDON_COST_USD.voiceover_per_second + ADDON_COST_USD.captions + ADDON_COST_USD.script + 2 * ADDON_COST_USD.compose;
-    assert.ok(usd < 3, `${usd}`); // 25 credits = $25
+    for (const t of PACK_TIERS) {
+      const usd = t.clips * 15 * 0.07 + 5 * ADDON_COST_USD.staging + t.seconds * ADDON_COST_USD.voiceover_per_second + ADDON_COST_USD.captions + ADDON_COST_USD.script + t.clips * ADDON_COST_USD.compose;
+      assert.ok(usd < t.credits * 0.2, `${t.seconds}s costs about $${usd.toFixed(2)} against $${t.credits}`); // 1 credit = $1
+    }
   });
 });
 
@@ -243,7 +245,7 @@ describe("full listing packs", () => {
       const r = await studio(t.deps, { action: "pack_buy", tier });
       assert.equal(r.statusCode, 200, JSON.stringify(r.body));
       left -= cost * 10; assert.equal(await bal(t.redis), left);
-      assert.deepEqual(r.body.pack.allow, { video_seconds: secs, voiceover: secs / 15, staging: 5, captions: 1 });
+      assert.deepEqual(r.body.pack.allow, { video_seconds: secs, voiceover: 2, staging: 5, captions: 1 });
     }
     const opts = await studio(t.deps, { action: "options" });
     assert.equal(opts.body.packs.length, 3); assert.equal(opts.body.live, true);
@@ -309,34 +311,12 @@ describe("full listing packs", () => {
 describe("video renders paid from a pack", () => {
   async function startVideo(deps, body, token = guestToken()) { const res = mockRes(); await createVideoHandler(deps)(mockReq({ body, token }), res); return res; }
   async function pollJob(deps, id, token = guestToken()) { const res = mockRes(); await createVideoJobHandler(deps)(mockReq({ method: "GET", query: { id }, token }), res); return res; }
-  test("a render takes its seconds from the pack (no credit debit); the pack runs out; a failed render gives the seconds back", async () => {
-    const provider = fakeProvider({ get: () => ({ status: "failed", error: "nope" }) });
-    const made = makeDeps({ env: KV, provider }); made.deps.allowAgents = true;
-    await fund(made.redis);
-    let n = 0;
-    const pack = await buyPack(made.redis, { account: "guest", tierId: "pack30", newId: () => `pack-0000-000${++n}`, now: NOW });
-    const after_buy = await bal(made.redis);
-    const a = await startVideo(made.deps, validBody({ duration: 15, pack_id: pack.id }));
-    assert.equal(a.statusCode, 202);
-    assert.equal((await packStatus(made.redis, "guest", pack.id, NOW)).remaining.video_seconds, 15);
-    assert.equal(await bal(made.redis), after_buy);
-    const b = await startVideo(made.deps, validBody({ duration: 15, pack_id: pack.id }));
-    assert.equal(b.statusCode, 202);
-    const c = await startVideo(made.deps, validBody({ duration: 4, pack_id: pack.id }));
-    assert.equal(c.statusCode, 402); assert.equal(c.body.code, "pack_exhausted");
-    // the provider reports failure on the next poll: both clips' seconds go back
-    const p = await pollJob(made.deps, a.body.job_id);
-    assert.equal(p.body.status, "failed"); assert.equal(p.body.refunded, true);
-    assert.equal((await packStatus(made.redis, "guest", pack.id, NOW)).remaining.video_seconds, 15);
-    assert.equal(await bal(made.redis), after_buy);
-  });
-  test("a failed START returns the seconds right away", async () => {
-    const provider = fakeProvider({ start: () => { throw new Error("refused"); } });
-    const made = makeDeps({ env: KV, provider }); made.deps.allowAgents = true;
+  test("a pack makes ONE full-length video (30 / 45 / 60 s): a short render can't use a pack, and the ladder is untouched", async () => {
+    const made = makeDeps({ env: KV }); made.deps.allowAgents = true;
     await fund(made.redis);
     const pack = await buyPack(made.redis, { account: "guest", tierId: "pack30", newId: () => "pack-0000-0001", now: NOW });
-    const r = await startVideo(made.deps, validBody({ duration: 10, pack_id: pack.id }));
-    assert.equal(r.statusCode, 502); assert.equal(r.body.refunded, true);
+    const r = await startVideo(made.deps, validBody({ duration: 15, pack_id: pack.id }));
+    assert.equal(r.statusCode, 400); assert.equal(r.body.code, "pack_length");
     assert.equal((await packStatus(made.redis, "guest", pack.id, NOW)).remaining.video_seconds, 30);
   });
   test("without a pack the ladder debit and refund work exactly as before", async () => {
@@ -511,8 +491,8 @@ describe("composer: ffmpeg plan and Vercel Sandbox runner", () => {
     assert.throws(() => planCompose({ dir: "/d", info: { w: 0, h: 0 } }), ComposeError);
   });
   test("ffprobe output parsing", () => {
-    assert.deepEqual(parseProbe("video,1280,720\naudio,N/A,N/A\n"), { w: 1280, h: 720, hasAudio: true });
-    assert.deepEqual(parseProbe("video,720,1280\n"), { w: 720, h: 1280, hasAudio: false });
+    assert.deepEqual(parseProbe("video,1280,720\naudio,N/A,N/A\n"), { w: 1280, h: 720, hasAudio: true, dur: 0 });
+    assert.deepEqual(parseProbe("video,720,1280\n15.040000\n"), { w: 720, h: 1280, hasAudio: false, dur: 15.04 });
   });
   function fakeSandbox({ hasFfmpeg = true, failStep = null } = {}) {
     const log = { commands: [], files: [], stopped: 0, createOpts: null };
