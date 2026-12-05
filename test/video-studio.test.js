@@ -8,7 +8,7 @@ import { createVideoHandler } from "../api/video.js";
 import { normalizeListing } from "../lib/listing-facts.js";
 import { SAMPLE_LISTING } from "../lib/launch-kit.js";
 import { templateScript, checkScript, scriptBlocks, writeScript, wordCount } from "../lib/video-script.js";
-import { VOICES, voiceById, wordBudget, voiceoverCapFrom, stagingCapFrom, STAGED_LABEL } from "../lib/video-studio-config.js";
+import { VOICES, voiceById, wordBudget, voiceoverCapFrom, stagingCapFrom, captionsCapFrom, STAGED_LABEL } from "../lib/video-studio-config.js";
 import { createStubProviders, createStudioProviders, silentWav } from "../lib/video-studio-providers.js";
 import { imageSize, verifyStagedResult, signReceipt, verifyReceipt, sha256, stagingPrompt, STAGING_RULES } from "../lib/video-staging.js";
 import { buildStudioPlan, assertLabeled, resolveStudio } from "../lib/video-export.js";
@@ -43,6 +43,7 @@ function studioDeps({ env = {}, providers, credits, allowAgents = false, ...rest
   made.deps.providers = providers || createStubProviders();
   made.deps.voiceoverCap = () => voiceoverCapFrom(made.deps.env);
   made.deps.stagingCap = () => stagingCapFrom(made.deps.env);
+  made.deps.captionsCap = () => captionsCapFrom(made.deps.env);
   made.deps.credits = credits || noopCredits;
   return made;
 }
