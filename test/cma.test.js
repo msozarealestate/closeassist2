@@ -133,3 +133,4 @@ test("writeNarrative: AI text kept when clean, replaced when it invents numbers 
   assert.match(p.system, /fair housing/);
   assert.ok(!/MlgCanView|token/i.test(p.user));
 });
+
