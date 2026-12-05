@@ -67,6 +67,21 @@
 
   <div id="gate" class="card gate hidden"></div>
 
+  <div id="howto" class="card">
+    <label class="h" data-t="howTitle">How Listing Video works</label>
+    <ol style="margin:6px 0 0; padding-left:20px; font-size:14px; line-height:1.6">
+      <li data-t="how1"></li>
+      <li data-t="how2"></li>
+      <li data-t="how3"></li>
+      <li data-t="how4"></li>
+    </ol>
+  </div>
+
+  <div id="preview" class="card hidden">
+    <label class="h" data-t="previewTitle">Member preview</label>
+    <p id="previewBody" style="font-size:14px; line-height:1.6; margin:6px 0 0"></p>
+  </div>
+
   <div id="form">
     <div class="card">
       <label class="h" data-t="photos">Listing photos (up to 6)</label>
@@ -143,6 +158,13 @@
       rendering:"Rendering your clip… this usually takes a few minutes. You can leave this page open.",
       done:"Done. Review it for any changes to the property before sharing, and label it as AI-generated.",
       failed:"The clip failed: ", ownCost:"Your cost: ~", refunded:" (the daily budget was refunded)", expired:"The render took too long and was stopped.",
+      howTitle:"How Listing Video works",
+      how1:"Add photos — up to 6 listing photos. The clip is built from these exact photos; nothing about the property is added, removed, or changed.",
+      how2:"Write the direction — tell the camera what to do: where to start, how it should move, and which photo to end on. Refer to your photos as Photo 1, Photo 2…",
+      how3:"Pick a length — 4 to 15 seconds, landscape or portrait (9:16 for Reels / TikTok). The price is in credits and follows the length: 4s = 3 credits, 8s = 5.5, 15s = 10.5.",
+      how4:"Render and download — the AI renders a 720p MP4, usually in a few minutes. No voice or music is added, so you can add your own. Review the clip before sharing, and label it as AI-generated.",
+      previewTitle:"Member preview", previewBadge:"Member preview",
+      previewBody:"Listing Video is in owner preview while credit purchases finish opening. When it opens for members, you will render from this page and each clip will debit your credit balance by its length. Your balance today: {bal} credits. The steps above show exactly how it will work.",
       needLogin:"Please log in to CloseAssist first.", openApp:"Open CloseAssist", ownerOnly:"Listing Video is a private demo for the account owner only.",
       tooMany:"Up to 6 photos.", badType:" is not a JPEG, PNG, or WebP.", tooBig:" is over 10 MB.", payload:"These photos are too large together. Remove one and try again.",
       sessionExpired:"Your session expired. Log in again in CloseAssist.", network:"Network problem. Check your connection and try again." },
@@ -160,6 +182,13 @@
       rendering:"Creando tu video… normalmente tarda unos minutos. Puedes dejar esta página abierta.",
       done:"Listo. Revisa que no haya cambios en la propiedad antes de compartirlo e indica que fue generado con IA.",
       failed:"El video falló: ", ownCost:"Tu costo: ~", refunded:" (se devolvió el presupuesto diario)", expired:"El video tardó demasiado y se detuvo.",
+      howTitle:"Cómo funciona Video del listado",
+      how1:"Agrega fotos: hasta 6 fotos del listado. El video se crea con estas fotos exactas; no se agrega, quita ni cambia nada de la propiedad.",
+      how2:"Escribe la indicación: dile a la cámara qué hacer: dónde empezar, cómo moverse y con qué foto terminar. Refiérete a tus fotos como Foto 1, Foto 2…",
+      how3:"Elige la duración: de 4 a 15 segundos, horizontal o vertical (9:16 para Reels / TikTok). El precio es en créditos según la duración: 4 s = 3 créditos, 8 s = 5,5, 15 s = 10,5.",
+      how4:"Crea y descarga: la IA genera un MP4 en 720p, normalmente en unos minutos. No se agrega voz ni música, así puedes agregar la tuya. Revisa el video antes de compartirlo e indica que fue generado con IA.",
+      previewTitle:"Vista previa para miembros", previewBadge:"Vista previa",
+      previewBody:"Video del listado está en vista previa del propietario mientras se termina de activar la compra de créditos. Cuando se abra para miembros, crearás videos desde esta página y cada clip se descontará de tu saldo según su duración. Tu saldo hoy: {bal} créditos. Los pasos de arriba muestran exactamente cómo funcionará.",
       needLogin:"Primero inicia sesión en CloseAssist.", openApp:"Abrir CloseAssist", ownerOnly:"Video del listado es una demo privada solo para el propietario de la cuenta.",
       tooMany:"Hasta 6 fotos.", badType:" no es JPEG, PNG ni WebP.", tooBig:" pesa más de 10 MB.", payload:"Las fotos son demasiado grandes en conjunto. Quita una e inténtalo de nuevo.",
       sessionExpired:"Tu sesión expiró. Vuelve a iniciar sesión en CloseAssist.", network:"Problema de red. Revisa tu conexión e inténtalo de nuevo." }
@@ -170,6 +199,13 @@
   function t(k) { return (T[lang] && T[lang][k]) || T.en[k] || k; }
   var $ = function (id) { return document.getElementById(id); };
   var TOKEN = ls("closeassist-token");
+  var AGENT = (ls("ca-acct") || "").indexOf("u_") === 0;
+  var lastBal = null;
+  function renderPreview() {
+    if (!AGENT) return;
+    var b = document.querySelector('[data-t="badge"]'); if (b) b.textContent = t("previewBadge");
+    var pb = $("previewBody"); if (pb) pb.textContent = t("previewBody").replace("{bal}", lastBal == null ? "—" : String(lastBal));
+  }
   var photos = []; // { name, dataUrl }
   var pollTimer = null;
 
@@ -183,6 +219,7 @@
     DURATIONS.forEach(function (d) { var o = document.createElement("option"); o.value = d; o.textContent = d + " " + t("sec") + " — " + creditsFor(d) + " " + t("credits"); sel.appendChild(o); });
     sel.value = cur;
     refresh();
+    renderPreview();
   }
   $("lang").onclick = function () { lang = lang === "es" ? "en" : "es"; lsSet("ca-lang", lang); applyLang(); };
 
@@ -336,6 +373,15 @@
   applyLang();
   if (!TOKEN) { gate(t("needLogin")); }
   else if (ls("ca-acct") === "guest") { gate(t("ownerOnly")); }
+  else if (AGENT) {
+    $("form").classList.add("hidden");
+    $("preview").classList.remove("hidden");
+    renderPreview();
+    fetch("/api/billing", { method: "POST", headers: headers(), body: JSON.stringify({ action: "balance" }), cache: "no-store" })
+      .then(function (res) { return res.json().catch(function () { return {}; }); })
+      .then(function (b) { if (b && typeof b.balanceCredits === "number") { lastBal = b.balanceCredits; renderPreview(); } })
+      .catch(function () {});
+  }
   else {
     var last = ls("lv-last-job");
     if (last) { $("form").classList.add("hidden"); showJob({ status: "running" }); poll(last); }
