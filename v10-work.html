@@ -2940,7 +2940,7 @@ function LoginScreen({ onSuccess }) {
 // Commission Statement hard to find). Order + favorites persist per
 // account (home.order / home.favs) so each agent arranges their own
 // home screen.
-const HOME_ICONS = { crm: "👥", marketing: "🎨", video: "🎥", present: "📑", launchkit: "🚀", buyers: "🔑", sellers: "🏠",
+const HOME_ICONS = { crm: "👥", marketing: "🎨", video: "🎥", present: "📑", launchkit: "🚀", c2c: "📅", buyers: "🔑", sellers: "🏠",
   follow: "💬", obj: "🛡️", warm: "🔥", ref: "🤝", vm: "📞", rev: "⭐",
   content: "🗓️", engage: "🎯", mile: "🎉", hooks: "🎬", tot: "🔀", market: "📈", news: "📰",
   listing: "✍️", listpres: "🖥️", cma: "📊", price: "🏷️", open: "🚪", prep: "📋",
@@ -2971,6 +2971,9 @@ function HomeView({ profile, goTool, goCRM, goCRMSide, goMarketing, lang }) {
     // accounts; AI + publish are member-gated server-side. /launchkit.html
     // redirects here so older links still work.
     { id: "launchkit", label: es ? "Kit de lanzamiento" : "Launch Kit", color: C.amber, run: () => { window.location.href = "/launch-kit.html"; } },
+    // Contract-to-Close Tracker (PR #4): standalone /c2c.html. Deals are stored
+    // per account server-side, so guests (shared login) don't get the tile.
+    ...(CA_ACCT === "guest" ? [] : [{ id: "c2c", label: es ? "Del contrato al cierre" : "Contract-to-Close", color: C.moss, run: () => { window.location.href = "/c2c.html"; } }]),
     { id: "buyers", label: crmT.buyers, sub: buyerCount + " " + crmT.contactsWord, color: C.moss, run: () => goCRMSide("buyer") },
     { id: "sellers", label: crmT.sellers, sub: sellerCount + " " + crmT.contactsWord, color: C.moss, run: () => goCRMSide("seller") },
   ];

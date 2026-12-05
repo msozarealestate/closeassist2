@@ -14,7 +14,7 @@ The descriptions of the franchise column are general, from public product pages.
 | CMA & listing presentation | Presentation builder with MLS comps | ✅ phase 1: CMA engine, editable adjustments, AI summary limited to real numbers, seller/buyer/tour decks, PDF, signed share links, brokerage branding. MRED data waits on the token | Photos (own copies), more templates, view tracking on share links |
 | Marketing / listing launch kit | Branded flyers, social, email, ads | ✅ phase 2: Listing Launch Kit. MLS description, social set, sphere email, open house invite, flyer and postcard PDFs, QR to a single-property page, EN/ES, brokerage branding, fair-housing and no-invented-facts checks on all copy | MLS photos (own copies), print ordering, direct posting, lead capture |
 | AI writing tools | Some | ✅ broad (follow-ups, objections, listings, content) | Per-agent caps, brokerage style/compliance rules |
-| Transaction tools | Usually a separate vendor | ✅ net sheet, deadlines, commission, contract tools | E-sign / TMS integrations |
+| Transaction tools | Usually a separate vendor | ✅ net sheet, deadlines, commission, contract tools. Phase 3: Contract-to-Close Tracker (per-deal timeline from the contract date with editable defaults, checklist per side, document status, contacts, pipeline with overdue/this-week badges, .ics export, read-only EN/ES client update link, fact-checked status email drafts) | E-sign / TMS integrations, document storage, broker compliance review |
 | Brokerage branding | Franchise brand everywhere | ✅ phase 1: one brokerage brand (name, logo, colors), agent overrides | Multi-brokerage (white label) |
 | Office / team hierarchy, admin roles | Yes | ⬜ owner + agents only | See §1 |
 | Broker dashboard | Yes | ⬜ | See §2 |
@@ -120,11 +120,32 @@ Still to do for brokerages:
 - a lead form on the property page that feeds the CRM
 - kit history saved server side and shown on the broker dashboard
 
+## 12. Contract-to-Close Tracker (phase 3, built)
+Shipped in the phase 3 PR (see `docs/CONTRACT_TO_CLOSE.md`). For each accepted offer the agent gets:
+- a deadline timeline calculated from the contract date (earnest money, attorney review, inspection, appraisal, mortgage commitment, final walkthrough, closing), with business days that skip weekends and federal holidays, and defaults the agent can edit per deal. The page says the defaults are examples, the contract governs, and it isn't legal advice
+- a checklist per side (listing and buyer) with owner, due date, and status
+- documents marked received or missing (links only, no file storage)
+- contacts for the buyer, seller, other agent, lender, title company, and both attorneys
+- a pipeline of all deals sorted by the next deadline, with overdue, due-this-week, and on-track badges
+- a calendar file (.ics) for one deal or all deals
+- a read-only client update page (signed, expiring, revocable link; milestones only; brokerage branding; EN/ES)
+- an optional "draft a status update email" that rejects AI drafts with dates, amounts, phones, or statuses not in the deal (template fallback, per-agent cap `C2C_DAILY_CAP`, copy only)
+
+Deals are stored per account in Redis. Only the deal's agent and the owner can see one.
+
+Still to do for brokerages:
+- broker/office visibility (needs roles, §1) and a deals view on the broker dashboard (§2)
+- brokerage-approved deadline defaults and checklist templates per office
+- prefill from the offer analysis tool and from MLS "under contract" status
+- document storage or a TMS/e-sign integration, and compliance review sign-off
+- reminders (email or text) before deadlines
+- audit log entries for deal edits (§7)
+
 ## Suggested order
 
 1. Roles and hierarchy (§1), audit log (§7), and shared AI caps (§5). These are the foundations, and everything else depends on them.
 2. Broker dashboard (§2) and per-seat billing (§4). These are what make it sellable.
 3. SSO (§6) and white label (§3).
-4. MLS per brokerage (§8), and the fair-housing checker extended to every tool (§9). The Launch Kit (§11) is done; next is MLS photos and lead capture.
+4. MLS per brokerage (§8), and the fair-housing checker extended to every tool (§9). The Launch Kit (§11) and Contract-to-Close Tracker (§12) are done; next is MLS photos, lead capture, and deadline reminders.
 5. Ongoing: uptime and backups (§10).
 
