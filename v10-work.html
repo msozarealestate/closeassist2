@@ -3757,6 +3757,7 @@ function crmFormPatch(f) {
 function CRMDetail({ c, t, lang, onBack, onUpdate, onDelete }) {
   const [f, setFState] = useState(() => crmFormState(c));
   const [savedMsg, setSavedMsg] = useState(false);
+  const [delArm, setDelArm] = useState(false);
   const [noteText, setNoteText] = useState("");
   const [taskText, setTaskText] = useState("");
   const [taskDue, setTaskDue] = useState(() => ymd(new Date()));
@@ -3835,7 +3836,7 @@ function CRMDetail({ c, t, lang, onBack, onUpdate, onDelete }) {
         ))}
       </div>
       <div style={{ marginTop: 30, borderTop: "1.5px solid " + C.line, paddingTop: 16 }}>
-        <button onClick={() => { if (window.confirm(t.deleteConfirm)) onDelete(c.id); }} style={{ fontFamily: SAN, fontSize: 13, fontWeight: 700, color: C.amberDeep, background: "transparent", border: "1.5px solid " + C.amberDeep, borderRadius: 999, padding: "8px 16px", cursor: "pointer" }}>{t.delete}</button>
+        <button onClick={() => { if (delArm) { onDelete(c.id); } else { setDelArm(true); setTimeout(() => setDelArm(false), 4000); } }} style={{ fontFamily: SAN, fontSize: 13, fontWeight: 700, color: delArm ? "#fff" : C.amberDeep, background: delArm ? C.amberDeep : "transparent", border: "1.5px solid " + C.amberDeep, borderRadius: 999, padding: "8px 16px", cursor: "pointer" }}>{delArm ? t.deleteConfirm : t.delete}</button>
       </div>
     </div>
   );
