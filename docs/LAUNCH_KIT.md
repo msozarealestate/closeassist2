@@ -75,16 +75,17 @@ Merge PR #2 first; then this PR's diff is only the phase 2 files.
 
 ## App home tile
 
-The **Listing Launch Kit** tile is already in both `app.html` and `public/app.html`, immediately after the CMA & Presentations tile:
+The **Listing Launch Kit** tile lives in the build source `v10-work.html` (`HOME_ICONS` plus the HomeView catalog), immediately after the CMA & Presentations tile, and is compiled into `app.html` and `public/app.html` with `node build/build.js` (see `build/build.js`). Do not hand-edit the bundle.
 
 ```js
-HOME_ICONS: present:"📑",launchkit:"🚀",
-tools:      {id:"present",...},{id:"launchkit",label:c?"Kit de lanzamiento":"Listing Launch Kit",color:C.amber,run:()=>{window.location.href="/launch-kit.html"}},
+HOME_ICONS: present: "📑", launchkit: "🚀",
+// after the present tile
+{ id: "launchkit", label: es ? "Kit de lanzamiento" : "Launch Kit", color: C.amber, run: () => { window.location.href = "/launch-kit.html"; } },
 ```
 
-`docs/LISTING_VIDEO.md` notes that the real build source (`v10-work.html`, `build/build.js`) is not in this public repo. PR #2's `dc443f5` says the CMA tile was ported into that source and `app.html` was rebuilt, but that commit does not change `app.html` or add `v10-work.html` (it is typo and trailing-newline fixes). This branch is merged on top of `dc443f5` and keeps the Launch Kit tile as the same two-string edit in both bundle copies.
+The real page is `/launch-kit.html`. `/launchkit.html` is a small redirect (meta refresh, JS `location.replace`, and a plain link) so older links still work.
 
-**Before the next rebuild from `v10-work.html`**, add those same two `launchkit` edits to the source, next to the CMA (`present`) tile, then copy the rebuilt bundle to both `app.html` files. Otherwise a rebuild will drop this tile.
+**For Muse:** the tile target `/launch-kit.html` is set on this PR (#3) only. Please don't change the tile target on PR #2 (`feature/cma-presentations`). When #2 merges first, this PR's merge will keep the corrected URL.
 
 ## Not in phase 2
 - Photos from MLS media: MLS Grid media must be copied into our own storage first.

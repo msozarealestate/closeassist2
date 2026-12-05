@@ -2967,9 +2967,10 @@ function HomeView({ profile, goTool, goCRM, goCRMSide, goMarketing, lang }) {
     // accounts incl. guests (guests get manual/sample CMA; sharing + AI are
     // member-gated server-side).
     { id: "present", label: es ? "CMA y presentaciones" : "CMA & Presentations", color: C.amber, run: () => { window.location.href = "/present.html"; } },
-    // Listing Launch Kit (Phase 2): standalone /launchkit.html placeholder —
-    // flyer, social, email, sign-in page and property page from one listing.
-    { id: "launchkit", label: es ? "Kit de lanzamiento" : "Launch Kit", color: C.amber, run: () => { window.location.href = "/launchkit.html"; } },
+    // Listing Launch Kit (PR #3): standalone /launch-kit.html — visible to all
+    // accounts; AI + publish are member-gated server-side. /launchkit.html
+    // redirects here so older links still work.
+    { id: "launchkit", label: es ? "Kit de lanzamiento" : "Launch Kit", color: C.amber, run: () => { window.location.href = "/launch-kit.html"; } },
     { id: "buyers", label: crmT.buyers, sub: buyerCount + " " + crmT.contactsWord, color: C.moss, run: () => goCRMSide("buyer") },
     { id: "sellers", label: crmT.sellers, sub: sellerCount + " " + crmT.contactsWord, color: C.moss, run: () => goCRMSide("seller") },
   ];
