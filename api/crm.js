@@ -6,11 +6,11 @@
 // The owner (broker) sees every person and assigns them; an agent sees only people assigned to them.
 import {
   CrmError, BUILTIN_LISTS, matches, sortPeople, nextTaskDue, dayOf, planTasks, normalizeTasks, newId,
-  csvToPeople, peopleToCsv, fullName, LOG_TYPES, TASK_TYPES, isIso, addDays, splitName, DEFAULT_STAGES, normalizePerson,
+  csvToPeople, peopleToCsv, fullName, LOG_TYPES, TASK_TYPES, isIso, addDays, splitName, DEFAULT_STAGES,
 } from "../lib/crm-core.js";
 import {
   getSettings, saveSettings, allPlans, logActivity, getActivity, getPerson, upsertPerson, updatePerson, assignPerson,
-  deletePerson, listPeople, findDuplicate, findDuplicates, canSee, savePersonRaw, rotateHookSecret, accountForHook, cleanFilter,
+  deletePerson, listPeople, findDuplicate, canSee, savePersonRaw, rotateHookSecret, accountForHook, cleanFilter,
 } from "../lib/crm-store.js";
 import { rateLimit, looksLikeSpam, signinToPerson, parseInbound, clientIp } from "../lib/crm-intake.js";
 import { draftFollowUp } from "../lib/crm-ai.js";
@@ -214,13 +214,8 @@ export function createCrmHandler(deps) {
       if (action === "create") {
         const settings = await getSettings(redis, account);
         const owner = isOwner && body.assignTo ? str(body.assignTo, 40) : account;
-        // The add-person form sends emails/phones as a comma-separated string
-        // (readForm). Normalize the same way upsert does, then check every
-        // matching person — not just the first key — so a mixed payload can't
-        // slip past this probe and steal another agent's dedupe index.
-        let hits = [];
-        try { hits = await findDuplicates(redis, normalizePerson(body.person || {}, null, { stages: settings.stages })); } catch (e) { if (!(e instanceof CrmError)) throw e; }
-        if (hits.some((p) => !canSee(p, account))) return res.status(409).json({ error: "This person is already in the CRM and assigned to another agent. Ask the broker to reassign them.", code: "duplicate_other_agent" });
+        const probe = await findDuplicate(redis, { emails: (body.person?.emails || [body.person?.email]).filter(Boolean).map((e) => String(e).trim().toLowerCase()), phones: (body.person?.phones || [body.person?.phone]).filter(Boolean).map((x) => String(x).replace(/\D/g, "").replace(/^1(\d{10})$/, "$1")) });
+        if (probe && !canSee(probe, account)) return res.status(409).json({ error: "This person is already in the CRM and assigned to another agent. Ask the broker to reassign them.", code: "duplicate_other_agent" });
         const r = await upsertPerson(redis, { account: owner, input: body.person || {}, by: account, nowMs, stages: settings.stages, activity: `Added by hand${body.person?.source ? ` — source: ${body.person.source}` : ""}.` });
         await snap(redis, r.person);
         return res.status(200).json({ person: r.person, created: r.created, merged: r.merged });
@@ -344,16 +339,11 @@ export function createCrmHandler(deps) {
         const { people, skipped } = csvToPeople(String(body.csv || "").slice(0, 3_000_000), { stages: settings.stages });
         let created = 0, merged = 0, conflicts = 0, cards = 0;
         for (const p of people) {
-          try {
-            const hits = await findDuplicates(redis, p);
-            if (hits.some((h) => !canSee(h, account))) { conflicts++; continue; }
-            const r = await upsertPerson(redis, { account, input: p, by: account, nowMs, stages: settings.stages, activity: "Imported from CSV." });
-            r.created ? created++ : merged++;
-            if (cards < 100 && snapshotAddress(r.person)) { cards++; await snap(redis, r.person); } // the rest build on first open
-          } catch (e) {
-            if (e instanceof CrmError && (e.code === "duplicate_other_agent" || e.code === "duplicate")) { conflicts++; continue; }
-            throw e;
-          }
+          const dup = await findDuplicate(redis, p);
+          if (dup && !canSee(dup, account)) { conflicts++; continue; }
+          const r = await upsertPerson(redis, { account, input: p, by: account, nowMs, stages: settings.stages, activity: "Imported from CSV." });
+          r.created ? created++ : merged++;
+          if (cards < 100 && snapshotAddress(r.person)) { cards++; await snap(redis, r.person); } // the rest build on first open
         }
         return res.status(200).json({ created, merged, conflicts, skipped });
       }
