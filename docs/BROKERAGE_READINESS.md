@@ -10,7 +10,7 @@ The descriptions of the franchise column are general, from public product pages.
 
 | Capability | Franchise desk (CB Desk / MoxiWorks, general) | CloseAssist today | Plan |
 |---|---|---|---|
-| Contact manager / CRM | Full CRM with follow-up plans | 🟡 CRM tile, buyers/sellers lists, Follow Up Boss link | Shared contacts per team, activity timeline |
+| Contact manager / CRM | Full CRM with follow-up plans | ✅ phase 4: server CloseAssist CRM. People, timeline, smart lists, tasks/Today, action plans (drafts only), owner routing, open house QR sign-in, website form intake, webhook stub, CSV, capped AI follow-ups; FUB optional sync | Built-in texting/email, round robin, reporting (see §12) |
 | CMA & listing presentation | Presentation builder with MLS comps | ✅ phase 1: CMA engine, editable adjustments, AI summary limited to real numbers, seller/buyer/tour decks, PDF, signed share links, brokerage branding. MRED data waits on the token | Photos (own copies), more templates, view tracking on share links |
 | Marketing / listing launch kit | Branded flyers, social, email, ads | ✅ phase 2: Listing Launch Kit. MLS description, social set, sphere email, open house invite, flyer and postcard PDFs, QR to a single-property page, EN/ES, brokerage branding, fair-housing and no-invented-facts checks on all copy | MLS photos (own copies), print ordering, direct posting, lead capture |
 | AI writing tools | Some | ✅ broad (follow-ups, objections, listings, content) | Per-agent caps, brokerage style/compliance rules |
@@ -117,7 +117,7 @@ Still to do for brokerages:
 - MLS photos (copy MLS Grid media into our storage)
 - brokerage-approved templates and layouts per office
 - print-vendor ordering and direct social posting
-- a lead form on the property page that feeds the CRM
+- a lead form on the property page that feeds the CRM (the CRM intake now exists — §13)
 - kit history saved server side and shown on the broker dashboard
 
 ## 12. Contract-to-Close Tracker (phase 3, built)
@@ -141,11 +141,27 @@ Still to do for brokerages:
 - reminders (email or text) before deadlines
 - audit log entries for deal edits (§7)
 
+## 13. CloseAssist CRM + Open House sign-in (phase 4, built)
+Shipped in the phase 4 PR (see `docs/CRM.md`). Leads go to CloseAssist's own CRM, not FUB:
+- website lead form → owner queue → broker assigns to agents; agents see only their own people
+- open house QR sign-in per listing (EN/ES, branded, fair-housing-safe, consent, spam guard)
+- smart lists, tasks and a Today view, action plans that create tasks + drafts (never auto-send)
+- CSV import/export, dedupe by email/phone, delete removes all of a person's data
+- optional per-agent FUB two-way sync (off by default; for agents already on FUB / Zillow Flex)
+
+Still to do for brokerages:
+- real sending (texts/email) with consent records and 10DLC registration
+- round robin / rules routing and lead ponds
+- verified Zillow / Realtor.com intake formats
+- speed-to-lead and conversion reporting on the broker dashboard (§2)
+- background FUB sync (server-side encrypted tokens)
+- link people to Contract-to-Close deals once PR #4 lands
+
 ## Suggested order
 
 1. Roles and hierarchy (§1), audit log (§7), and shared AI caps (§5). These are the foundations, and everything else depends on them.
 2. Broker dashboard (§2) and per-seat billing (§4). These are what make it sellable.
 3. SSO (§6) and white label (§3).
-4. MLS per brokerage (§8), and the fair-housing checker extended to every tool (§9). The Launch Kit (§11) and Contract-to-Close Tracker (§12) are done; next is MLS photos, lead capture, and deadline reminders.
+4. MLS per brokerage (§8), and the fair-housing checker extended to every tool (§9). The Launch Kit (§11), Contract-to-Close Tracker (§12), and CloseAssist CRM (§13) are done; next is MLS photos and deadline reminders.
 5. Ongoing: uptime and backups (§10).
 
