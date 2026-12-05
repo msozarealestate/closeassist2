@@ -1,8 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { runCma, adjustComp, normalizeComp, normalizeStatus, resolveAdjustments, percentile, median, CmaError, allowedNumbers, DISCLAIMER_EN, DISCLAIMER_ES } from "../lib/cma.js";
+import { runCma, adjustComp, normalizeComp, normalizeStatus, resolveAdjustments, percentile, median, CmaError, allowedNumbers, allowedMoney, allowedPercents, DISCLAIMER_EN, DISCLAIMER_ES } from "../lib/cma.js";
 import { SAMPLE_COMPS, SAMPLE_SUBJECT } from "../lib/mls-sample.js";
 import { findUnsupportedNumbers, templateNarrative, writeNarrative, narrativePrompts } from "../lib/cma-narrative.js";
+import fs from "node:fs";
+import vm from "node:vm";
+import { fileURLToPath } from "node:url";
 
 const subject = { address: "1 Subject St", sqft: 2000, beds: 3, baths: 2, garage: 2, yearBuilt: 2000, lotSqft: 10000 };
 const sold = (price, over = {}) => ({ status: "sold", closePrice: price, listPrice: price, sqft: 2000, beds: 3, baths: 2, garage: 2, yearBuilt: 2000, lotSqft: 10000, dom: 20, ...over });
@@ -113,7 +116,7 @@ test("number guard: template narrative passes; invented figures are caught", () 
   assert.deepEqual(findUnsupportedNumbers(templateNarrative(r, "en"), r), []);
   assert.deepEqual(findUnsupportedNumbers(templateNarrative(r, "es"), r), []);
   const bad = findUnsupportedNumbers("Homes here gained 37% and sold for $999,000 with 47 showings.", r);
-  assert.ok(bad.includes("$999,000") && bad.includes("47") && bad.includes("37"));
+  assert.ok(bad.includes("$999,000") && bad.includes("47") && bad.some((x) => /37/.test(x)));
   assert.deepEqual(findUnsupportedNumbers(`The midpoint is $${r.range.mid.toLocaleString("en-US")} (about ${Math.round(r.range.mid / 1000)}k), closed Oct 15, 2026.`, r), []);
   assert.ok(allowedNumbers(r).has(r.range.low));
 });
@@ -134,3 +137,52 @@ test("writeNarrative: AI text kept when clean, replaced when it invents numbers 
   assert.ok(!/MlgCanView|token/i.test(p.user));
 });
 
+test("number guard: small-count exemption does not apply to percentages or dollar amounts", () => {
+  // Subject has 3 beds / 2 baths, so bare "3" and "2" stay exempt. Invented 8% and $5 must not slip through that exemption.
+  const r = runCma({ subject, comps: [sold(300000), sold(310000), sold(320000), sold(305000, { status: "active", listPrice: 305000, closePrice: null })] });
+  assert.ok(!allowedPercents(r).has(8), "fixture should not include an 8% fact");
+  assert.ok(!allowedMoney(r).has(5) && !allowedMoney(r).has(8), "fixture should not include $5 or $8");
+  assert.ok(findUnsupportedNumbers("Values rose 8% this quarter.", r).some((x) => /8%/.test(x)));
+  assert.ok(findUnsupportedNumbers("Priced at $8.", r).some((x) => /\$8/.test(x)));
+  assert.ok(findUnsupportedNumbers("Only $5 down.", r).some((x) => /\$5/.test(x)));
+  assert.ok(findUnsupportedNumbers("an 8 percent jump", r).some((x) => /8%/.test(x)));
+  // Bare small counts and real facts still pass.
+  assert.deepEqual(findUnsupportedNumbers("3 beds and 2 baths on this 2000 sq ft home.", r), []);
+  assert.deepEqual(findUnsupportedNumbers(`The midpoint is $${r.range.mid.toLocaleString("en-US")}.`, r), []);
+  const pct = r.stats.sold.saleToListPct;
+  assert.ok(Number.isFinite(pct));
+  assert.deepEqual(findUnsupportedNumbers(`Sold at ${pct}% of list.`, r), []);
+  // Allowed-number sets: 8 is a count-like size in "3 beds" only; money/percent sets stay tight.
+  assert.ok(allowedNumbers(r).has(3) && allowedNumbers(r).has(2));
+  assert.ok(!allowedPercents(r).has(3) || allowedPercents(r).has(pct));
+});
+
+test("seller export is blocked when the CMA inputs change after a run (fingerprint)", () => {
+  const html = fs.readFileSync(new URL("../public/present.html", import.meta.url), "utf8");
+  const block = html.match(/\/\/ CMA-FRESHNESS-START\n([\s\S]*?)\n\s*\/\/ CMA-FRESHNESS-END/);
+  assert.ok(block, "present.html must keep the CMA-FRESHNESS helper block");
+  const ctx = vm.createContext({});
+  vm.runInContext(block[1] + "; this.cmaInputFingerprint = cmaInputFingerprint; this.sellerCmaBlocked = sellerCmaBlocked;", ctx);
+  const base = {
+    subject: { address: "10 Oak St", sqft: 2000, beds: 3, baths: 2, garage: 2, yearBuilt: 2000, lotSqft: 10000 },
+    comps: [{ included: true, status: "sold", address: "12 Oak", price: 300000, closePrice: 300000, sqft: 2000, beds: 3, baths: 2, garage: 2, yearBuilt: 2000, lotSqft: 10000, closeDate: "2026-10-01" }],
+    adjustments: { perBed: 5000, perBath: 7500, perGarage: 7500, perYear: 400, perLotSqft: 1 },
+    minBandPct: 2,
+  };
+  const key = ctx.cmaInputFingerprint(base);
+  assert.equal(ctx.cmaInputFingerprint({ ...base }), key);
+  const moved = { ...base, subject: { ...base.subject, address: "99 Pine St" } };
+  assert.notEqual(ctx.cmaInputFingerprint(moved), key);
+  const newComp = { ...base, comps: base.comps.concat([{ included: true, status: "sold", address: "14 Oak", price: 310000, closePrice: 310000, sqft: 2100, beds: 3, baths: 2 }]) };
+  assert.notEqual(ctx.cmaInputFingerprint(newComp), key);
+  const newAdj = { ...base, adjustments: { ...base.adjustments, perBed: 8000 } };
+  assert.notEqual(ctx.cmaInputFingerprint(newAdj), key);
+  assert.equal(ctx.sellerCmaBlocked({ kind: "seller", needsRerun: true }), true);
+  assert.equal(ctx.sellerCmaBlocked({ kind: "seller", needsRerun: false }), false);
+  assert.equal(ctx.sellerCmaBlocked({ kind: "buyer", needsRerun: true }), false);
+  // Wiring: input changes invalidate, and preview/PDF/share refuse a stale seller CMA.
+  assert.match(html, /onCmaInputsChanged\(\)/);
+  assert.match(html, /if \(!assertFreshCma\(\)\) return/);
+  assert.match(html, /cmaNeedsRerun = false/);
+  assert.match(html, /cmaStale:/);
+});

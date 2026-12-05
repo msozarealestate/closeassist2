@@ -313,6 +313,7 @@
       brandOwner: "Set once for the whole brokerage. Every agent's presentations use it.", brandAgent: "Your brokerage manages these. Ask the owner to change them.",
       agentTitle: "Your agent details", agentHint: "Pulled from your Brand profile in the app. Change them there; your accent color (if allowed) is saved here.", myColor: "My accent color",
       noProfile: "No Brand profile yet. Open the app → Brand profile to add your name, phone, and email.",
+      cmaStale: "The subject, comps, or adjustments changed. Run the CMA again before you export.",
       preview: "Preview", pdf: "Download PDF", share: "Create share link", days: "days", making: "Making PDF…",
       shareMade: "Read-only link (expires {d}):", copied: "Copied to clipboard.", shareNo: "Share links need an agent or owner login.",
       needLogin: "Log in to CloseAssist first, then come back here.", openApp: "Open CloseAssist",
@@ -375,6 +376,7 @@
       brandOwner: "Se define una vez para toda la correduría. Todas las presentaciones de los agentes la usan.", brandAgent: "Tu correduría administra esto. Pide al dueño que lo cambie.",
       agentTitle: "Tus datos de agente", agentHint: "Tomados de tu Perfil de marca en la app. Cámbialos allí; tu color de acento (si se permite) se guarda aquí.", myColor: "Mi color de acento",
       noProfile: "Aún no tienes Perfil de marca. Abre la app → Perfil de marca para agregar tu nombre, teléfono y correo.",
+      cmaStale: "La propiedad, los comparables o los ajustes cambiaron. Vuelva a calcular el CMA antes de exportar.",
       preview: "Vista previa", pdf: "Descargar PDF", share: "Crear enlace para compartir", days: "días", making: "Creando PDF…",
       shareMade: "Enlace de solo lectura (vence {d}):", copied: "Copiado al portapapeles.", shareNo: "Los enlaces requieren iniciar sesión como agente o dueño.",
       needLogin: "Primero inicia sesión en CloseAssist y vuelve aquí.", openApp: "Abrir CloseAssist",
@@ -415,6 +417,8 @@
   var S;
   try { S = Object.assign(defaultState(), JSON.parse(ls(STORE_KEY) || "{}")); } catch (e) { S = defaultState(); }
   var lastResult = null;
+  var lastResultKey = null;
+  var cmaNeedsRerun = false;
   var CONFIG = { mls: { connected: false }, ai: false, account: IS_OWNER ? "owner" : "agent" };
   var ORG = { name: "", primary: "#2b2622", accent: "#e0703c", allowAgentColors: true };
   var saveTimer = null;
@@ -491,8 +495,10 @@
           S.source = "sample";
           S.seller.subject = Object.assign({ source: "sample" }, j.subject);
           S.seller.comps = j.comps.map(function (c) { return Object.assign({ included: true }, c); });
-          lastResult = null; $("resultCard").classList.add("hidden");
-          save(); fillSubject(); renderComps(); renderSource();
+          if (lastResult) cmaNeedsRerun = true;
+          lastResult = null; lastResultKey = null;
+          $("resultCard").classList.add("hidden");
+          save(); fillSubject(); renderComps(); renderSource(); onCmaInputsChanged();
         }).catch(function (e) { $("srcErr").textContent = e.message; });
         return;
       }
@@ -500,8 +506,10 @@
         // Leaving the demo: clear sample rows so they can't be mistaken for real ones.
         S.seller.comps = S.seller.comps.filter(function (c) { return c.source !== "sample"; });
         if (S.seller.subject.source === "sample") S.seller.subject = {};
-        lastResult = null; $("resultCard").classList.add("hidden");
-        fillSubject(); renderComps();
+        if (lastResult) cmaNeedsRerun = true;
+        lastResult = null; lastResultKey = null;
+        $("resultCard").classList.add("hidden");
+        fillSubject(); renderComps(); onCmaInputsChanged();
       }
       S.source = src; save(); renderSource();
     };
@@ -512,7 +520,7 @@
       var c = j.subject;
       S.seller.subject = { source: "mls", address: c.address, sqft: c.sqft, beds: c.beds, baths: (c.bathsFull || 0) + 0.5 * (c.bathsHalf || 0), garage: c.garage, yearBuilt: c.yearBuilt, lotSqft: c.lotSqft };
       if (c.zip) $("mlsZip").value = c.zip;
-      save(); fillSubject(); renderSource();
+      save(); fillSubject(); renderSource(); onCmaInputsChanged();
     }).catch(function (e) { $("srcErr").textContent = e.message; });
   };
   $("mlsSearch").onclick = function () {
@@ -520,7 +528,7 @@
     var sub = readSubject();
     api("/api/cma", { action: "search", zip: $("mlsZip").value.trim(), beds: sub.beds, sqftMin: sub.sqft ? Math.round(sub.sqft * 0.8) : null, sqftMax: sub.sqft ? Math.round(sub.sqft * 1.2) : null }).then(function (j) {
       S.seller.comps = S.seller.comps.filter(function (c) { return c.source !== "mls" && c.source !== "sample"; }).concat(j.comps.map(function (c) { return Object.assign({ included: true }, c); }));
-      save(); renderComps(); renderSource();
+      save(); renderComps(); renderSource(); onCmaInputsChanged();
       if (j.notSynced && j.notSynced.length) $("srcErr").textContent = "ZIP not in MLSGRID_SYNC_ZIPS: " + j.notSynced.join(", ");
     }).catch(function (e) { $("srcErr").textContent = e.message; });
   };
@@ -534,7 +542,7 @@
   var SUBJ = ["address", "sqft", "beds", "baths", "garage", "yearBuilt", "lotSqft"];
   function fillSubject() { SUBJ.forEach(function (k) { var v = S.seller.subject[k]; $("s_" + k).value = v == null ? "" : v; }); }
   function readSubject() { var o = { source: S.seller.subject.source }; SUBJ.forEach(function (k) { var v = $("s_" + k).value; o[k] = k === "address" ? v : n(v); }); return o; }
-  SUBJ.forEach(function (k) { $("s_" + k).addEventListener("input", function () { var src = S.seller.subject.source; S.seller.subject = readSubject(); if (src === "sample") S.seller.subject.source = "sample"; save(); }); });
+  SUBJ.forEach(function (k) { $("s_" + k).addEventListener("input", function () { var src = S.seller.subject.source; S.seller.subject = readSubject(); if (src === "sample") S.seller.subject.source = "sample"; save(); onCmaInputsChanged(); }); });
 
   // ---------- comps table ----------
   var COLS = [["included", "use"], ["status", "status"], ["address", "address"], ["price", "price"], ["sqft", "sqft"], ["beds", "beds"], ["baths", "baths"], ["garage", "garage"], ["yearBuilt", "year"], ["lotSqft", "lot"], ["dom", "dom"], ["closeDate", "closed"]];
@@ -570,15 +578,15 @@
     else if (k === "address" || k === "closeDate") c[k] = el.value;
     else c[k] = n(el.value);
     if (k === "baths") { delete c.bathsFull; delete c.bathsHalf; }
-    save();
+    save(); onCmaInputsChanged();
   }
-  $("compTable").addEventListener("click", function (e) { var d = e.target.getAttribute("data-del"); if (d != null) { S.seller.comps.splice(Number(d), 1); save(); renderComps(); renderSource(); } });
-  $("addComp").onclick = function () { S.seller.comps.push({ source: "manual", status: "sold", included: true }); save(); renderComps(); };
+  $("compTable").addEventListener("click", function (e) { var d = e.target.getAttribute("data-del"); if (d != null) { S.seller.comps.splice(Number(d), 1); save(); renderComps(); renderSource(); onCmaInputsChanged(); } });
+  $("addComp").onclick = function () { S.seller.comps.push({ source: "manual", status: "sold", included: true }); save(); renderComps(); onCmaInputsChanged(); };
 
   // ---------- adjustments ----------
   var ADJ = ["perSqft", "perBed", "perBath", "perGarage", "perYear", "perLotSqft"];
   function fillAdj() { ADJ.forEach(function (k) { $("a_" + k).value = S.seller.adj[k] == null ? "" : S.seller.adj[k]; }); $("a_band").value = S.seller.adj.band; }
-  ADJ.concat(["band"]).forEach(function (k) { $("a_" + k).addEventListener("input", function (e) { S.seller.adj[k] = e.target.value; save(); }); });
+  ADJ.concat(["band"]).forEach(function (k) { $("a_" + k).addEventListener("input", function (e) { S.seller.adj[k] = e.target.value; save(); onCmaInputsChanged(); }); });
   function adjPayload() { var o = {}; ADJ.forEach(function (k) { var v = n(S.seller.adj[k]); if (v != null) o[k] = v; else if (k === "perSqft") o[k] = null; }); return o; }
   function compsPayload() {
     return S.seller.comps.map(function (c) {
@@ -590,10 +598,41 @@
   }
   function cmaBody(extra) { return Object.assign({ subject: readSubject(), comps: compsPayload(), adjustments: adjPayload(), minBandPct: n(S.seller.adj.band) == null ? 2 : n(S.seller.adj.band) }, extra || {}); }
 
+  // CMA-FRESHNESS-START
+  // If inputs change after a CMA, drop the cached valuation so exports can't
+  // pair the current address with an old range. sellerCmaBlocked is used by Preview / PDF / Share.
+  function cmaInputFingerprint(input) {
+    var s = input.subject || {}, a = input.adjustments || {};
+    var comps = (input.comps || []).map(function (c) {
+      return [c.included !== false, c.status || "", c.address || "", c.price == null ? null : c.price, c.closePrice == null ? null : c.closePrice, c.listPrice == null ? null : c.listPrice, c.sqft == null ? null : c.sqft, c.beds == null ? null : c.beds, c.baths == null ? null : c.baths, c.garage == null ? null : c.garage, c.yearBuilt == null ? null : c.yearBuilt, c.lotSqft == null ? null : c.lotSqft, c.dom == null ? null : c.dom, c.closeDate || ""];
+    });
+    return JSON.stringify([s.address || "", s.sqft == null ? null : s.sqft, s.beds == null ? null : s.beds, s.baths == null ? null : s.baths, s.garage == null ? null : s.garage, s.yearBuilt == null ? null : s.yearBuilt, s.lotSqft == null ? null : s.lotSqft, comps, a.perSqft == null ? null : a.perSqft, a.perBed == null ? null : a.perBed, a.perBath == null ? null : a.perBath, a.perGarage == null ? null : a.perGarage, a.perYear == null ? null : a.perYear, a.perLotSqft == null ? null : a.perLotSqft, input.minBandPct == null ? null : input.minBandPct]);
+  }
+  function sellerCmaBlocked(state) {
+    return !!(state && state.kind === "seller" && state.needsRerun);
+  }
+  // CMA-FRESHNESS-END
+  function currentCmaKey() { var b = cmaBody(); return cmaInputFingerprint({ subject: b.subject, comps: b.comps, adjustments: b.adjustments, minBandPct: b.minBandPct }); }
+  function onCmaInputsChanged() {
+    if (!lastResult && !cmaNeedsRerun) return;
+    if (lastResult && lastResultKey && currentCmaKey() === lastResultKey) return;
+    lastResult = null; lastResultKey = null; cmaNeedsRerun = true;
+    $("resultCard").classList.add("hidden");
+    $("runMsg").textContent = t("cmaStale");
+    $("previewWrap").classList.add("hidden");
+  }
+  function assertFreshCma() {
+    if (!sellerCmaBlocked({ kind: currentKind(), needsRerun: cmaNeedsRerun })) return true;
+    $("outErr").textContent = t("cmaStale");
+    $("runMsg").textContent = t("cmaStale");
+    return false;
+  }
+
   $("runCma").onclick = function () {
     $("cmaErr").textContent = ""; $("runMsg").textContent = t("running");
     api("/api/cma", cmaBody({ action: "compute" })).then(function (j) {
-      $("runMsg").textContent = ""; lastResult = j.result; renderResult(j.result); renderSections();
+      lastResult = j.result; lastResultKey = currentCmaKey(); cmaNeedsRerun = false;
+      $("runMsg").textContent = ""; renderResult(j.result); renderSections();
     }).catch(function (e) { $("runMsg").textContent = ""; $("cmaErr").textContent = e.message; });
   };
 
@@ -897,10 +936,11 @@
 
   // ---------- output actions ----------
   function currentKind() { return S.tab === "buyer" ? "buyer" : S.tab === "tour" ? "tour" : "seller"; }
-  $("previewBtn").onclick = function () { var w = $("previewWrap"); renderDeck(buildPresentation(currentKind()), w); w.classList.remove("hidden"); w.scrollIntoView({ behavior: "smooth" }); };
-  $("pdfBtn").onclick = function () { $("outErr").textContent = ""; downloadPdf(buildPresentation(currentKind()), $("pdfBtn")); };
+  $("previewBtn").onclick = function () { $("outErr").textContent = ""; if (!assertFreshCma()) return; var w = $("previewWrap"); renderDeck(buildPresentation(currentKind()), w); w.classList.remove("hidden"); w.scrollIntoView({ behavior: "smooth" }); };
+  $("pdfBtn").onclick = function () { $("outErr").textContent = ""; if (!assertFreshCma()) return; downloadPdf(buildPresentation(currentKind()), $("pdfBtn")); };
   $("shareBtn").onclick = function () {
     $("outErr").textContent = ""; $("shareOut").textContent = "";
+    if (!assertFreshCma()) return;
     if (ACCT === "guest") { $("outErr").textContent = t("shareNo"); return; }
     api("/api/present-share", { action: "create", presentation: buildPresentation(currentKind()), days: Number($("shareDays").value) }).then(function (j) {
       var url = location.origin + j.path, d = new Date(j.exp * 1000).toLocaleDateString(lang === "es" ? "es-US" : "en-US");
