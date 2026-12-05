@@ -6,6 +6,9 @@
     "api/video.js": {
       "maxDuration": 60
     },
+    "api/video-studio.js": {
+      "maxDuration": 60
+    },
     "api/video-job.js": {
       "maxDuration": 120
     }
