@@ -79,20 +79,89 @@
   .vwrap { position:relative; }
   .vwrap .stagedbadge { left:12px; bottom:14px; font-size:13px; padding:3px 9px; }
   .thumbs { grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); }
+
+  body { background:#efe8dc; }
+  .wrap.ws { max-width:1400px; width:min(1400px,98vw); margin:16px auto; min-height:calc(100vh - 32px); background:var(--paper); border-radius:22px; box-shadow:0 10px 40px rgba(60,40,20,.12); padding:22px 30px 60px; }
+  .wrap.ws.full { max-width:none; width:100vw; margin:0; min-height:100vh; border-radius:0; box-shadow:none; }
+  .tabs { display:flex; gap:6px; flex-wrap:wrap; margin:8px 0 16px; padding-bottom:10px; border-bottom:1px solid var(--line); position:sticky; top:0; background:var(--paper); z-index:5; padding-top:6px; }
+  .tabs button { font:inherit; font-size:14px; font-weight:700; border:1.5px solid var(--line); background:#fff; border-radius:999px; padding:8px 15px; cursor:pointer; color:var(--ink); }
+  .tabs button.on { background:var(--ink); border-color:var(--ink); color:#fff; }
+  #form { display:grid; grid-template-columns:1fr; gap:0 16px; align-items:start; }
+  .cardgrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); gap:14px; margin-top:12px; }
+  .cardgrid .cc { display:flex; flex-direction:column; gap:8px; }
+  .cardgrid canvas { width:100%; aspect-ratio:9/16; border-radius:12px; border:1px solid var(--line); background:#ddd; }
+  .cardgrid .cc .nm { font-weight:700; font-size:14px; }
+  .caprow { border-top:1px solid var(--line); padding:12px 0; }
+  .caprow .top { display:flex; gap:8px; align-items:center; justify-content:space-between; flex-wrap:wrap; margin-bottom:6px; }
+  .caprow textarea { min-height:96px; }
+  .brandimg img { max-width:160px; max-height:110px; margin-top:8px; border-radius:10px; border:1px solid var(--line); }
+  .tile .ctl .sl { display:flex; flex-direction:column; gap:2px; font-weight:600; }
+  .tile .ctl .sl input[type=range] { width:100%; }
+  .tile .ctl .sl span { display:flex; justify-content:space-between; }
+  @media (min-width:1000px) {
+    #form { grid-template-columns:1fr 1fr; }
+    #form > .card:first-child { grid-column:1 / -1; }
+    #pane-listing .grid2 { grid-template-columns:repeat(4,1fr); }
+    #pane-listing .card, #pane-brand .card, #pane-export .card, #pane-captions .card, #pane-cards .card { max-width:1100px; }
+    .thumbs { grid-template-columns:repeat(auto-fill,minmax(190px,1fr)); }
+  }
+  @media (max-width:700px) {
+    body { background:var(--paper); }
+    .wrap.ws, .wrap.ws.full { width:100vw; max-width:none; min-height:100vh; min-height:100dvh; margin:0; border-radius:0; box-shadow:none; padding:12px 12px 70px; }
+    .tabs { flex-wrap:nowrap; overflow-x:auto; margin-left:-12px; margin-right:-12px; padding-left:12px; padding-right:12px; }
+    .tabs button { flex:none; }
+    h1 { font-size:24px; }
+  }
   .hidden { display:none !important; }
 </style>
 </head>
 <body>
-<div class="wrap">
+<div class="wrap ws" id="ws">
   <header>
     <a class="back" href="/app.html" data-t="back">← Back to CloseAssist</a>
-    <button class="lang" id="lang" type="button">ES</button>
+    <span><button class="lang" id="fsBtn" type="button" data-t="fullscreen">Full screen</button> <button class="lang" id="lang" type="button">ES</button></span>
   </header>
   <h1 data-t="title">Listing Video</h1>
   <p class="sub"><span class="badge" data-t="badge">Private demo</span> <span data-t="sub">Turn listing photos and a short direction into an AI video clip.</span></p>
 
   <div id="gate" class="card gate hidden"></div>
 
+  <div id="wsMain">
+  <nav class="tabs" id="tabs" role="tablist">
+    <button type="button" role="tab" data-tab="listing" class="on" data-t="tabListing">Listing</button>
+    <button type="button" role="tab" data-tab="video" data-t="tabVideo">Video</button>
+    <button type="button" role="tab" data-tab="captions" data-t="tabCaptions">Captions</button>
+    <button type="button" role="tab" data-tab="cards" data-t="tabCards">Story cards</button>
+    <button type="button" role="tab" data-tab="brand" data-t="tabBrand">My brand</button>
+    <button type="button" role="tab" data-tab="export" data-t="tabExport">Export &amp; share</button>
+  </nav>
+
+  <section class="pane" id="pane-listing">
+    <div class="card">
+        <b data-t="voFactsTitle">Listing facts used by the narration, captions, and cards</b>
+  <div class="grid2">
+    <div style="grid-column:span 2"><label for="lf_address" data-t="fAddress">Street address</label><input type="text" id="lf_address" /></div>
+    <div><label for="lf_city" data-t="fCity">City</label><input type="text" id="lf_city" /></div>
+    <div><label for="lf_state" data-t="fState">State</label><input type="text" id="lf_state" value="IL" maxlength="2" /></div>
+    <div><label for="lf_price" data-t="fPrice">List price</label><input type="text" id="lf_price" inputmode="numeric" /></div>
+    <div><label for="lf_beds" data-t="fBeds">Bedrooms</label><input type="text" id="lf_beds" inputmode="decimal" /></div>
+    <div><label for="lf_baths" data-t="fBaths">Baths</label><input type="text" id="lf_baths" inputmode="decimal" /></div>
+    <div><label for="lf_sqft" data-t="fSqft">Square feet</label><input type="text" id="lf_sqft" inputmode="numeric" /></div>
+  </div>
+  <div class="grid2" style="margin-top:8px">
+    <div><label for="lf_oh_date" data-t="fOhDate">Open house date (optional)</label><input type="text" id="lf_oh_date" placeholder="2026-12-12" /></div>
+    <div><label for="lf_oh_start" data-t="fOhStart">Starts</label><input type="text" id="lf_oh_start" placeholder="11:00" /></div>
+    <div><label for="lf_oh_end" data-t="fOhEnd">Ends</label><input type="text" id="lf_oh_end" placeholder="13:00" /></div>
+  </div>
+  <label class="h" for="lf_features" style="margin-top:12px" data-t="fFeatures">Features (one per line)</label>
+  <textarea id="lf_features" style="min-height:84px"></textarea>
+  <p class="hint" data-t="fHint">The narration reads your features exactly as typed. Type them in the narration language for the best sound.</p>
+  <div class="actions"><button type="button" class="sec" id="voSample" data-t="useSample">Use the sample listing</button></div>
+  <p class="hint hidden" id="sampleNote"></p>
+    </div>
+  </section>
+
+  <section class="pane hidden" id="pane-video">
   <div id="howto" class="card">
     <label class="h" data-t="howTitle">How Listing Video works</label>
     <ol style="margin:6px 0 0; padding-left:20px; font-size:14px; line-height:1.6">
@@ -143,22 +212,6 @@
       </div>
       <p class="hint" data-t="voHint">An AI voice reads a short script about the home. The script is built only from the facts you type below, and you can edit every word before anything is made.</p>
       <div id="voBody" class="hidden">
-        <div class="box"><b data-t="voFactsTitle">Listing facts the narration may use</b>
-          <div class="grid2">
-            <div style="grid-column:span 2"><label for="lf_address" data-t="fAddress">Street address</label><input type="text" id="lf_address" /></div>
-            <div><label for="lf_city" data-t="fCity">City</label><input type="text" id="lf_city" /></div>
-            <div><label for="lf_state" data-t="fState">State</label><input type="text" id="lf_state" value="IL" maxlength="2" /></div>
-            <div><label for="lf_price" data-t="fPrice">List price</label><input type="text" id="lf_price" inputmode="numeric" /></div>
-            <div><label for="lf_beds" data-t="fBeds">Bedrooms</label><input type="text" id="lf_beds" inputmode="decimal" /></div>
-            <div><label for="lf_baths" data-t="fBaths">Baths</label><input type="text" id="lf_baths" inputmode="decimal" /></div>
-            <div><label for="lf_sqft" data-t="fSqft">Square feet</label><input type="text" id="lf_sqft" inputmode="numeric" /></div>
-          </div>
-          <label class="h" for="lf_features" style="margin-top:12px" data-t="fFeatures">Features (one per line)</label>
-          <textarea id="lf_features" style="min-height:84px"></textarea>
-          <p class="hint" data-t="fHint">The narration reads your features exactly as typed. Type them in the narration language for the best sound.</p>
-          <div class="actions"><button type="button" class="sec" id="voSample" data-t="useSample">Use the sample listing</button></div>
-          <p class="hint hidden" id="sampleNote"></p>
-        </div>
         <div class="row" style="margin-top:12px">
           <div><label class="h" for="voVoice" data-t="voVoice">Voice</label><select id="voVoice"></select></div>
           <div><label class="h" for="voLang" data-t="voLang">Narration language</label><select id="voLang"></select></div>
@@ -205,6 +258,29 @@
       </div>
     </div>
 
+    <div class="card" id="fxCard">
+      <div class="addon-head">
+        <label class="check"><input type="checkbox" id="fxOn" /> <span data-t="fxTitle">Honest photo fixes</span></label>
+      </div>
+      <p class="hint" data-t="fxHint">Brightness, exposure, and straighten, per photo. Sky color is off by default. Fixes never add, remove, or change anything in the room or on the lot, and your original is always kept.</p>
+      <div id="fxBody" class="hidden">
+        <p class="hint" id="fxPolicy"></p>
+        <label class="check hidden" id="skyAckRow"><input type="checkbox" id="skyAck" /> <span data-t="skyAck">I turned on Sky color. It only boosts the color of the sky already in the photo (nothing is replaced), and I will disclose it if my MLS requires.</span></label>
+        <p class="hint" data-t="fxHowTo">Use the sliders under each photo above.</p>
+      </div>
+    </div>
+
+    <div class="card" id="slateCard">
+      <label class="check"><input type="checkbox" id="slateOn" /> <span data-t="slateTitle">Add my branded end slate</span></label>
+      <p class="hint" id="slateHint" data-t="slateHint">Ends the video with your headshot, logo, colors, phone, and website from the My brand tab.</p>
+    </div>
+
+    <div class="card" id="fpCard">
+      <div class="addon-head"><b data-t="fpTitle">Floor-plan walkthrough</b> <span class="pill" data-t="soon">Coming soon</span></div>
+      <p class="hint" data-t="fpHint">A short walkthrough made from a floor plan. This slot isn’t active yet: nothing you choose here is uploaded or saved.</p>
+      <input type="file" id="fpFile" accept="image/png,image/jpeg,image/webp" disabled />
+    </div>
+
     <div class="card">
       <label class="check"><input type="checkbox" id="people" /> <span data-t="people">A real person appears in this clip (for example an agent or the sellers).</span></label>
       <label class="check hidden" id="consentRow"><input type="checkbox" id="consent" /> <span data-t="consent">I have that person’s written consent to create an AI likeness of them (required under Illinois law), and the clip keeps them exactly as they appear.</span></label>
@@ -232,6 +308,84 @@
       <button id="again" type="button" class="hidden" data-t="again">Make another</button>
     </div>
   </div>
+  </section>
+
+  <section class="pane hidden" id="pane-captions">
+    <div class="card">
+      <div class="addon-head"><b data-t="capTitle">Social captions</b> <span class="pill" data-t="demoPill">Demo mode</span></div>
+      <p class="hint" data-t="capHint">One caption per platform, written only from your listing facts. Edit any caption; every edit is checked for fair-housing wording and facts that aren’t in your listing.</p>
+      <div class="row" style="margin-top:10px">
+        <div><label class="h" for="capLang" data-t="voLang">Narration language</label><select id="capLang"></select></div>
+      </div>
+      <div class="actions">
+        <button type="button" class="sec main" id="capWrite" data-t="capWrite">Write captions from my facts</button>
+        <button type="button" class="sec" id="capAi" data-t="capAi">Draft with AI (demo)</button>
+      </div>
+      <p class="err" id="capErr"></p>
+      <div id="capList"></div>
+    </div>
+  </section>
+
+  <section class="pane hidden" id="pane-cards">
+    <div class="card">
+      <b data-t="cardsTitle">Story cards (9:16)</b>
+      <p class="hint" data-t="cardsHint">Branded cards for Stories and Reels covers, drawn in your browser and saved as PNG. They use your listing facts and your My brand profile.</p>
+      <div class="row" style="margin-top:10px">
+        <div><label class="h" for="cardPhoto" data-t="cardPhoto">Background photo</label><select id="cardPhoto"></select></div>
+        <div><label class="h" for="cardLang" data-t="voLang">Narration language</label><select id="cardLang"></select></div>
+      </div>
+      <p class="hint hidden" id="cardStagedNote" data-t="cardStagedNote">This card uses a virtually staged photo, so it carries the “Virtually staged” label.</p>
+      <div class="cardgrid" id="cardGrid"></div>
+      <div class="actions"><button type="button" class="sec main" id="cardsAll" data-t="cardsAll">Download all cards (PNG)</button></div>
+      <p class="err" id="cardErr"></p>
+    </div>
+    <div class="card">
+      <b data-t="slateCardTitle">Video end slate</b>
+      <p class="hint" data-t="slateCardHint">The closing frame added after your video. Preview it here.</p>
+      <canvas id="slateCanvas" width="1920" height="1080" style="width:100%;max-width:640px;border-radius:12px;border:1px solid var(--line)"></canvas>
+      <div class="actions"><button type="button" class="sec" id="slateDl" data-t="slateDl">Download end slate (PNG)</button></div>
+    </div>
+  </section>
+
+  <section class="pane hidden" id="pane-brand">
+    <div class="card">
+      <b data-t="brandTitle">My brand</b>
+      <p class="hint" data-t="brandHint">Save your headshot, logo, colors, and contact once. They’re used on your story cards, your video end slate, and your client share page.</p>
+      <div class="grid2">
+        <div><label for="b_name" data-t="bName">Your name</label><input type="text" id="b_name" /></div>
+        <div><label for="b_brokerage" data-t="bBrokerage">Brokerage</label><input type="text" id="b_brokerage" /></div>
+        <div><label for="b_phone" data-t="bPhone">Phone</label><input type="text" id="b_phone" /></div>
+        <div><label for="b_email" data-t="bEmail">Email</label><input type="text" id="b_email" /></div>
+        <div><label for="b_website" data-t="bWebsite">Website</label><input type="text" id="b_website" /></div>
+        <div><label for="b_primary" data-t="bPrimary">Main color</label><input type="color" id="b_primary" value="#1f3a5f" style="width:100%;height:42px" /></div>
+        <div><label for="b_accent" data-t="bAccent">Accent color</label><input type="color" id="b_accent" value="#e0703c" style="width:100%;height:42px" /></div>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <div><label class="h" data-t="bHeadshot">Headshot</label><input type="file" id="b_headshot" accept="image/png,image/jpeg,image/webp" /><div class="brandimg" id="b_headshot_prev"></div></div>
+        <div><label class="h" data-t="bLogo">Brokerage logo</label><input type="file" id="b_logo" accept="image/png,image/jpeg,image/webp" /><div class="brandimg" id="b_logo_prev"></div></div>
+      </div>
+      <p class="hint" data-t="bHint">Use your own photo and your brokerage’s approved logo. Images are shrunk in your browser before saving.</p>
+      <div class="actions"><button type="button" class="sec main" id="brandSave" data-t="bSave">Save my brand</button> <button type="button" class="sec" id="brandClear" data-t="bClear">Remove headshot and logo</button></div>
+      <p class="hint" id="brandMsg"></p>
+    </div>
+  </section>
+
+  <section class="pane hidden" id="pane-export">
+    <div class="card">
+      <b data-t="expTitle">Export pack</b>
+      <p class="hint" data-t="expHint">One ZIP with your MLS-size photos (long edge 2048 px), originals, video (when it’s ready to share), voiceover and script, captions, story cards, end slate, and export info.</p>
+      <ul class="hint" id="expList" style="padding-left:18px"></ul>
+      <div class="actions"><button type="button" class="sec main" id="expBuild" data-t="expBuild">Build export pack (ZIP)</button></div>
+      <p class="hint" id="expMsg"></p>
+    </div>
+    <div class="card">
+      <b data-t="shareTitle">Client share page</b>
+      <p class="hint" data-t="shareHint">A public link for your client with the cover photo, listing facts, your contact card, and the video once it can be shared. It expires in 30 days and shows the AI and staging disclosures.</p>
+      <div class="actions"><button type="button" class="sec main" id="shareMake" data-t="shareMake">Create share link</button></div>
+      <p class="hint" id="shareOut"></p>
+    </div>
+  </section>
+  </div>
 </div>
 
 <script>
@@ -243,6 +397,25 @@
   var MAX_BYTES = 10 * 1024 * 1024, MAX_EDGE = 1600, POLL_MS = 8000, MAX_PAYLOAD = 4 * 1024 * 1024;
   var T = {
     en: {
+      fullscreen:"Full screen", exitFullscreen:"Exit full screen", tabListing:"Listing", tabVideo:"Video", tabCaptions:"Captions", tabCards:"Story cards", tabBrand:"My brand", tabExport:"Export & share",
+      fOhDate:"Open house date (optional)", fOhStart:"Starts", fOhEnd:"Ends",
+      fxTitle:"Honest photo fixes", fxHint:"Brightness, exposure, and straighten, per photo. Sky color is off by default. Fixes never add, remove, or change anything in the room or on the lot, and your original is always kept.",
+      skyAck:"I turned on Sky color. It only boosts the color of the sky already in the photo (nothing is replaced), and I will disclose it if my MLS requires.", fxHowTo:"Use the sliders under each photo above.",
+      slateTitle:"Add my branded end slate", slateHint:"Ends the video with your headshot, logo, colors, phone, and website from the My brand tab.", slateNeed:"Save your brand in the My brand tab first.",
+      fpTitle:"Floor-plan walkthrough", soon:"Coming soon", fpHint:"A short walkthrough made from a floor plan. This slot isn’t active yet: nothing you choose here is uploaded or saved.",
+      cam:"Camera move", mAuto:"Auto", mPush:"Push-in", mPan:"Pan", mOrbit:"Orbit", fxBright:"Brightness", fxExp:"Exposure", fxStr:"Straighten", fxSky:"Sky color (off by default)", fxReset:"Reset fixes", fxSkyBlock:"Confirm the Sky color note.",
+      capTitle:"Social captions", capHint:"One caption per platform, written only from your listing facts. Edit any caption; every edit is checked for fair-housing wording and facts that aren’t in your listing.",
+      capWrite:"Write captions from my facts", capAi:"Draft with AI (demo)", copy:"Copy", copied:"Copied", srcAi:"AI draft", srcTemplate:"From your facts", chars:"characters", capNeed:"Fill in the Listing tab first (address and price).",
+      cardsTitle:"Story cards (9:16)", cardsHint:"Branded cards for Stories and Reels covers, drawn in your browser and saved as PNG. They use your listing facts and your My brand profile.", cardPhoto:"Background photo", cardNone:"No photo (brand color)",
+      cardStagedNote:"This card uses a virtually staged photo, so it carries the “Virtually staged” label.", cardsAll:"Download all four (ZIP of PNGs)", cardDl:"Download PNG", cardNeedOh:"Add the open house date in the Listing tab.",
+      slateCardTitle:"Video end slate", slateCardHint:"The closing frame added after your video. Preview it here.", slateDl:"Download end slate (PNG)",
+      brandTitle:"My brand", brandHint:"Save your headshot, logo, colors, and contact once. They’re used on your story cards, your video end slate, and your client share page.",
+      bName:"Your name", bBrokerage:"Brokerage", bPhone:"Phone", bEmail:"Email", bWebsite:"Website", bPrimary:"Main color", bAccent:"Accent color", bHeadshot:"Headshot", bLogo:"Brokerage logo",
+      bHint:"Use your own photo and your brokerage’s approved logo. Images are shrunk in your browser before saving.", bSave:"Save my brand", bClear:"Remove headshot and logo", brandSaved:"Saved to your account.", brandLocal:"Saved on this device only (account storage isn’t connected).",
+      expTitle:"Export pack", expHint:"One ZIP with your MLS-size photos (long edge 2048 px), originals, video (when it’s ready to share), voiceover and script, captions, story cards, end slate, and export info.",
+      expBuild:"Build export pack (ZIP)", expBuilding:"Building…", expDone:"Pack downloaded.", expInc:"Included:", expNoVideo:"video (make it first, and staged clips are held until labeled)", expPhotos:"photo(s)", expCaps:"captions", expCardsN:"story cards", expSlate:"end slate", expVo:"voiceover + script", expInfo:"export info",
+      shareTitle:"Client share page", shareHint:"A public link for your client with the cover photo, listing facts, your contact card, and the video once it can be shared. It expires in 30 days and shows the AI and staging disclosures.",
+      shareMake:"Create share link", shareMaking:"Creating…", shareReady:"Share link (expires in 30 days):", shareHeld:"The video isn’t included yet: a staged clip is held until it carries the “Virtually staged” label.", needListing:"Fill in the Listing tab first (address and price).",
       demoPill:"Demo mode", voTitle:"Add an AI voiceover", voHint:"An AI voice reads a short script about the home. The script is built only from the facts you type below, and you can edit every word before anything is made.",
       voFactsTitle:"Listing facts the narration may use", fAddress:"Street address", fCity:"City", fState:"State", fPrice:"List price", fBeds:"Bedrooms", fBaths:"Baths", fSqft:"Square feet", fFeatures:"Features (one per line)",
       fHint:"The narration reads your features exactly as typed. Type them in the narration language for the best sound.", useSample:"Use the sample listing", sampleLabel:"SAMPLE LISTING – not a real property",
@@ -283,6 +456,25 @@
       tooMany:"Up to 6 photos.", badType:" is not a JPEG, PNG, or WebP.", tooBig:" is over 10 MB.", payload:"These photos are too large together. Remove one and try again.",
       sessionExpired:"Your session expired. Log in again in CloseAssist.", network:"Network problem. Check your connection and try again." },
     es: {
+      fullscreen:"Pantalla completa", exitFullscreen:"Salir de pantalla completa", tabListing:"Listado", tabVideo:"Video", tabCaptions:"Textos", tabCards:"Tarjetas", tabBrand:"Mi marca", tabExport:"Exportar y compartir",
+      fOhDate:"Fecha de casa abierta (opcional)", fOhStart:"Empieza", fOhEnd:"Termina",
+      fxTitle:"Ajustes honestos de foto", fxHint:"Brillo, exposición y enderezar, foto por foto. El color del cielo viene apagado. Los ajustes nunca agregan, quitan ni cambian nada del cuarto o del terreno, y siempre se conserva tu original.",
+      skyAck:"Activé el color del cielo. Solo realza el color del cielo que ya está en la foto (no se reemplaza nada) y lo indicaré si mi MLS lo requiere.", fxHowTo:"Usa los controles debajo de cada foto.",
+      slateTitle:"Agregar mi cierre con mi marca", slateHint:"Termina el video con tu foto, logo, colores, teléfono y sitio web de la pestaña Mi marca.", slateNeed:"Primero guarda tu marca en la pestaña Mi marca.",
+      fpTitle:"Recorrido desde un plano", soon:"Próximamente", fpHint:"Un recorrido corto hecho a partir de un plano. Este espacio aún no está activo: nada de lo que elijas aquí se sube ni se guarda.",
+      cam:"Movimiento de cámara", mAuto:"Automático", mPush:"Acercamiento", mPan:"Paneo", mOrbit:"Órbita", fxBright:"Brillo", fxExp:"Exposición", fxStr:"Enderezar", fxSky:"Color del cielo (apagado)", fxReset:"Restablecer", fxSkyBlock:"Confirma la nota del color del cielo.",
+      capTitle:"Textos para redes", capHint:"Un texto por plataforma, escrito solo con los datos de tu listado. Edita cualquiera; cada cambio se revisa por lenguaje de vivienda justa y datos que no estén en tu listado.",
+      capWrite:"Escribir textos con mis datos", capAi:"Borrador con IA (demo)", copy:"Copiar", copied:"Copiado", srcAi:"Borrador de IA", srcTemplate:"De tus datos", chars:"caracteres", capNeed:"Primero llena la pestaña Listado (dirección y precio).",
+      cardsTitle:"Tarjetas para historias (9:16)", cardsHint:"Tarjetas con tu marca para Historias y portadas de Reels, dibujadas en tu navegador y guardadas como PNG. Usan los datos de tu listado y tu perfil de Mi marca.", cardPhoto:"Foto de fondo", cardNone:"Sin foto (color de marca)",
+      cardStagedNote:"Esta tarjeta usa una foto amueblada virtualmente, por eso lleva la etiqueta “Amueblado virtualmente”.", cardsAll:"Descargar las cuatro (ZIP de PNG)", cardDl:"Descargar PNG", cardNeedOh:"Agrega la fecha de casa abierta en la pestaña Listado.",
+      slateCardTitle:"Cierre del video", slateCardHint:"El cuadro final que se agrega después de tu video. Míralo aquí.", slateDl:"Descargar cierre (PNG)",
+      brandTitle:"Mi marca", brandHint:"Guarda una vez tu foto, logo, colores y contacto. Se usan en tus tarjetas, el cierre de tu video y tu página para clientes.",
+      bName:"Tu nombre", bBrokerage:"Corredora", bPhone:"Teléfono", bEmail:"Correo", bWebsite:"Sitio web", bPrimary:"Color principal", bAccent:"Color de acento", bHeadshot:"Foto de perfil", bLogo:"Logo de la corredora",
+      bHint:"Usa tu propia foto y el logo aprobado de tu corredora. Las imágenes se reducen en tu navegador antes de guardarse.", bSave:"Guardar mi marca", bClear:"Quitar foto y logo", brandSaved:"Guardado en tu cuenta.", brandLocal:"Guardado solo en este dispositivo (el almacenamiento de cuentas no está conectado).",
+      expTitle:"Paquete de exportación", expHint:"Un ZIP con tus fotos tamaño MLS (lado largo 2048 px), originales, video (cuando se pueda compartir), voz en off y guion, textos, tarjetas, cierre e información de exportación.",
+      expBuild:"Crear paquete (ZIP)", expBuilding:"Creando…", expDone:"Paquete descargado.", expInc:"Incluye:", expNoVideo:"video (hazlo primero; los clips amueblados quedan retenidos hasta tener etiqueta)", expPhotos:"foto(s)", expCaps:"textos", expCardsN:"tarjetas", expSlate:"cierre", expVo:"voz en off + guion", expInfo:"información de exportación",
+      shareTitle:"Página para clientes", shareHint:"Un enlace público para tu cliente con la foto de portada, los datos del listado, tu tarjeta de contacto y el video cuando se pueda compartir. Vence en 30 días y muestra los avisos de IA y de amueblado.",
+      shareMake:"Crear enlace", shareMaking:"Creando…", shareReady:"Enlace (vence en 30 días):", shareHeld:"El video aún no se incluye: un clip amueblado queda retenido hasta llevar la etiqueta “Amueblado virtualmente”.", needListing:"Primero llena la pestaña Listado (dirección y precio).",
       demoPill:"Modo demo", voTitle:"Agregar una voz en off con IA", voHint:"Una voz de IA lee un guion corto sobre la casa. El guion se crea solo con los datos que escribas abajo, y puedes editar cada palabra antes de que se cree nada.",
       voFactsTitle:"Datos del listado que la narración puede usar", fAddress:"Dirección", fCity:"Ciudad", fState:"Estado", fPrice:"Precio de lista", fBeds:"Recámaras", fBaths:"Baños", fSqft:"Pies cuadrados", fFeatures:"Características (una por línea)",
       fHint:"La narración lee tus características tal como las escribas. Escríbelas en el idioma de la narración para que suene mejor.", useSample:"Usar el listado de muestra", sampleLabel:"LISTADO DE MUESTRA – no es una propiedad real",
@@ -336,7 +528,12 @@
     var b = document.querySelector('[data-t="badge"]'); if (b) b.textContent = t("previewBadge");
     var pb = $("previewBody"); if (pb) pb.textContent = t("previewBody").replace("{bal}", lastBal == null ? "—" : String(lastBal));
   }
-  var photos = []; // { name, dataUrl }
+  var photos = []; // { name, file, dataUrl, motion, fix, fixedUrl, staged... }
+  var lastJob = null, voAudioBytes = null, brand = {}, brandOnServer = false, brandImgs = { headshot: null, logo: null }, MODS = null;
+  function mods() {
+    if (MODS) return Promise.resolve(MODS);
+    return Promise.all([import("/js/story-cards.mjs"), import("/js/photo-fixes.mjs"), import("/js/zip.mjs")]).then(function (r) { MODS = { cards: r[0], fix: r[1], zip: r[2] }; return MODS; });
+  }
   var pollTimer = null;
 
   function applyLang() {
@@ -356,7 +553,7 @@
   $("lang").onclick = function () { lang = lang === "es" ? "en" : "es"; lsSet("ca-lang", lang); applyLang(); };
 
   function gate(msg) {
-    $("form").classList.add("hidden");
+    $("form").classList.add("hidden"); $("wsMain").classList.add("hidden");
     var g = $("gate"); g.classList.remove("hidden"); g.innerHTML = "";
     var p = document.createElement("p"); p.textContent = msg; g.appendChild(p);
     var a = document.createElement("a"); a.href = "/app.html"; a.className = "back"; a.textContent = t("openApp"); g.appendChild(a);
@@ -374,47 +571,98 @@
     if ($("voOn").checked && !voReceipt) why.push(t("voBlock"));
     if ($("stOn").checked && photos.some(function (p) { return p.stage && !p.staged; })) why.push(t("stBlock"));
     if ($("stOn").checked && stagedList().length && !$("stAck").checked) why.push(t("stAckBlock"));
+    var anySky = $("fxOn").checked && photos.some(function (p) { return p.fix && p.fix.sky_color; });
+    $("skyAckRow").classList.toggle("hidden", !anySky);
+    if (anySky && !$("skyAck").checked) why.push(t("fxSkyBlock"));
+    $("fxBody").classList.toggle("hidden", !$("fxOn").checked);
+    $("slateOn").disabled = !brandOnServer; if (!brandOnServer) $("slateOn").checked = false;
+    $("slateHint").textContent = brandOnServer ? t("slateHint") : t("slateNeed");
     $("blockers").textContent = why.join(" ");
     $("go").disabled = !ok || why.length > 0;
   }
-  ["duration", "people", "consent", "noChanges", "disclose", "voOn", "stOn", "stAck"].forEach(function (id) { $(id).addEventListener("change", refresh); });
+  ["duration", "people", "consent", "noChanges", "disclose", "voOn", "stOn", "stAck", "fxOn", "skyAck", "slateOn"].forEach(function (id) { $(id).addEventListener("change", refresh); });
   $("stOn").addEventListener("change", renderThumbs); $("stAck").addEventListener("change", renderThumbs);
+  $("fxOn").addEventListener("change", function () { photos.forEach(function (p) { if (p.fixedUrl) p.staged = null; }); renderThumbs(); });
   $("duration").addEventListener("change", function () { voiceChanged(); });
   $("prompt").addEventListener("input", refresh);
 
   function toDataUrl(mime, b64) { return "data:" + mime + ";base64," + b64; }
-  function labelAndDownload(dataUrl, filename) {
-    var img = new Image();
-    img.onload = function () {
+  function labeledDataUrl(dataUrl) {
+    return new Promise(function (resolve) {
+      var img = new Image();
+      img.onload = function () {
       var c = document.createElement("canvas"); c.width = img.naturalWidth; c.height = img.naturalHeight;
       var g = c.getContext("2d"); g.drawImage(img, 0, 0);
       var size = Math.max(14, Math.round(c.width / 36)); g.font = "700 " + size + "px sans-serif";
       var text = t("stagedBadge"), w = g.measureText(text).width + size, h = size * 1.7;
       g.fillStyle = "rgba(14,124,102,0.92)"; g.fillRect(size * 0.6, c.height - h - size * 0.6, w, h);
       g.fillStyle = "#fff"; g.textBaseline = "middle"; g.fillText(text, size * 0.6 + size / 2, c.height - h / 2 - size * 0.6);
-      var a = document.createElement("a"); a.href = c.toDataURL("image/jpeg", 0.92); a.download = filename; document.body.appendChild(a); a.click(); a.remove();
-    };
-    img.src = dataUrl;
+        resolve(c.toDataURL("image/jpeg", 0.92));
+      };
+      img.src = dataUrl;
+    });
   }
+  function labelAndDownload(dataUrl, filename) { labeledDataUrl(dataUrl).then(function (u) { plainDownload(u, filename); }); }
   function plainDownload(dataUrl, filename) { var a = document.createElement("a"); a.href = dataUrl; a.download = filename; document.body.appendChild(a); a.click(); a.remove(); }
   var ROOMS = [["living", "rLiving"], ["dining", "rDining"], ["kitchen", "rKitchen"], ["primary", "rPrimary"], ["bedroom", "rBedroom"], ["office", "rOffice"], ["patio", "rPatio"]];
 
+  var MOTION_IDS = [["auto", "mAuto"], ["push_in", "mPush"], ["pan", "mPan"], ["orbit", "mOrbit"]];
+  function ensure(p) {
+    if (p.room === undefined) { p.room = "living"; p.stage = false; p.staged = null; p.useStaged = true; }
+    if (!p.fix) p.fix = { brightness: 0, exposure: 0, straighten: 0, sky_color: false };
+    if (!p.motion) p.motion = "auto";
+  }
+  function fixIsNoop(f) { return !f.brightness && !f.exposure && !f.straighten && !f.sky_color; }
+  function workingUrl(p) { return $("fxOn").checked && p.fixedUrl ? p.fixedUrl : p.dataUrl; }
+  function shownUrl(p) { return p.staged && p.useStaged ? p.staged.dataUrl : workingUrl(p); }
+  function loadImage(url) { return new Promise(function (resolve, reject) { var im = new Image(); im.onload = function () { resolve(im); }; im.onerror = reject; im.src = url; }); }
+  var fixTimers = {};
+  function applyFix(p, thenRender) {
+    clearTimeout(fixTimers[p.name]);
+    fixTimers[p.name] = setTimeout(function () {
+      if (fixIsNoop(p.fix)) { p.fixedUrl = null; p.staged = null; thenRender(); return; }
+      Promise.all([mods(), p.img ? Promise.resolve(p.img) : loadImage(p.dataUrl)]).then(function (r) {
+        p.img = r[1]; p.fixedUrl = r[0].fix.renderFixed(p.img, p.fix).toDataURL("image/jpeg", 0.9); p.staged = null; thenRender();
+      });
+    }, 140);
+  }
+
   function renderThumbs() {
     var box = $("thumbs"); box.innerHTML = "";
-    var stagingOn = $("stOn").checked;
+    var stagingOn = $("stOn").checked, fxOn = $("fxOn").checked;
     photos.forEach(function (p, i) {
-      if (p.room === undefined) { p.room = "living"; p.stage = false; p.staged = null; p.useStaged = true; }
+      ensure(p);
       var tile = document.createElement("div"); tile.className = "tile";
       var d = document.createElement("div"); d.className = "thumb";
-      var img = document.createElement("img"); img.src = p.staged && p.useStaged ? p.staged.dataUrl : p.dataUrl; img.alt = "Photo " + (i + 1);
+      var img = document.createElement("img"); img.src = shownUrl(p); img.alt = "Photo " + (i + 1);
       var s = document.createElement("span"); s.textContent = (lang === "es" ? "Foto " : "Photo ") + (i + 1);
       var x = document.createElement("button"); x.type = "button"; x.textContent = "×"; x.setAttribute("aria-label", "Remove");
       x.onclick = function () { photos.splice(i, 1); renderThumbs(); refresh(); };
       d.appendChild(img); d.appendChild(s); d.appendChild(x);
       if (p.staged && p.useStaged) { var bd = document.createElement("span"); bd.className = "stagedbadge"; bd.textContent = t("stagedBadge"); d.appendChild(bd); }
       tile.appendChild(d);
+      var ctl = document.createElement("div"); ctl.className = "ctl";
+      // camera move (always available)
+      var ml = document.createElement("label"); ml.appendChild(document.createTextNode(t("cam") + ":"));
+      var ms = document.createElement("select"); ms.setAttribute("data-motion", i);
+      MOTION_IDS.forEach(function (m) { var o = document.createElement("option"); o.value = m[0]; o.textContent = t(m[1]); ms.appendChild(o); });
+      ms.value = p.motion; ms.onchange = function () { p.motion = ms.value; };
+      ml.appendChild(ms); ctl.appendChild(ml);
+      if (fxOn) {
+        [["brightness", "fxBright", -30, 30, 1, "%"], ["exposure", "fxExp", -1, 1, 0.1, ""], ["straighten", "fxStr", -5, 5, 0.1, "°"]].forEach(function (c) {
+          var w = document.createElement("div"); w.className = "sl";
+          var top = document.createElement("span"), nm = document.createElement("span"), val = document.createElement("span"); nm.textContent = t(c[1]); val.textContent = p.fix[c[0]] + c[5]; top.appendChild(nm); top.appendChild(val);
+          var r = document.createElement("input"); r.type = "range"; r.min = c[2]; r.max = c[3]; r.step = c[4]; r.value = p.fix[c[0]]; r.setAttribute("data-fix", c[0] + i);
+          r.oninput = function () { p.fix[c[0]] = Number(r.value); val.textContent = r.value + c[5]; applyFix(p, function () { img.src = shownUrl(p); }); };
+          r.onchange = function () { applyFix(p, function () { renderThumbs(); refresh(); }); };
+          w.appendChild(top); w.appendChild(r); ctl.appendChild(w);
+        });
+        var sl = document.createElement("label"), sc = document.createElement("input"); sc.type = "checkbox"; sc.checked = !!p.fix.sky_color; sc.setAttribute("data-sky", i);
+        sc.onchange = function () { p.fix.sky_color = sc.checked; applyFix(p, function () { renderThumbs(); refresh(); }); };
+        sl.appendChild(sc); sl.appendChild(document.createTextNode(t("fxSky"))); ctl.appendChild(sl);
+        if (!fixIsNoop(p.fix)) { var rs = document.createElement("button"); rs.type = "button"; rs.textContent = t("fxReset"); rs.onclick = function () { p.fix = { brightness: 0, exposure: 0, straighten: 0, sky_color: false }; applyFix(p, function () { renderThumbs(); refresh(); }); }; ctl.appendChild(rs); }
+      }
       if (stagingOn) {
-        var ctl = document.createElement("div"); ctl.className = "ctl";
         var lab = document.createElement("label"), cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = !!p.stage; cb.setAttribute("data-stage", i);
         cb.onchange = function () { p.stage = cb.checked; renderThumbs(); refresh(); };
         lab.appendChild(cb); lab.appendChild(document.createTextNode(t("stageThis"))); ctl.appendChild(lab);
@@ -430,15 +678,16 @@
           if (p.staged) {
             var tg = document.createElement("button"); tg.type = "button"; tg.textContent = p.useStaged ? t("showOriginal") : t("showStaged");
             tg.onclick = function () { p.useStaged = !p.useStaged; renderThumbs(); refresh(); }; ctl.appendChild(tg);
-            var dlo = document.createElement("button"); dlo.type = "button"; dlo.textContent = t("dlOriginal"); dlo.onclick = function () { plainDownload(p.dataUrl, "photo-" + (i + 1) + "-original.jpg"); }; ctl.appendChild(dlo);
             var dls = document.createElement("button"); dls.type = "button"; dls.textContent = t("dlStaged"); dls.onclick = function () { labelAndDownload(p.staged.dataUrl, "photo-" + (i + 1) + "-virtually-staged.jpg"); }; ctl.appendChild(dls);
             if (p.staged.stub) { var nt = document.createElement("div"); nt.className = "hint"; nt.textContent = t("stDemo"); ctl.appendChild(nt); }
           }
         }
-        tile.appendChild(ctl);
       }
+      if (p.staged || p.fixedUrl) { var dlo = document.createElement("button"); dlo.type = "button"; dlo.textContent = t("dlOriginal"); dlo.onclick = function () { plainDownload(p.dataUrl, "photo-" + (i + 1) + "-original.jpg"); }; ctl.appendChild(dlo); }
+      tile.appendChild(ctl);
       box.appendChild(tile);
     });
+    if (typeof cardsDirty === "function") cardsDirty();
   }
 
   // Downscale to fit Vercel's ~4.5 MB request limit. Only size changes; content does not.
@@ -465,7 +714,7 @@
       if (photos.length + jobs.length >= MAX_FILES) { $("err").textContent = t("tooMany"); return; }
       if (["image/jpeg", "image/png", "image/webp"].indexOf(f.type) < 0) { $("err").textContent = f.name + t("badType"); return; }
       if (f.size > MAX_BYTES) { $("err").textContent = f.name + t("tooBig"); return; }
-      jobs.push(resize(f).then(function (dataUrl) { return { name: f.name, dataUrl: dataUrl }; }).catch(function () { $("err").textContent = f.name + t("badType"); return null; }));
+      jobs.push(resize(f).then(function (dataUrl) { return { name: f.name + "#" + Math.random().toString(36).slice(2, 6), file: f, dataUrl: dataUrl }; }).catch(function () { $("err").textContent = f.name + t("badType"); return null; }));
     });
     Promise.all(jobs).then(function (r) { r.forEach(function (p) { if (p) photos.push(p); }); renderThumbs(); refresh(); });
   }
@@ -491,6 +740,7 @@
   }
 
   function showJob(job) {
+    if (job && job.job_id) lastJob = job;
     $("result").classList.remove("hidden");
     var oc = $("ownCost");
     if (job.cost_usd != null) { oc.textContent = t("ownCost") + "$" + Number(job.cost_usd).toFixed(2); oc.classList.remove("hidden"); }
@@ -535,7 +785,8 @@
       prompt: $("prompt").value.trim(),
       duration: Number($("duration").value || DEFAULT_DURATION),
       aspect_ratio: $("ratio").value, resolution: "720p",
-      images: photos.map(function (p) { return { data: p.staged && p.useStaged ? p.staged.dataUrl : p.dataUrl }; }),
+      images: photos.map(function (p) { return { data: shownUrl(p) }; }),
+      motions: photos.map(function (p) { return p.motion || "auto"; }),
       has_people: $("people").checked,
       acknowledgements: { no_property_changes: $("noChanges").checked, ai_disclosure: $("disclose").checked, people_consent: $("people").checked && $("consent").checked }
     };
@@ -581,17 +832,25 @@
     vs.value = cv;
     ls_.innerHTML = ""; [["en", lang === "es" ? "Inglés" : "English"], ["es", lang === "es" ? "Español" : "Spanish"]].forEach(function (l) { var o = document.createElement("option"); o.value = l[0]; o.textContent = l[1]; ls_.appendChild(o); });
     ls_.value = voLangPicked ? cl : lang;
+    ["capLang", "cardLang"].forEach(function (id) {
+      var sl = $(id), cur2 = sl.value || lang; sl.innerHTML = "";
+      [["en", lang === "es" ? "Inglés" : "English"], ["es", lang === "es" ? "Español" : "Spanish"]].forEach(function (l) { var o = document.createElement("option"); o.value = l[0]; o.textContent = l[1]; sl.appendChild(o); });
+      sl.value = cur2;
+    });
     if ($("voScript").value) renderFlagsLater();
   }
   function listingObj(sample) {
     var f = function (id) { return $(id).value.trim(); };
-    return { source: sample ? "sample" : "manual", address: f("lf_address"), city: f("lf_city"), state: f("lf_state") || "IL", price: f("lf_price"), beds: f("lf_beds"), baths: f("lf_baths"), sqft: f("lf_sqft"), features: f("lf_features") };
+    var o = { source: sample ? "sample" : "manual", address: f("lf_address"), city: f("lf_city"), state: f("lf_state") || "IL", price: f("lf_price"), beds: f("lf_beds"), baths: f("lf_baths"), sqft: f("lf_sqft"), features: f("lf_features") };
+    if (f("lf_oh_date")) o.openHouse = { date: f("lf_oh_date"), start: f("lf_oh_start"), end: f("lf_oh_end") };
+    return o;
   }
   var isSample = false;
   function setFromListing(l) {
     $("lf_address").value = l.address || ""; $("lf_city").value = l.city || ""; $("lf_state").value = l.state || "IL";
     $("lf_price").value = l.price || ""; $("lf_beds").value = l.beds || ""; $("lf_baths").value = l.baths || ""; $("lf_sqft").value = l.sqft || "";
     $("lf_features").value = (l.features || []).join("\n");
+    var oh = l.openHouse || {}; $("lf_oh_date").value = oh.date || ""; $("lf_oh_start").value = oh.start || ""; $("lf_oh_end").value = oh.end || "";
   }
   function voiceChanged() {
     voReceipt = null; $("voResult").classList.add("hidden"); if (voAudioUrl) { URL.revokeObjectURL(voAudioUrl); voAudioUrl = ""; }
@@ -622,7 +881,7 @@
   function renderFlagsLater() { clearTimeout(checkTimer); checkTimer = setTimeout(runCheck, 450); }
   $("voScript").addEventListener("input", function () { voReceipt = null; $("voResult").classList.add("hidden"); $("voMake").disabled = true; renderFlagsLater(); refresh(); });
   ["voVoice", "voLang"].forEach(function (id) { $(id).addEventListener("change", function () { if (id === "voLang") voLangPicked = true; voiceChanged(); }); });
-  ["lf_address", "lf_city", "lf_state", "lf_price", "lf_beds", "lf_baths", "lf_sqft", "lf_features"].forEach(function (id) { $(id).addEventListener("input", function () { isSample = false; $("sampleNote").classList.add("hidden"); voiceChanged(); }); });
+  ["lf_address", "lf_city", "lf_state", "lf_price", "lf_beds", "lf_baths", "lf_sqft", "lf_features", "lf_oh_date", "lf_oh_start", "lf_oh_end"].forEach(function (id) { $(id).addEventListener("input", function () { isSample = false; $("sampleNote").classList.add("hidden"); voiceChanged(); cardsDirty(); }); });
   $("voSample").onclick = function () {
     studio({ action: "sample" }).then(function (r) {
       if (!r.res.ok) return;
@@ -652,7 +911,7 @@
         voReceipt = r.b.receipt;
         var bin = atob(r.b.audio.base64), arr = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
         if (voAudioUrl) URL.revokeObjectURL(voAudioUrl);
-        voAudioUrl = URL.createObjectURL(new Blob([arr], { type: r.b.audio.mime }));
+        voAudioBytes = arr; voAudioUrl = URL.createObjectURL(new Blob([arr], { type: r.b.audio.mime }));
         $("voAudio").src = voAudioUrl; $("voDownload").href = voAudioUrl;
         $("voNotice").textContent = r.b.notice || ""; $("voResult").classList.remove("hidden"); $("voMake").disabled = false; refresh();
       }).catch(function () { $("voMake").textContent = t("voMake"); $("voMake").disabled = false; $("voErr").textContent = t("network"); });
@@ -661,7 +920,7 @@
   function stagePhoto(i, btn) {
     var p = photos[i]; if (!p) return;
     btn.disabled = true; btn.textContent = t("staging"); $("err").textContent = "";
-    studio({ action: "stage", photo: i + 1, image: { data: p.dataUrl }, room: p.room, style: "neutral", acknowledged: $("stAck").checked })
+    studio({ action: "stage", photo: i + 1, image: { data: workingUrl(p) }, room: p.room, style: "neutral", acknowledged: $("stAck").checked })
       .then(function (r) {
         if (handleAuth(r.res, r.b)) return;
         if (!r.res.ok) { $("err").textContent = (r.b && r.b.error) || ("Error " + r.res.status); renderThumbs(); refresh(); return; }
@@ -671,11 +930,13 @@
   }
 
   function studioPayload() {
-    var staged = [];
+    var staged = [], fixes = [];
     if ($("stOn").checked) photos.forEach(function (p, i) { if (p.staged && p.useStaged) staged.push({ photo: i + 1, receipt: p.staged.receipt }); });
-    var vo = $("voOn").checked && voReceipt ? voReceipt : null;
-    if (!staged.length && !vo) return null;
-    return { lang: lang, staged: staged, voiceover_receipt: vo, acknowledgements: { virtual_staging: staged.length > 0 && $("stAck").checked } };
+    if ($("fxOn").checked) photos.forEach(function (p, i) { if (p.fix && !fixIsNoop(p.fix)) fixes.push({ photo: i + 1, brightness: p.fix.brightness, exposure: p.fix.exposure, straighten: p.fix.straighten, sky_color: !!p.fix.sky_color }); });
+    var vo = $("voOn").checked && voReceipt ? voReceipt : null, slate = $("slateOn").checked && brandOnServer;
+    var motionsUsed = photos.some(function (p) { return p.motion && p.motion !== "auto"; });
+    if (!staged.length && !vo && !fixes.length && !slate && !motionsUsed) return null;
+    return { lang: lang, staged: staged, fixes: fixes, voiceover_receipt: vo, end_slate: !!slate, acknowledgements: { virtual_staging: staged.length > 0 && $("stAck").checked, sky_color: fixes.some(function (f) { return f.sky_color; }) && $("skyAck").checked } };
   }
   $("exportInfo").onclick = function () {
     if (!lastMeta) return;
@@ -686,8 +947,288 @@
   }
 
 
+  // ---------- Workspace: tabs, full screen ----------
+  function showTab(name) {
+    document.querySelectorAll("#tabs [data-tab]").forEach(function (b) { b.classList.toggle("on", b.getAttribute("data-tab") === name); });
+    document.querySelectorAll(".pane").forEach(function (p) { p.classList.toggle("hidden", p.id !== "pane-" + name); });
+    if (name === "cards") drawCards(); if (name === "export") renderExpList();
+    if (name === "captions" && !capsInit) { capsInit = true; renderCaps(); }
+    try { window.scrollTo(0, 0); } catch (e) {}
+  }
+  document.querySelectorAll("#tabs [data-tab]").forEach(function (b) { b.onclick = function () { showTab(b.getAttribute("data-tab")); }; });
+  var capsInit = false;
+  function setFull(on) {
+    $("ws").classList.toggle("full", on); $("fsBtn").textContent = t(on ? "exitFullscreen" : "fullscreen"); $("fsBtn").setAttribute("data-on", on ? "1" : "");
+    try { if (on && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(function () {}); else if (!on && document.fullscreenElement) document.exitFullscreen(); } catch (e) {}
+  }
+  $("fsBtn").onclick = function () { setFull(!$("ws").classList.contains("full")); };
+  document.addEventListener("fullscreenchange", function () { if (!document.fullscreenElement && $("ws").classList.contains("full")) { $("ws").classList.remove("full"); $("fsBtn").textContent = t("fullscreen"); } });
+  $("fxPolicy").textContent = "";
+
+  function flagNode(f) {
+    var hard = f.kind === "fair_housing" || (f.kind === "facts" && f.severity === "block") || (f.kind === "length" && f.severity === "block") || f.kind === "empty";
+    var d = document.createElement("div"); d.className = "flag" + (hard ? "" : " caution");
+    d.textContent = (f.match ? "“" + f.match + "” — " : "") + ((f.message && (f.message[lang] || f.message.en)) || f.id); return d;
+  }
+  function listingReady() { return $("lf_address").value.trim() && $("lf_price").value.trim(); }
+  function agentObj() { return { name: brand.name || "", phone: brand.phone || "" }; }
+  function download(blob, name) { var a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000); }
+  function dataUrlBytes(u) { var b = atob(u.slice(u.indexOf(",") + 1)), a = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return a; }
+
+  // ---------- Captions ----------
+  var PLATS = [["instagram", "Instagram", 2200], ["facebook", "Facebook", 2000], ["x", "X", 280], ["whatsapp", "WhatsApp", 700], ["tiktok", "TikTok", 300], ["snapchat", "Snapchat", 250]];
+  var caps = {}, capSrc = {}, capTimers = {};
+  function renderCaps() {
+    var box = $("capList"); box.innerHTML = "";
+    PLATS.forEach(function (pl) {
+      var id = pl[0], row = document.createElement("div"); row.className = "caprow"; row.setAttribute("data-cap", id);
+      var top = document.createElement("div"); top.className = "top";
+      var nm = document.createElement("b"); nm.textContent = pl[1]; top.appendChild(nm);
+      var meta = document.createElement("span"); meta.className = "hint"; meta.style.margin = 0; top.appendChild(meta);
+      var cp = document.createElement("button"); cp.type = "button"; cp.className = "sec"; cp.textContent = t("copy");
+      cp.onclick = function () { try { navigator.clipboard.writeText(ta.value); cp.textContent = t("copied"); setTimeout(function () { cp.textContent = t("copy"); }, 1200); } catch (e) {} };
+      top.appendChild(cp); row.appendChild(top);
+      var ta = document.createElement("textarea"); ta.value = caps[id] || ""; ta.setAttribute("data-cap-text", id);
+      var fl = document.createElement("div");
+      function meter() { meta.textContent = (capSrc[id] ? t(capSrc[id] === "ai" ? "srcAi" : "srcTemplate") + " · " : "") + ta.value.length + " / " + pl[2] + " " + t("chars"); }
+      ta.oninput = function () { caps[id] = ta.value; capSrc[id] = ""; meter(); clearTimeout(capTimers[id]); capTimers[id] = setTimeout(function () { checkCap(id, ta.value, fl); }, 450); };
+      row.appendChild(ta); row.appendChild(fl); box.appendChild(row); meter();
+      if (caps[id]) checkCap(id, caps[id], fl);
+    });
+  }
+  function checkCap(id, text, host) {
+    if (!listingReady() || !text.trim()) { host.innerHTML = ""; return; }
+    studio({ action: "check_caption", platform: id, text: text, listing: listingObj(isSample), lang: $("capLang").value }).then(function (r) {
+      host.innerHTML = ""; if (!r.res.ok) return;
+      if (!r.b.flags.length) { var ok = document.createElement("div"); ok.className = "flag ok"; ok.textContent = t("voClean"); host.appendChild(ok); }
+      r.b.flags.forEach(function (f) { host.appendChild(flagNode(f)); });
+    });
+  }
+  function genCaps(ai) {
+    $("capErr").textContent = "";
+    if (!listingReady()) { $("capErr").textContent = t("capNeed"); return; }
+    studio({ action: "captions", ai: ai, listing: listingObj(isSample), lang: $("capLang").value, agent: agentObj() }).then(function (r) {
+      if (handleAuth(r.res, r.b)) return;
+      if (!r.res.ok) { $("capErr").textContent = (r.b && r.b.error) || ("Error " + r.res.status); return; }
+      PLATS.forEach(function (pl) { caps[pl[0]] = r.b.captions[pl[0]]; capSrc[pl[0]] = r.b.sources ? r.b.sources[pl[0]] : "template"; });
+      renderCaps();
+    }).catch(function () { $("capErr").textContent = t("network"); });
+  }
+  $("capWrite").onclick = function () { genCaps(false); };
+  $("capAi").onclick = function () { genCaps(true); };
+
+  // ---------- Brand ----------
+  function shrink(file, kind) {
+    return loadImage(URL.createObjectURL(file)).then(function (img) {
+      var iw = img.naturalWidth, ih = img.naturalHeight, c = document.createElement("canvas"), g;
+      if (kind === "headshot") {
+        var S = 256, k = Math.max(S / iw, S / ih); c.width = S; c.height = S; g = c.getContext("2d");
+        g.drawImage(img, (S - iw * k) / 2, (S - ih * k) / 2, iw * k, ih * k); return c.toDataURL("image/jpeg", 0.85);
+      }
+      function draw(maxW, maxH, bg) { var k2 = Math.min(1, maxW / iw, maxH / ih); c.width = Math.round(iw * k2); c.height = Math.round(ih * k2); g = c.getContext("2d"); if (bg) { g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); } g.drawImage(img, 0, 0, c.width, c.height); }
+      draw(360, 140, false); var u = c.toDataURL("image/png");
+      if (u.length > 110000) { draw(300, 120, true); u = c.toDataURL("image/jpeg", 0.85); }
+      return u;
+    });
+  }
+  function brandFromFields() {
+    return { name: $("b_name").value.trim(), brokerage: $("b_brokerage").value.trim(), phone: $("b_phone").value.trim(), email: $("b_email").value.trim(), website: $("b_website").value.trim(),
+      colors: { primary: $("b_primary").value, accent: $("b_accent").value }, headshot: brand.headshot || "", logo: brand.logo || "" };
+  }
+  function fillBrand(b) {
+    brand = b || {}; var c = brand.colors || {};
+    $("b_name").value = brand.name || ""; $("b_brokerage").value = brand.brokerage || ""; $("b_phone").value = brand.phone || ""; $("b_email").value = brand.email || ""; $("b_website").value = brand.website || "";
+    $("b_primary").value = c.primary || "#1f3a5f"; $("b_accent").value = c.accent || "#e0703c";
+    ["headshot", "logo"].forEach(function (k) {
+      var host = $("b_" + k + "_prev"); host.innerHTML = "";
+      if (brand[k]) { var im = document.createElement("img"); im.src = brand[k]; im.alt = ""; host.appendChild(im); loadImage(brand[k]).then(function (i) { brandImgs[k] = i; cardsDirty(); }); } else { brandImgs[k] = null; }
+    });
+    cardsDirty(); refresh();
+  }
+  $("b_headshot").onchange = function (e) { var f = e.target.files[0]; if (!f) return; shrink(f, "headshot").then(function (u) { brand = brandFromFields(); brand.headshot = u; fillBrand(brand); }); };
+  $("b_logo").onchange = function (e) { var f = e.target.files[0]; if (!f) return; shrink(f, "logo").then(function (u) { brand = brandFromFields(); brand.logo = u; fillBrand(brand); }); };
+  ["b_name", "b_brokerage", "b_phone", "b_email", "b_website", "b_primary", "b_accent"].forEach(function (id) { $(id).addEventListener("input", function () { var keep = { headshot: brand.headshot, logo: brand.logo }; brand = brandFromFields(); brand.headshot = keep.headshot; brand.logo = keep.logo; cardsDirty(); }); });
+  $("brandClear").onclick = function () { brand = brandFromFields(); brand.headshot = ""; brand.logo = ""; fillBrand(brand); };
+  $("brandSave").onclick = function () {
+    $("brandMsg").textContent = "";
+    var b = brandFromFields();
+    studio({ action: "brand_set", branding: b }).then(function (r) {
+      if (handleAuth(r.res, r.b)) return;
+      if (r.res.ok) { brandOnServer = true; fillBrand(r.b.branding); lsSet("ca-video-brand", JSON.stringify(r.b.branding)); $("brandMsg").textContent = t("brandSaved"); }
+      else if (r.res.status === 503) { brandOnServer = false; lsSet("ca-video-brand", JSON.stringify(b)); fillBrand(b); $("brandMsg").textContent = t("brandLocal"); }
+      else $("brandMsg").textContent = (r.b && r.b.error) || ("Error " + r.res.status);
+      refresh();
+    }).catch(function () { $("brandMsg").textContent = t("network"); });
+  };
+  function loadBrand() {
+    studio({ action: "brand_get" }).then(function (r) {
+      if (r.res.ok && r.b.branding) { brandOnServer = true; fillBrand(r.b.branding); }
+      else { try { var l = JSON.parse(ls("ca-video-brand") || "null"); if (l) fillBrand(l); } catch (e) {} refresh(); }
+    }).catch(function () {});
+  }
+
+  // ---------- Story cards ----------
+  var cardsTimer = null, cardCanvases = {};
+  function cardsDirty() { clearTimeout(cardsTimer); cardsTimer = setTimeout(function () { if (!$("pane-cards").classList.contains("hidden")) drawCards(); }, 120); }
+  function fillCardPhotos() {
+    var sel = $("cardPhoto"), cur = sel.value || "none"; sel.innerHTML = "";
+    var o0 = document.createElement("option"); o0.value = "none"; o0.textContent = t("cardNone"); sel.appendChild(o0);
+    photos.forEach(function (p, i) { var o = document.createElement("option"); o.value = String(i); o.textContent = (lang === "es" ? "Foto " : "Photo ") + (i + 1); sel.appendChild(o); });
+    sel.value = cur <= photos.length - 1 || cur === "none" ? cur : "none"; if (sel.value !== cur) sel.value = "none";
+  }
+  function cardSpecBase() {
+    var l = listingObj(isSample); var sel = $("cardPhoto").value, p = sel !== "none" ? photos[Number(sel)] : null;
+    var spec = { lang: $("cardLang").value || lang, listing: normalizeForCards(l), branding: brand, images: brandImgs, photo: null, stagedLabel: "" };
+    return { spec: spec, photoUrl: p ? shownUrl(p) : null, staged: !!(p && p.staged && p.useStaged) };
+  }
+  function normalizeForCards(l) {
+    var n = function (v) { var x = Number(String(v || "").replace(/[$,\s]/g, "")); return isFinite(x) && x > 0 ? x : null; };
+    var o = { source: l.source, address: l.address || "", city: l.city || "", state: l.state || "", price: n(l.price), beds: n(l.beds), baths: n(l.baths), sqft: n(l.sqft), openHouse: null };
+    if (l.openHouse && /^\d{4}-\d{2}-\d{2}$/.test(l.openHouse.date)) o.openHouse = { date: l.openHouse.date, start: /^\d{2}:\d{2}$/.test(l.openHouse.start) ? l.openHouse.start : "", end: /^\d{2}:\d{2}$/.test(l.openHouse.end) ? l.openHouse.end : "" };
+    return o;
+  }
+  function drawCards() {
+    fillCardPhotos();
+    if (!$("cardLang").options.length) fillOptions();
+    mods().then(function (m) {
+      var base = cardSpecBase(), grid = $("cardGrid"), ready = listingReady();
+      $("cardStagedNote").classList.toggle("hidden", !base.staged);
+      var pimg = base.photoUrl ? loadImage(base.photoUrl) : Promise.resolve(null);
+      pimg.then(function (img) {
+        if (!grid.children.length) {
+          m.cards.CARD_TYPES.forEach(function (type) {
+            var cc = document.createElement("div"); cc.className = "cc"; cc.setAttribute("data-card", type);
+            var nm = document.createElement("div"); nm.className = "nm"; cc.appendChild(nm);
+            var cv = document.createElement("canvas"); cv.width = m.cards.CARD_W; cv.height = m.cards.CARD_H; cc.appendChild(cv); cardCanvases[type] = cv;
+            var hint = document.createElement("div"); hint.className = "hint"; cc.appendChild(hint);
+            var b = document.createElement("button"); b.type = "button"; b.className = "sec"; b.textContent = t("cardDl"); b.onclick = function () { cardBlob(type).then(function (bl) { download(bl, "story-" + type.replace(/_/g, "-") + ".png"); }); }; cc.appendChild(b);
+            grid.appendChild(cc);
+          });
+        }
+        m.cards.CARD_TYPES.forEach(function (type) {
+          var cc = grid.querySelector('[data-card="' + type + '"]'), spec = Object.assign({}, base.spec, { type: type, photo: img, stagedLabel: base.staged ? t("stagedBadge") : "" });
+          var info = m.cards.drawStoryCard(cardCanvases[type].getContext("2d"), spec);
+          cc.querySelector(".nm").textContent = info.title;
+          cc.querySelector(".hint").textContent = info.needs ? t("cardNeedOh") : "";
+          cc.querySelector("button").disabled = !ready || !!info.needs;
+        });
+        drawSlate();
+      });
+    });
+  }
+  function cardBlob(type) { return new Promise(function (res) { cardCanvases[type].toBlob(res, "image/png"); }); }
+  function drawSlate() {
+    mods().then(function (m) {
+      var portrait = $("ratio").value === "9:16", cv = $("slateCanvas"); cv.width = portrait ? 1080 : 1920; cv.height = portrait ? 1920 : 1080; cv.style.maxWidth = portrait ? "320px" : "640px";
+      m.cards.drawEndSlate(cv.getContext("2d"), { w: cv.width, h: cv.height, lang: $("cardLang").value || lang, listing: normalizeForCards(listingObj(isSample)), branding: brand, images: brandImgs });
+    });
+  }
+  $("cardPhoto").onchange = drawCards; $("cardLang").onchange = drawCards; $("ratio").addEventListener("change", function () { if (!$("pane-cards").classList.contains("hidden")) drawSlate(); });
+  $("slateDl").onclick = function () { $("slateCanvas").toBlob(function (b) { download(b, "end-slate.png"); }, "image/png"); };
+  $("cardsAll").onclick = function () {
+    $("cardErr").textContent = "";
+    if (!listingReady()) { $("cardErr").textContent = t("needListing"); return; }
+    mods().then(function (m) {
+      var types = m.cards.CARD_TYPES.filter(function (ty) { return !m.cards.cardText(ty, normalizeForCards(listingObj(isSample)), lang).needs; });
+      return Promise.all(types.map(function (ty) { return cardBlob(ty).then(function (b) { return b.arrayBuffer().then(function (ab) { return { name: "story-" + ty.replace(/_/g, "-") + ".png", data: new Uint8Array(ab) }; }); }); }))
+        .then(function (files) { download(new Blob([m.zip.createZip(files)], { type: "application/zip" }), "story-cards.zip"); });
+    });
+  };
+
+  // ---------- Export pack + share ----------
+  function slug() { return (($("lf_address").value || "listing").toLowerCase().replace(/\([^)]*\)/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "listing").slice(0, 40); }
+  function renderExpList() {
+    var ul = $("expList"); ul.innerHTML = "";
+    var items = [photos.length + " " + t("expPhotos"), Object.keys(caps).length ? t("expCaps") : "", t("expCardsN"), brand.name || brand.headshot ? t("expSlate") : "", voAudioBytes ? t("expVo") : "", t("expInfo")].filter(Boolean);
+    var li0 = document.createElement("li"); li0.textContent = t("expInc") + " " + items.join(", "); ul.appendChild(li0);
+    var v = document.createElement("li"); v.textContent = lastJob && lastJob.status === "succeeded" ? (lastJob.download_blocked ? t("heldNote") : "✓ video") : t("expNoVideo"); ul.appendChild(v);
+  }
+  function mlsBytes(p) {
+    return mods().then(function (m) {
+      if (p.staged && p.useStaged) return labeledDataUrl(p.staged.dataUrl).then(dataUrlBytes);
+      return loadImage(URL.createObjectURL(p.file)).then(function (img) {
+        var k = Math.min(1, 2048 / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement("canvas"); c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+        var out = c;
+        if ($("fxOn").checked && p.fix && !fixIsNoop(p.fix)) { var small = new Image(); return loadImage(c.toDataURL("image/jpeg", 0.95)).then(function (im2) { return dataUrlBytes(m.fix.renderFixed(im2, p.fix).toDataURL("image/jpeg", 0.9)); }); }
+        return dataUrlBytes(out.toDataURL("image/jpeg", 0.9));
+      });
+    });
+  }
+  $("expBuild").onclick = function () {
+    $("expMsg").textContent = t("expBuilding"); $("expBuild").disabled = true;
+    var files = [], enc = new TextEncoder(), notes = [];
+    mods().then(function (m) {
+      var chain = Promise.resolve();
+      photos.forEach(function (p, i) {
+        chain = chain.then(function () { return mlsBytes(p); }).then(function (b) { files.push({ name: "photos/mls/photo-" + (i + 1) + ((p.staged && p.useStaged) ? "-virtually-staged" : "") + ".jpg", data: b }); })
+          .then(function () { return p.file.arrayBuffer(); }).then(function (ab) { files.push({ name: "photos/originals/" + (p.file.name || ("photo-" + (i + 1) + ".jpg")), data: new Uint8Array(ab) }); });
+      });
+      chain = chain.then(function () {
+        if (Object.keys(caps).length) {
+          files.push({ name: "captions/captions.json", data: enc.encode(JSON.stringify(caps, null, 2)) });
+          files.push({ name: "captions/captions.txt", data: enc.encode(PLATS.filter(function (pl) { return caps[pl[0]]; }).map(function (pl) { return "== " + pl[1] + " ==\n" + caps[pl[0]]; }).join("\n\n")) });
+        }
+        if (voAudioBytes) { files.push({ name: "voiceover/narration.wav", data: voAudioBytes }); files.push({ name: "voiceover/script.txt", data: enc.encode($("voScript").value) }); }
+      }).then(function () {
+        if (!listingReady()) return;
+        var base = cardSpecBase(), l = normalizeForCards(listingObj(isSample));
+        return (base.photoUrl ? loadImage(base.photoUrl) : Promise.resolve(null)).then(function (img) {
+          return Promise.all(m.cards.CARD_TYPES.filter(function (ty) { return !m.cards.cardText(ty, l, lang).needs; }).map(function (ty) {
+            var cv = document.createElement("canvas"); cv.width = m.cards.CARD_W; cv.height = m.cards.CARD_H;
+            m.cards.drawStoryCard(cv.getContext("2d"), Object.assign({}, base.spec, { type: ty, photo: img, stagedLabel: base.staged ? t("stagedBadge") : "" }));
+            return new Promise(function (res) { cv.toBlob(res, "image/png"); }).then(function (b) { return b.arrayBuffer(); }).then(function (ab) { files.push({ name: "cards/story-" + ty.replace(/_/g, "-") + ".png", data: new Uint8Array(ab) }); });
+          }));
+        }).then(function () {
+          if (brand.name || brand.headshot || brand.logo) {
+            var portrait = $("ratio").value === "9:16", cv2 = document.createElement("canvas"); cv2.width = portrait ? 1080 : 1920; cv2.height = portrait ? 1920 : 1080;
+            m.cards.drawEndSlate(cv2.getContext("2d"), { w: cv2.width, h: cv2.height, lang: lang, listing: l, branding: brand, images: brandImgs });
+            return new Promise(function (res) { cv2.toBlob(res, "image/png"); }).then(function (b) { return b.arrayBuffer(); }).then(function (ab) { files.push({ name: "video/end-slate.png", data: new Uint8Array(ab) }); });
+          }
+        });
+      }).then(function () {
+        if (lastJob && lastJob.status === "succeeded" && lastJob.video_url && !lastJob.download_blocked) {
+          return fetch(lastJob.video_url).then(function (r) { return r.arrayBuffer(); }).then(function (ab) { files.push({ name: "video/listing-video.mp4", data: new Uint8Array(ab) }); }).catch(function () { notes.push("The video could not be fetched from here; download it from the Video tab."); });
+        }
+        notes.push(lastJob && lastJob.download_blocked ? "The video is held: it uses a virtually staged photo and must carry the 'Virtually staged' label before it can be shared." : "No finished video yet.");
+      }).then(function () {
+        var anyStaged = photos.some(function (p) { return p.staged && p.useStaged; });
+        var info = lastMeta || { note: "No video job yet", virtually_staged: anyStaged, ai_generated_video: true };
+        files.push({ name: "export-info.json", data: enc.encode(JSON.stringify(info, null, 2)) });
+        files.push({ name: "README.txt", data: enc.encode(["Listing Video export pack", "", isSample ? "SAMPLE LISTING – not a real property" : "", "Disclosures:", "- AI-generated video: label it as AI-generated wherever you share it.", anyStaged ? "- Virtually staged photos are labeled; keep the label on anything you share. Originals are in photos/originals." : "", voAudioBytes ? "- AI-generated narration (preset voice)." : "", $("fxOn").checked ? "- Photo fixes (brightness / exposure / straighten" + (photos.some(function (p) { return p.fix && p.fix.sky_color; }) ? " / sky color" : "") + ") were applied to the MLS-size copies; originals are untouched." : "", "", "MLS-size photos: long edge 2048 px JPEG. Check your MLS's photo rules before uploading.", "", notes.join("\n")].filter(function (x) { return x !== ""; }).join("\n")) });
+        download(new Blob([m.zip.createZip(files)], { type: "application/zip" }), "listing-pack-" + slug() + ".zip");
+        $("expMsg").textContent = t("expDone"); $("expBuild").disabled = false;
+      });
+      return chain;
+    }).catch(function () { $("expMsg").textContent = t("network"); $("expBuild").disabled = false; });
+  };
+  function heroDataUrl() {
+    if (!photos.length) return Promise.resolve({ data: "", staged: false });
+    var p = photos[0], staged = !!(p.staged && p.useStaged), src = staged ? labeledDataUrl(p.staged.dataUrl) : Promise.resolve(shownUrl(p));
+    return src.then(loadImage).then(function (img) {
+      var out = "", sizes = [[800, 0.7], [640, 0.6], [480, 0.55]];
+      for (var i = 0; i < sizes.length; i++) { var k = Math.min(1, sizes[i][0] / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement("canvas"); c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k); c.getContext("2d").drawImage(img, 0, 0, c.width, c.height); out = c.toDataURL("image/jpeg", sizes[i][1]); if (out.length < 110000) break; }
+      return { data: out, staged: staged };
+    });
+  }
+  $("shareMake").onclick = function () {
+    $("shareOut").textContent = "";
+    if (!listingReady()) { $("shareOut").textContent = t("needListing"); return; }
+    $("shareMake").disabled = true; $("shareOut").textContent = t("shareMaking");
+    heroDataUrl().then(function (h) {
+      return studio({ action: "publish", listing: listingObj(isSample), lang: lang, hero: h.data, cover_staged: h.staged, job_id: lastJob && lastJob.status === "succeeded" ? lastJob.job_id : undefined });
+    }).then(function (r) {
+      $("shareMake").disabled = false;
+      if (handleAuth(r.res, r.b)) return;
+      if (!r.res.ok) { $("shareOut").textContent = (r.b && r.b.error) || ("Error " + r.res.status); return; }
+      var url = location.origin + r.b.path; $("shareOut").textContent = t("shareReady") + " ";
+      var a = document.createElement("a"); a.href = url; a.target = "_blank"; a.rel = "noopener"; a.textContent = url; a.id = "shareLink"; $("shareOut").appendChild(a);
+      if (r.b.video_held) { var n = document.createElement("div"); n.textContent = t("shareHeld"); $("shareOut").appendChild(n); }
+    }).catch(function () { $("shareMake").disabled = false; $("shareOut").textContent = t("network"); });
+  };
+
   applyLang();
-  if (TOKEN) loadOptions();
+  if (TOKEN) { loadOptions(); loadBrand(); }
   if (!TOKEN) { gate(t("needLogin")); }
   else if (ls("ca-acct") === "guest") { gate(t("ownerOnly")); }
   else if (AGENT) {

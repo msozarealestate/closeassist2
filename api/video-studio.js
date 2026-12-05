@@ -6,6 +6,10 @@
 //   voiceover  -> AI narration audio for a checked script (preset voice, EN/ES). Capped per agent.
 //   stage      -> virtually stage ONE empty-room photo. Capped per agent. Returns the staged photo, the
 //                 original's hash, the "Virtually staged" label, and a signed receipt.
+//   captions / check_caption -> social captions (IG, FB, X, WhatsApp, TikTok, Snapchat), checked
+//   brand_get / brand_set    -> the agent's saved branding profile (headshot, logo, colors, contact)
+//   publish    -> a public, expiring client share page (video + facts + branding) via the existing share links
+//   floorplan  -> "coming soon" (always 501; nothing is accepted or sent)
 //   plan       -> export metadata + finishing plan for the picks so far (verifies the receipts)
 //
 // EVERY paid call (Claude script, TTS, staging) goes through deps.providers, which are stubs by
@@ -26,6 +30,11 @@ import {
 import { STAGING_RULES, stagingPrompt, isRoom, isStyle, verifyStagedResult, signReceipt, sha256 } from "../lib/video-staging.js";
 import { buildStudioPlan, resolveStudio, PlanError } from "../lib/video-export.js";
 import { defaultStudioDeps, gateVideo, takeCap, giveBackCap, capUsed } from "../lib/video-studio-http.js";
+import { PLATFORMS, PLATFORM_IDS, templateCaptions, writeCaptions, checkCaption } from "../lib/video-captions.js";
+import { normalizeBranding, getBranding, setBranding, publicBranding, BrandError, DEFAULT_COLORS } from "../lib/video-branding.js";
+import { createShare, MAX_SHARE_BYTES } from "../lib/share-store.js";
+import { loadJob } from "../lib/video-store.js";
+import { MOTIONS, DEFAULT_MOTION, FIX_LIMITS, FIX_POLICY } from "../lib/video-studio-config.js";
 
 export const config = { maxDuration: 60 };
 
@@ -68,12 +77,21 @@ export function createVideoStudioHandler(deps) {
           return res.status(403).json({ error: "This account is not active. Contact the owner.", code: "account_not_active" });
         }
       }
-      const cap = (kind) => (kind === "voiceover" ? deps.voiceoverCap() : deps.stagingCap());
+      const cap = (kind) => (kind === "voiceover" ? deps.voiceoverCap() : kind === "captions" ? deps.captionsCap() : deps.stagingCap());
+      // Owner-or-agent Redis access for features that always store something (branding, share links).
+      const storage = () => {
+        if (redis) return redis;
+        const cfg = deps.storageConfig();
+        if (!cfg.ok) return null;
+        redis = deps.makeRedis(cfg);
+        return redis;
+      };
 
       if (action === "options") {
-        const caps = { voiceover: null, staging: null };
+        const caps = { voiceover: null, staging: null, captions: null };
         if (!owner) {
-          for (const kind of ["voiceover", "staging"]) caps[kind] = { used: await capUsed(redis, { kind, account, now: now() }), cap: cap(kind) };
+          caps.captions = null;
+          for (const kind of ["voiceover", "staging", "captions"]) caps[kind] = { used: await capUsed(redis, { kind, account, now: now() }), cap: cap(kind) };
         }
         return res.status(200).json({
           voices: VOICES.map((v) => ({ id: v.id, label: v.label })), default_voice: DEFAULT_VOICE,
@@ -81,6 +99,9 @@ export function createVideoStudioHandler(deps) {
           rooms: ROOM_TYPES, styles: STYLES, default_style: DEFAULT_STYLE,
           staging_rules: STAGING_RULES, labels: { staged: STAGED_LABEL, staged_long: STAGED_LABEL_LONG, voiceover: VOICEOVER_LABEL },
           max_script_chars: MAX_SCRIPT_CHARS, caps, stub: !!deps.providers.stub,
+          platforms: Object.fromEntries(PLATFORM_IDS.map((id) => [id, { label: PLATFORMS[id].label, limit: PLATFORMS[id].limit }])),
+          motions: Object.fromEntries(Object.entries(MOTIONS).map(([k, v]) => [k, v.label])), default_motion: DEFAULT_MOTION,
+          fix_limits: FIX_LIMITS, fix_policy: FIX_POLICY, default_colors: DEFAULT_COLORS,
         });
       }
 
@@ -188,6 +209,82 @@ export function createVideoStudioHandler(deps) {
         });
       }
 
+
+      if (action === "captions" || action === "check_caption") {
+        const listing = normalizeListing(body.listing || {});
+        const lang = langOf(body.lang);
+        if (action === "check_caption") {
+          if (!PLATFORMS[body.platform]) return res.status(400).json({ error: "Unknown platform.", code: "bad_platform" });
+          const text = str(body.text, 6000);
+          return res.status(200).json({ flags: checkCaption(body.platform, text, listing), length: text.length, limit: PLATFORMS[body.platform].limit });
+        }
+        const agent = { name: str(body.agent && body.agent.name, 80), phone: str(body.agent && body.agent.phone, 40) };
+        if (body.ai !== true) {
+          const captions = templateCaptions(listing, lang, agent);
+          return res.status(200).json({ captions, source: "template", flags: Object.fromEntries(PLATFORM_IDS.map((id) => [id, checkCaption(id, captions[id], listing)])) });
+        }
+        if (!owner) {
+          const took = await takeCap(redis, { kind: "captions", account, cap: cap("captions"), now: now() });
+          if (!took.ok) {
+            const captions = templateCaptions(listing, lang, agent);
+            return res.status(200).json({ captions, source: "template", reason: "daily_cap", flags: Object.fromEntries(PLATFORM_IDS.map((id) => [id, checkCaption(id, captions[id], listing)])) });
+          }
+        }
+        const out = await writeCaptions(listing, { lang, agent, generate: (p) => deps.providers.generate(p) });
+        return res.status(200).json(out);
+      }
+
+      if (action === "brand_get" || action === "brand_set") {
+        const r = storage();
+        if (!r) return res.status(503).json({ error: STORAGE_NOT_CONFIGURED, code: "storage_not_configured" });
+        if (action === "brand_get") return res.status(200).json({ branding: await getBranding(r, account), default_colors: DEFAULT_COLORS });
+        const branding = normalizeBranding(body.branding || {});
+        await setBranding(r, account, branding);
+        return res.status(200).json({ branding });
+      }
+
+      if (action === "floorplan") {
+        try { await deps.providers.walk({}); return res.status(501).json({ error: "Floor-plan walkthrough is coming soon.", code: "coming_soon" }); }
+        catch (err) { return res.status(err && err.status ? err.status : 501).json({ error: (err && err.message) || "Coming soon.", code: (err && err.code) || "coming_soon" }); }
+      }
+
+      if (action === "publish") {
+        const r = storage();
+        if (!r) return res.status(503).json({ error: STORAGE_NOT_CONFIGURED, code: "storage_not_configured" });
+        const listing = normalizeListing(body.listing || {});
+        const lang = langOf(body.lang);
+        const hero = String(body.hero || "");
+        if (hero && !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(hero)) return res.status(400).json({ error: "The cover photo must be a JPEG, PNG, or WebP image.", code: "bad_photo" });
+        // The video comes from the agent's own finished job, never from a URL the page sends.
+        let videoUrl = "", staged = false, voiceover = false, held = false;
+        if (body.job_id) {
+          const job = await loadJob(r, String(body.job_id));
+          if (!job || job.account !== account) return res.status(404).json({ error: "No such video job.", code: "not_found" });
+          staged = !!(job.studio && job.studio.export_metadata.virtually_staged);
+          voiceover = !!(job.studio && job.studio.export_metadata.ai_voiceover);
+          if (job.status === "succeeded" && job.videoUrl) {
+            if (staged && !job.studio.composed_url) held = true; // no burned-in label yet: don't publish the raw file
+            else videoUrl = (job.studio && job.studio.composed_url) || job.videoUrl;
+          }
+        }
+        // Staged cover photos must be flagged by the page; the share page always says so when anything is staged.
+        if (body.cover_staged === true) staged = true;
+        const profile = await getBranding(r, account);
+        const disclosures = [lang === "es" ? "Video generado con IA." : "AI-generated video."];
+        if (staged) disclosures.push(STAGED_LABEL_LONG[lang]);
+        if (voiceover) disclosures.push(VOICEOVER_LABEL[lang]);
+        const presentation = {
+          kind: "video", v: 1, lang, created: new Date(now()).toISOString(), sample: listing.source === "sample",
+          title: listing.address,
+          listing: { address: listing.address, city: listing.city, state: listing.state, zip: listing.zip, price: listing.price, beds: listing.beds, baths: listing.baths, sqft: listing.sqft, features: listing.features.slice(0, 12) },
+          hero, video_url: videoUrl, video_held: held, virtually_staged: staged, disclosures,
+          branding: publicBranding(profile),
+        };
+        if (Buffer.byteLength(JSON.stringify(presentation)) > MAX_SHARE_BYTES) return res.status(413).json({ error: "Too large to publish. Use a smaller cover photo, headshot, or logo.", code: "too_large" });
+        const out = await createShare(r, { secret, account, presentation, days: body.days || 30, nowMs: now(), newId: deps.newId });
+        return res.status(200).json({ token: out.token, id: out.id, exp: out.exp, path: `/video-share.html?view=${encodeURIComponent(out.token)}`, video_held: held });
+      }
+
       if (action === "plan") {
         const duration = durationOf(body.duration);
         const studio = body.studio && typeof body.studio === "object" ? body.studio : {};
@@ -197,7 +294,7 @@ export function createVideoStudioHandler(deps) {
 
       return res.status(400).json({ error: "Unknown action.", code: "bad_action" });
     } catch (err) {
-      if (err instanceof ListingError || err instanceof ValidationError || err instanceof PlanError) return res.status(400).json({ error: err.message, code: err.code });
+      if (err instanceof ListingError || err instanceof ValidationError || err instanceof PlanError || err instanceof BrandError) return res.status(400).json({ error: err.message, code: err.code });
       console.error("video-studio error", err && err.message);
       return res.status(500).json({ error: "Something went wrong.", code: "error" });
     }
