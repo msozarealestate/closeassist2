@@ -202,7 +202,7 @@ test("mls-sync: owner only; 503 without token; runs a bounded sync with a token"
   const off = createMlsSyncHandler(presentDeps().deps);
   assert.equal((await call(off, { token: tokenFor("guest"), body: {} })).statusCode, 403);
   assert.equal((await call(off, { body: {} })).body.code, "mls_not_configured");
-  const client = { get: async () => ({ value: [{ ListingKey: "9", StandardStatus: "Closed", ClosePrice: 1, PostalCode: "60098", ModificationTimestamp: "2026-11-01T00:00:00Z", MlgCanView: true }] }) };
+  const client = { get: async () => ({ value: [{ ListingKey: "9", StandardStatus: "Closed", PropertyType: "Residential", ClosePrice: 1, PostalCode: "60098", ModificationTimestamp: "2026-11-01T00:00:00Z", MlgCanView: true }] }) };
   const on = createMlsSyncHandler(presentDeps({ mls: { ok: true, token: "t", zips: ["60098"] }, mlsClient: client }).deps);
   const res = await call(on, { body: { action: "run" } });
   assert.equal(res.statusCode, 200);
