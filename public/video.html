@@ -53,6 +53,32 @@
   .actions a.primary { background:var(--moss); color:#fff; border-color:var(--moss); }
   .lang { font:inherit; font-size:13px; font-weight:700; border:1.5px solid var(--line); background:#fff; border-radius:999px; padding:5px 12px; cursor:pointer; }
   .gate { text-align:center; padding:30px 18px; }
+
+  .addon-head { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }
+  .addon-head .check { margin:0; font-weight:700; font-size:15px; }
+  .pill { display:inline-block; font-size:11px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; color:var(--amberDeep); background:#fdeadf; border-radius:999px; padding:2px 9px; }
+  .box { background:#fbf8f2; border:1px solid var(--line); border-radius:12px; padding:12px 14px; margin-top:12px; font-size:13.5px; line-height:1.55; }
+  .box ul { margin:6px 0 0; padding-left:18px; }
+  .grid2 { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:10px; margin-top:10px; }
+  .grid2 label { font-size:12.5px; font-weight:700; display:block; margin-bottom:4px; }
+  input[type=text], input[type=number] { width:100%; font:inherit; font-size:15px; border:1.5px solid var(--line); border-radius:12px; padding:10px 12px; background:#fff; color:var(--ink); }
+  button.sec { font:inherit; font-size:14px; font-weight:700; border:1.5px solid var(--line); background:#fff; color:var(--ink); border-radius:12px; padding:9px 13px; cursor:pointer; }
+  button.sec.main { background:var(--moss); border-color:var(--moss); color:#fff; }
+  button.sec:disabled { opacity:.5; cursor:default; }
+  .flag { font-size:13px; margin:5px 0 0; padding:6px 10px; border-radius:8px; background:#fdeadf; color:#7a3014; }
+  .flag.caution { background:#fff6d9; color:#6b5200; }
+  .flag.ok { background:#e3f2ee; color:#0b5a49; }
+  .tile { display:flex; flex-direction:column; gap:6px; }
+  .tile .thumb { aspect-ratio:4/3; }
+  .tile .ctl { font-size:12px; display:flex; flex-direction:column; gap:5px; }
+  .tile .ctl label { display:flex; gap:6px; align-items:center; font-weight:700; }
+  .tile .ctl select { font-size:12px; padding:5px 6px; border-radius:8px; }
+  .tile .ctl button, .tile .ctl a { font:inherit; font-size:12px; font-weight:700; border:1px solid var(--line); background:#fff; border-radius:8px; padding:4px 7px; cursor:pointer; color:var(--ink); text-decoration:none; text-align:center; }
+  .stagedbadge { position:absolute; left:6px; bottom:6px; background:rgba(14,124,102,.92); color:#fff; font-size:11px; font-weight:700; border-radius:6px; padding:2px 7px; }
+  .thumb span.stagedbadge { top:auto; left:6px; bottom:6px; background:rgba(14,124,102,.92); font-size:11px; padding:2px 7px; }
+  .vwrap { position:relative; }
+  .vwrap .stagedbadge { left:12px; bottom:14px; font-size:13px; padding:3px 9px; }
+  .thumbs { grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); }
   .hidden { display:none !important; }
 </style>
 </head>
@@ -110,6 +136,75 @@
       <p class="hint" data-t="res">Quality: 720p. No voice or music is added.</p>
     </div>
 
+    <div class="card" id="voCard">
+      <div class="addon-head">
+        <label class="check"><input type="checkbox" id="voOn" /> <span data-t="voTitle">Add an AI voiceover</span></label>
+        <span class="pill" data-t="demoPill">Demo mode</span>
+      </div>
+      <p class="hint" data-t="voHint">An AI voice reads a short script about the home. The script is built only from the facts you type below, and you can edit every word before anything is made.</p>
+      <div id="voBody" class="hidden">
+        <div class="box"><b data-t="voFactsTitle">Listing facts the narration may use</b>
+          <div class="grid2">
+            <div style="grid-column:span 2"><label for="lf_address" data-t="fAddress">Street address</label><input type="text" id="lf_address" /></div>
+            <div><label for="lf_city" data-t="fCity">City</label><input type="text" id="lf_city" /></div>
+            <div><label for="lf_state" data-t="fState">State</label><input type="text" id="lf_state" value="IL" maxlength="2" /></div>
+            <div><label for="lf_price" data-t="fPrice">List price</label><input type="text" id="lf_price" inputmode="numeric" /></div>
+            <div><label for="lf_beds" data-t="fBeds">Bedrooms</label><input type="text" id="lf_beds" inputmode="decimal" /></div>
+            <div><label for="lf_baths" data-t="fBaths">Baths</label><input type="text" id="lf_baths" inputmode="decimal" /></div>
+            <div><label for="lf_sqft" data-t="fSqft">Square feet</label><input type="text" id="lf_sqft" inputmode="numeric" /></div>
+          </div>
+          <label class="h" for="lf_features" style="margin-top:12px" data-t="fFeatures">Features (one per line)</label>
+          <textarea id="lf_features" style="min-height:84px"></textarea>
+          <p class="hint" data-t="fHint">The narration reads your features exactly as typed. Type them in the narration language for the best sound.</p>
+          <div class="actions"><button type="button" class="sec" id="voSample" data-t="useSample">Use the sample listing</button></div>
+          <p class="hint hidden" id="sampleNote"></p>
+        </div>
+        <div class="row" style="margin-top:12px">
+          <div><label class="h" for="voVoice" data-t="voVoice">Voice</label><select id="voVoice"></select></div>
+          <div><label class="h" for="voLang" data-t="voLang">Narration language</label><select id="voLang"></select></div>
+        </div>
+        <p class="hint" data-t="voVoiceHint">Preset voices only. No voice is cloned or copied from anyone.</p>
+        <div class="actions">
+          <button type="button" class="sec" id="voWrite" data-t="voWrite">Write the script from my facts</button>
+          <button type="button" class="sec" id="voAi" data-t="voAi">Draft with AI (demo)</button>
+        </div>
+        <label class="h" for="voScript" style="margin-top:12px" data-t="voScript">Script (edit freely)</label>
+        <textarea id="voScript" maxlength="1200"></textarea>
+        <div id="voMeta" class="hint"></div>
+        <div id="voFlags"></div>
+        <div class="actions"><button type="button" class="sec main" id="voMake" disabled data-t="voMake">Create the voiceover</button></div>
+        <p class="err" id="voErr"></p>
+        <div id="voResult" class="box hidden">
+          <b data-t="voDone">Voiceover ready</b> <span class="pill" data-t="voLabel">AI-generated narration</span>
+          <audio id="voAudio" controls style="width:100%;margin-top:8px"></audio>
+          <p class="hint" id="voNotice"></p>
+          <div class="actions"><a id="voDownload" class="sec" download="voiceover.wav" data-t="voDownload" style="text-decoration:none">Download audio</a></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" id="stCard">
+      <div class="addon-head">
+        <label class="check"><input type="checkbox" id="stOn" /> <span data-t="stTitle">Virtually stage empty rooms</span></label>
+        <span class="pill" data-t="demoPill">Demo mode</span>
+      </div>
+      <p class="hint" data-t="stHint">Add digital furniture to photos of empty rooms. Turn it on per photo.</p>
+      <div id="stBody" class="hidden">
+        <div class="box">
+          <b data-t="stWhatTitle">What virtual staging does and doesn’t do</b>
+          <ul>
+            <li data-t="st1">It adds only movable furniture and decor: sofas, beds, tables, rugs, lamps, plants.</li>
+            <li data-t="st2">It never changes walls, floors, windows, doors, fixtures, views, or the size or shape of the room.</li>
+            <li data-t="st3">It never hides or removes a defect.</li>
+            <li data-t="st4">Every staged photo and any video that uses one carries a visible “Virtually staged” label, and the export info records it.</li>
+            <li data-t="st5">Your original photo is always kept. You can switch any photo back to it, or download it.</li>
+          </ul>
+        </div>
+        <label class="check"><input type="checkbox" id="stAck" /> <span data-t="stAck">I understand. I will review each staged photo against the real room, and I will keep the “Virtually staged” label on anything I share.</span></label>
+        <p class="hint" data-t="stHowTo">Tick “Stage this room” under a photo above, choose the room type, then press Stage.</p>
+      </div>
+    </div>
+
     <div class="card">
       <label class="check"><input type="checkbox" id="people" /> <span data-t="people">A real person appears in this clip (for example an agent or the sellers).</span></label>
       <label class="check hidden" id="consentRow"><input type="checkbox" id="consent" /> <span data-t="consent">I have that person’s written consent to create an AI likeness of them (required under Illinois law), and the clip keeps them exactly as they appear.</span></label>
@@ -120,6 +215,7 @@
     <div class="card">
       <div class="cost"><span data-t="estimate">Credits</span><b id="cost">5.5</b></div>
       <p class="hint" data-t="costHint">Credits are based on the video length — longer clips use more credits.</p>
+      <p class="hint" id="blockers" style="color:var(--amberDeep)"></p>
       <button class="go" id="go" type="button" disabled data-t="generate">Make the video</button>
       <p class="err" id="err"></p>
     </div>
@@ -128,9 +224,11 @@
   <div id="result" class="card hidden">
     <div class="status" id="status"></div>
     <p class="hint hidden" id="ownCost"></p>
-    <video id="player" class="hidden" controls playsinline></video>
+    <div class="vwrap"><video id="player" class="hidden" controls playsinline></video><span id="vBadge" class="stagedbadge hidden"></span></div>
+    <p class="hint hidden" id="heldNote"></p>
     <div class="actions">
       <a id="download" class="primary hidden" target="_blank" rel="noopener" data-t="download">Download MP4</a>
+      <button id="exportInfo" type="button" class="hidden" data-t="exportInfo">Download export info (JSON)</button>
       <button id="again" type="button" class="hidden" data-t="again">Make another</button>
     </div>
   </div>
@@ -144,11 +242,27 @@
   function creditsFor(d) { var T = { 4: 3, 5: 3.5, 6: 4, 8: 5.5, 10: 7, 15: 10.5 }; return T[d] != null ? T[d] : Math.max(0.5, Math.round(d * 0.7 * 2) / 2); }
   var MAX_BYTES = 10 * 1024 * 1024, MAX_EDGE = 1600, POLL_MS = 8000, MAX_PAYLOAD = 4 * 1024 * 1024;
   var T = {
-    en: { back:"← Back to CloseAssist", title:"Listing Video", badge:"Private demo", sub:"Turn listing photos and a short direction into an AI video clip.",
+    en: {
+      demoPill:"Demo mode", voTitle:"Add an AI voiceover", voHint:"An AI voice reads a short script about the home. The script is built only from the facts you type below, and you can edit every word before anything is made.",
+      voFactsTitle:"Listing facts the narration may use", fAddress:"Street address", fCity:"City", fState:"State", fPrice:"List price", fBeds:"Bedrooms", fBaths:"Baths", fSqft:"Square feet", fFeatures:"Features (one per line)",
+      fHint:"The narration reads your features exactly as typed. Type them in the narration language for the best sound.", useSample:"Use the sample listing", sampleLabel:"SAMPLE LISTING – not a real property",
+      voVoice:"Voice", voLang:"Narration language", voVoiceHint:"Preset voices only. No voice is cloned or copied from anyone.", voWrite:"Write the script from my facts", voAi:"Draft with AI (demo)",
+      voScript:"Script (edit freely)", voMake:"Create the voiceover", voDone:"Voiceover ready", voLabel:"AI-generated narration", voDownload:"Download audio",
+      voWords:"words", voFits:"fits a clip of this length", voNeedFacts:"Add the address and price first.", voChecking:"Checking the script…", voClean:"Passed the fair-housing and no-invented-facts checks.",
+      voFlagged:"Fix the flagged wording to continue.", voMade:"Creating…", voBlock:"Create the voiceover before making the video, or turn the voiceover off.",
+      stTitle:"Virtually stage empty rooms", stHint:"Add digital furniture to photos of empty rooms. Turn it on per photo.", stWhatTitle:"What virtual staging does and doesn’t do",
+      st1:"It adds only movable furniture and decor: sofas, beds, tables, rugs, lamps, plants.", st2:"It never changes walls, floors, windows, doors, fixtures, views, or the size or shape of the room.", st3:"It never hides or removes a defect.",
+      st4:"Every staged photo and any video that uses one carries a visible “Virtually staged” label, and the export info records it.", st5:"Your original photo is always kept. You can switch any photo back to it, or download it.",
+      stAck:"I understand. I will review each staged photo against the real room, and I will keep the “Virtually staged” label on anything I share.", stHowTo:"Tick “Stage this room” under a photo above, choose the room type, then press Stage.",
+      stageThis:"Stage this room", stageNow:"Stage", staging:"Staging…", stagedBadge:"Virtually staged", showOriginal:"Use original", showStaged:"Use staged", dlOriginal:"Download original", dlStaged:"Download staged (labeled)",
+      stBlock:"Stage the marked photos, or untick them.", stAckBlock:"Tick the virtual-staging confirmation.", stDemo:"Demo result: no furniture is added yet; this is your original photo.",
+      heldNote:"This clip uses a virtually staged photo. The file you download must carry the “Virtually staged” label, and that finishing step isn’t connected yet, so the download is held. The label is shown on this preview and recorded in the export info.", exportInfo:"Download export info (JSON)",
+      rRoom:"Room", rLiving:"Living room", rDining:"Dining room", rKitchen:"Kitchen", rPrimary:"Primary bedroom", rBedroom:"Bedroom", rOffice:"Home office", rPatio:"Patio / deck",
+      back:"← Back to CloseAssist", title:"Listing Video", badge:"Private demo", sub:"Turn listing photos and a short direction into an AI video clip.",
       photos:"Listing photos (up to 6)", drop:"Tap to add photos, or drop them here. JPEG, PNG, or WebP, under 10 MB each.",
       photoHint:"Photos are resized in your browser before upload (no edits to what they show). Refer to them as Photo 1, Photo 2… in your direction.",
       direction:"Direction", promptPh:"Example: Slow camera glide along the kitchen island toward the window in Photo 1, then pan to the dining area in Photo 2.",
-      length:"Length", ratio:"Shape", landscape:"Landscape 16:9", portrait:"Portrait 9:16 (Reels / TikTok)", res:"Quality: 720p. No voice or music is added.",
+      length:"Length", ratio:"Shape", landscape:"Landscape 16:9", portrait:"Portrait 9:16 (Reels / TikTok)", res:"Quality: 720p. The render itself has no voice or music; add an AI voiceover below if you want narration.",
       people:"A real person appears in this clip (for example an agent or the sellers).",
       consent:"I have that person’s written consent to create an AI likeness of them (required under Illinois law), and the clip keeps them exactly as they appear.",
       noChanges:"The clip must not add, remove, or change any feature of the property. I will review it for changes before using it.",
@@ -162,17 +276,33 @@
       how1:"Add photos — up to 6 listing photos. The clip is built from these exact photos; nothing about the property is added, removed, or changed.",
       how2:"Write the direction — tell the camera what to do: where to start, how it should move, and which photo to end on. Refer to your photos as Photo 1, Photo 2…",
       how3:"Pick a length — 4 to 15 seconds, landscape or portrait (9:16 for Reels / TikTok). The price is in credits and follows the length: 4s = 3 credits, 8s = 5.5, 15s = 10.5.",
-      how4:"Render and download — the AI renders a 720p MP4, usually in a few minutes. No voice or music is added, so you can add your own. Review the clip before sharing, and label it as AI-generated.",
+      how4:"Render and download — the AI renders a 720p MP4, usually in a few minutes. The render has no voice or music; add an AI voiceover below or your own. Review the clip before sharing, and label it as AI-generated.",
       previewTitle:"Member preview", previewBadge:"Member preview",
       previewBody:"Listing Video is in owner preview while credit purchases finish opening. When it opens for members, you will render from this page and each clip will debit your credit balance by its length. Your balance today: {bal} credits. The steps above show exactly how it will work.",
       needLogin:"Please log in to CloseAssist first.", openApp:"Open CloseAssist", ownerOnly:"Listing Video is a private demo for the account owner only.",
       tooMany:"Up to 6 photos.", badType:" is not a JPEG, PNG, or WebP.", tooBig:" is over 10 MB.", payload:"These photos are too large together. Remove one and try again.",
       sessionExpired:"Your session expired. Log in again in CloseAssist.", network:"Network problem. Check your connection and try again." },
-    es: { back:"← Volver a CloseAssist", title:"Video del listado", badge:"Demo privada", sub:"Convierte fotos del listado y una breve indicación en un video con IA.",
+    es: {
+      demoPill:"Modo demo", voTitle:"Agregar una voz en off con IA", voHint:"Una voz de IA lee un guion corto sobre la casa. El guion se crea solo con los datos que escribas abajo, y puedes editar cada palabra antes de que se cree nada.",
+      voFactsTitle:"Datos del listado que la narración puede usar", fAddress:"Dirección", fCity:"Ciudad", fState:"Estado", fPrice:"Precio de lista", fBeds:"Recámaras", fBaths:"Baños", fSqft:"Pies cuadrados", fFeatures:"Características (una por línea)",
+      fHint:"La narración lee tus características tal como las escribas. Escríbelas en el idioma de la narración para que suene mejor.", useSample:"Usar el listado de muestra", sampleLabel:"LISTADO DE MUESTRA – no es una propiedad real",
+      voVoice:"Voz", voLang:"Idioma de la narración", voVoiceHint:"Solo voces predefinidas. No se clona ni se copia la voz de nadie.", voWrite:"Escribir el guion con mis datos", voAi:"Borrador con IA (demo)",
+      voScript:"Guion (edítalo libremente)", voMake:"Crear la voz en off", voDone:"Voz en off lista", voLabel:"Narración generada con IA", voDownload:"Descargar audio",
+      voWords:"palabras", voFits:"cabe en un clip de esta duración", voNeedFacts:"Agrega primero la dirección y el precio.", voChecking:"Revisando el guion…", voClean:"Pasó las revisiones de vivienda justa y de datos no inventados.",
+      voFlagged:"Corrige el texto marcado para continuar.", voMade:"Creando…", voBlock:"Crea la voz en off antes de hacer el video, o desactívala.",
+      stTitle:"Amueblar virtualmente cuartos vacíos", stHint:"Agrega muebles digitales a fotos de cuartos vacíos. Actívalo foto por foto.", stWhatTitle:"Lo que el amueblado virtual hace y no hace",
+      st1:"Solo agrega muebles y decoración movibles: sofás, camas, mesas, alfombras, lámparas, plantas.", st2:"Nunca cambia paredes, pisos, ventanas, puertas, instalaciones, vistas, ni el tamaño o la forma del cuarto.", st3:"Nunca oculta ni quita un defecto.",
+      st4:"Cada foto amueblada y todo video que use una lleva la etiqueta visible “Amueblado virtualmente”, y la información de exportación lo registra.", st5:"Siempre se conserva tu foto original. Puedes volver a ella en cualquier foto o descargarla.",
+      stAck:"Entiendo. Revisaré cada foto amueblada contra el cuarto real y mantendré la etiqueta “Amueblado virtualmente” en todo lo que comparta.", stHowTo:"Marca “Amueblar este cuarto” debajo de una foto, elige el tipo de cuarto y presiona Amueblar.",
+      stageThis:"Amueblar este cuarto", stageNow:"Amueblar", staging:"Amueblando…", stagedBadge:"Amueblado virtualmente", showOriginal:"Usar original", showStaged:"Usar amueblada", dlOriginal:"Descargar original", dlStaged:"Descargar amueblada (con etiqueta)",
+      stBlock:"Amuebla las fotos marcadas o desmárcalas.", stAckBlock:"Marca la confirmación del amueblado virtual.", stDemo:"Resultado demo: todavía no se agregan muebles; esta es tu foto original.",
+      heldNote:"Este clip usa una foto amueblada virtualmente. El archivo que descargues debe llevar la etiqueta “Amueblado virtualmente”, y ese paso final aún no está conectado, por eso la descarga está retenida. La etiqueta se muestra en esta vista previa y queda registrada en la información de exportación.", exportInfo:"Descargar información de exportación (JSON)",
+      rRoom:"Cuarto", rLiving:"Sala", rDining:"Comedor", rKitchen:"Cocina", rPrimary:"Recámara principal", rBedroom:"Recámara", rOffice:"Oficina en casa", rPatio:"Patio / terraza",
+      back:"← Volver a CloseAssist", title:"Video del listado", badge:"Demo privada", sub:"Convierte fotos del listado y una breve indicación en un video con IA.",
       photos:"Fotos del listado (hasta 6)", drop:"Toca para agregar fotos o arrástralas aquí. JPEG, PNG o WebP, menos de 10 MB cada una.",
       photoHint:"Las fotos se reducen en tu navegador antes de subirlas (sin cambiar lo que muestran). Refiérete a ellas como Foto 1, Foto 2… en tu indicación.",
       direction:"Indicación", promptPh:"Ejemplo: La cámara avanza despacio junto a la isla de la cocina hacia la ventana de la Foto 1 y luego gira hacia el comedor de la Foto 2.",
-      length:"Duración", ratio:"Formato", landscape:"Horizontal 16:9", portrait:"Vertical 9:16 (Reels / TikTok)", res:"Calidad: 720p. No se agrega voz ni música.",
+      length:"Duración", ratio:"Formato", landscape:"Horizontal 16:9", portrait:"Vertical 9:16 (Reels / TikTok)", res:"Calidad: 720p. El video en sí no tiene voz ni música; agrega una voz en off con IA abajo si quieres narración.",
       people:"En este video aparece una persona real (por ejemplo un agente o los vendedores).",
       consent:"Tengo el consentimiento por escrito de esa persona para crear una imagen suya con IA (requerido por la ley de Illinois), y el video la mantiene tal como aparece.",
       noChanges:"El video no debe agregar, quitar ni cambiar ninguna característica de la propiedad. Lo revisaré antes de usarlo.",
@@ -186,7 +316,7 @@
       how1:"Agrega fotos: hasta 6 fotos del listado. El video se crea con estas fotos exactas; no se agrega, quita ni cambia nada de la propiedad.",
       how2:"Escribe la indicación: dile a la cámara qué hacer: dónde empezar, cómo moverse y con qué foto terminar. Refiérete a tus fotos como Foto 1, Foto 2…",
       how3:"Elige la duración: de 4 a 15 segundos, horizontal o vertical (9:16 para Reels / TikTok). El precio es en créditos según la duración: 4 s = 3 créditos, 8 s = 5,5, 15 s = 10,5.",
-      how4:"Crea y descarga: la IA genera un MP4 en 720p, normalmente en unos minutos. No se agrega voz ni música, así puedes agregar la tuya. Revisa el video antes de compartirlo e indica que fue generado con IA.",
+      how4:"Crea y descarga: la IA genera un MP4 en 720p, normalmente en unos minutos. El video no trae voz ni música; agrega una voz en off con IA abajo o la tuya. Revisa el video antes de compartirlo e indica que fue generado con IA.",
       previewTitle:"Vista previa para miembros", previewBadge:"Vista previa",
       previewBody:"Video del listado está en vista previa del propietario mientras se termina de activar la compra de créditos. Cuando se abra para miembros, crearás videos desde esta página y cada clip se descontará de tu saldo según su duración. Tu saldo hoy: {bal} créditos. Los pasos de arriba muestran exactamente cómo funcionará.",
       needLogin:"Primero inicia sesión en CloseAssist.", openApp:"Abrir CloseAssist", ownerOnly:"Video del listado es una demo privada solo para el propietario de la cuenta.",
@@ -218,6 +348,8 @@
     sel.innerHTML = "";
     DURATIONS.forEach(function (d) { var o = document.createElement("option"); o.value = d; o.textContent = d + " " + t("sec") + " — " + creditsFor(d) + " " + t("credits"); sel.appendChild(o); });
     sel.value = cur;
+    fillOptions();
+    renderThumbs();
     refresh();
     renderPreview();
   }
@@ -230,25 +362,82 @@
     var a = document.createElement("a"); a.href = "/app.html"; a.className = "back"; a.textContent = t("openApp"); g.appendChild(a);
   }
 
+  function stagedList() { return photos.filter(function (p) { return p.staged && p.useStaged; }); }
   function refresh() {
     var d = Number($("duration").value || DEFAULT_DURATION);
     $("cost").textContent = creditsFor(d);
     $("consentRow").classList.toggle("hidden", !$("people").checked);
+    $("voBody").classList.toggle("hidden", !$("voOn").checked);
+    $("stBody").classList.toggle("hidden", !$("stOn").checked);
     var ok = photos.length > 0 && $("prompt").value.trim().length > 0 && $("noChanges").checked && $("disclose").checked && (!$("people").checked || $("consent").checked);
-    $("go").disabled = !ok;
+    var why = [];
+    if ($("voOn").checked && !voReceipt) why.push(t("voBlock"));
+    if ($("stOn").checked && photos.some(function (p) { return p.stage && !p.staged; })) why.push(t("stBlock"));
+    if ($("stOn").checked && stagedList().length && !$("stAck").checked) why.push(t("stAckBlock"));
+    $("blockers").textContent = why.join(" ");
+    $("go").disabled = !ok || why.length > 0;
   }
-  ["duration", "people", "consent", "noChanges", "disclose"].forEach(function (id) { $(id).addEventListener("change", refresh); });
+  ["duration", "people", "consent", "noChanges", "disclose", "voOn", "stOn", "stAck"].forEach(function (id) { $(id).addEventListener("change", refresh); });
+  $("stOn").addEventListener("change", renderThumbs); $("stAck").addEventListener("change", renderThumbs);
+  $("duration").addEventListener("change", function () { voiceChanged(); });
   $("prompt").addEventListener("input", refresh);
+
+  function toDataUrl(mime, b64) { return "data:" + mime + ";base64," + b64; }
+  function labelAndDownload(dataUrl, filename) {
+    var img = new Image();
+    img.onload = function () {
+      var c = document.createElement("canvas"); c.width = img.naturalWidth; c.height = img.naturalHeight;
+      var g = c.getContext("2d"); g.drawImage(img, 0, 0);
+      var size = Math.max(14, Math.round(c.width / 36)); g.font = "700 " + size + "px sans-serif";
+      var text = t("stagedBadge"), w = g.measureText(text).width + size, h = size * 1.7;
+      g.fillStyle = "rgba(14,124,102,0.92)"; g.fillRect(size * 0.6, c.height - h - size * 0.6, w, h);
+      g.fillStyle = "#fff"; g.textBaseline = "middle"; g.fillText(text, size * 0.6 + size / 2, c.height - h / 2 - size * 0.6);
+      var a = document.createElement("a"); a.href = c.toDataURL("image/jpeg", 0.92); a.download = filename; document.body.appendChild(a); a.click(); a.remove();
+    };
+    img.src = dataUrl;
+  }
+  function plainDownload(dataUrl, filename) { var a = document.createElement("a"); a.href = dataUrl; a.download = filename; document.body.appendChild(a); a.click(); a.remove(); }
+  var ROOMS = [["living", "rLiving"], ["dining", "rDining"], ["kitchen", "rKitchen"], ["primary", "rPrimary"], ["bedroom", "rBedroom"], ["office", "rOffice"], ["patio", "rPatio"]];
 
   function renderThumbs() {
     var box = $("thumbs"); box.innerHTML = "";
+    var stagingOn = $("stOn").checked;
     photos.forEach(function (p, i) {
+      if (p.room === undefined) { p.room = "living"; p.stage = false; p.staged = null; p.useStaged = true; }
+      var tile = document.createElement("div"); tile.className = "tile";
       var d = document.createElement("div"); d.className = "thumb";
-      var img = document.createElement("img"); img.src = p.dataUrl; img.alt = "Photo " + (i + 1);
+      var img = document.createElement("img"); img.src = p.staged && p.useStaged ? p.staged.dataUrl : p.dataUrl; img.alt = "Photo " + (i + 1);
       var s = document.createElement("span"); s.textContent = (lang === "es" ? "Foto " : "Photo ") + (i + 1);
       var x = document.createElement("button"); x.type = "button"; x.textContent = "×"; x.setAttribute("aria-label", "Remove");
       x.onclick = function () { photos.splice(i, 1); renderThumbs(); refresh(); };
-      d.appendChild(img); d.appendChild(s); d.appendChild(x); box.appendChild(d);
+      d.appendChild(img); d.appendChild(s); d.appendChild(x);
+      if (p.staged && p.useStaged) { var bd = document.createElement("span"); bd.className = "stagedbadge"; bd.textContent = t("stagedBadge"); d.appendChild(bd); }
+      tile.appendChild(d);
+      if (stagingOn) {
+        var ctl = document.createElement("div"); ctl.className = "ctl";
+        var lab = document.createElement("label"), cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = !!p.stage; cb.setAttribute("data-stage", i);
+        cb.onchange = function () { p.stage = cb.checked; renderThumbs(); refresh(); };
+        lab.appendChild(cb); lab.appendChild(document.createTextNode(t("stageThis"))); ctl.appendChild(lab);
+        if (p.stage) {
+          var sel = document.createElement("select");
+          ROOMS.forEach(function (r) { var o = document.createElement("option"); o.value = r[0]; o.textContent = t(r[1]); sel.appendChild(o); });
+          sel.value = p.room; sel.onchange = function () { p.room = sel.value; p.staged = null; renderThumbs(); refresh(); };
+          ctl.appendChild(sel);
+          var go = document.createElement("button"); go.type = "button"; go.textContent = p.staged ? "↻ " + t("stageNow") : t("stageNow"); go.setAttribute("data-stage-btn", i);
+          go.disabled = !$("stAck").checked;
+          go.onclick = function () { stagePhoto(i, go); };
+          ctl.appendChild(go);
+          if (p.staged) {
+            var tg = document.createElement("button"); tg.type = "button"; tg.textContent = p.useStaged ? t("showOriginal") : t("showStaged");
+            tg.onclick = function () { p.useStaged = !p.useStaged; renderThumbs(); refresh(); }; ctl.appendChild(tg);
+            var dlo = document.createElement("button"); dlo.type = "button"; dlo.textContent = t("dlOriginal"); dlo.onclick = function () { plainDownload(p.dataUrl, "photo-" + (i + 1) + "-original.jpg"); }; ctl.appendChild(dlo);
+            var dls = document.createElement("button"); dls.type = "button"; dls.textContent = t("dlStaged"); dls.onclick = function () { labelAndDownload(p.staged.dataUrl, "photo-" + (i + 1) + "-virtually-staged.jpg"); }; ctl.appendChild(dls);
+            if (p.staged.stub) { var nt = document.createElement("div"); nt.className = "hint"; nt.textContent = t("stDemo"); ctl.appendChild(nt); }
+          }
+        }
+        tile.appendChild(ctl);
+      }
+      box.appendChild(tile);
     });
   }
 
@@ -312,7 +501,15 @@
     if (job.status === "succeeded" && job.video_url) {
       showStatus("done", t("done"));
       $("player").src = job.video_url; $("player").classList.remove("hidden");
-      var dl = $("download"); dl.href = job.video_url + (job.video_url.indexOf("?") < 0 ? "?" : "&") + "download=1"; dl.classList.remove("hidden");
+      var held = !!job.download_blocked;
+      $("vBadge").textContent = t("stagedBadge"); $("vBadge").classList.toggle("hidden", !job.virtually_staged);
+      $("heldNote").textContent = t("heldNote"); $("heldNote").classList.toggle("hidden", !held);
+      var dl = $("download");
+      if (held) { dl.classList.add("hidden"); }
+      else { dl.href = job.video_url + (job.video_url.indexOf("?") < 0 ? "?" : "&") + "download=1"; dl.classList.remove("hidden"); }
+      if (job.export_metadata) {
+        lastMeta = job.export_metadata; $("exportInfo").classList.remove("hidden");
+      }
     } else if (job.status === "expired") {
       showStatus("err", t("expired"));
     } else {
@@ -338,10 +535,11 @@
       prompt: $("prompt").value.trim(),
       duration: Number($("duration").value || DEFAULT_DURATION),
       aspect_ratio: $("ratio").value, resolution: "720p",
-      images: photos.map(function (p) { return { data: p.dataUrl }; }),
+      images: photos.map(function (p) { return { data: p.staged && p.useStaged ? p.staged.dataUrl : p.dataUrl }; }),
       has_people: $("people").checked,
       acknowledgements: { no_property_changes: $("noChanges").checked, ai_disclosure: $("disclose").checked, people_consent: $("people").checked && $("consent").checked }
     };
+    var st = studioPayload(); if (st) body.studio = st;
     var json = JSON.stringify(body);
     if (json.length > MAX_PAYLOAD) { $("err").textContent = t("payload"); return; }
     $("go").disabled = true; $("go").textContent = t("working");
@@ -366,11 +564,130 @@
   $("again").onclick = function () {
     clearTimeout(pollTimer); lsSet("lv-last-job", "");
     $("result").classList.add("hidden"); $("player").classList.add("hidden"); $("player").removeAttribute("src");
-    $("download").classList.add("hidden"); $("again").classList.add("hidden");
+    $("download").classList.add("hidden"); $("again").classList.add("hidden"); $("exportInfo").classList.add("hidden"); $("vBadge").classList.add("hidden"); $("heldNote").classList.add("hidden");
     $("form").classList.remove("hidden"); refresh();
   };
 
+  // ---------- Add-ons: voiceover + staging ----------
+  var API_STUDIO = "/api/video-studio", voReceipt = null, voAudioUrl = "", lastMeta = null, studioOpts = null, checkTimer = null, voLangPicked = false;
+  function studio(body) {
+    return fetch(API_STUDIO, { method: "POST", headers: headers(), body: JSON.stringify(body) })
+      .then(function (res) { return res.json().catch(function () { return {}; }).then(function (b) { return { res: res, b: b }; }); });
+  }
+  function fillOptions() {
+    var vs = $("voVoice"), ls_ = $("voLang"), cv = vs.value || "warm", cl = ls_.value || lang;
+    var voices = studioOpts ? studioOpts.voices : [{ id: "warm", label: { en: "Warm", es: "Cálida" } }];
+    vs.innerHTML = ""; voices.forEach(function (v) { var o = document.createElement("option"); o.value = v.id; o.textContent = v.label[lang] || v.label.en; vs.appendChild(o); });
+    vs.value = cv;
+    ls_.innerHTML = ""; [["en", lang === "es" ? "Inglés" : "English"], ["es", lang === "es" ? "Español" : "Spanish"]].forEach(function (l) { var o = document.createElement("option"); o.value = l[0]; o.textContent = l[1]; ls_.appendChild(o); });
+    ls_.value = voLangPicked ? cl : lang;
+    if ($("voScript").value) renderFlagsLater();
+  }
+  function listingObj(sample) {
+    var f = function (id) { return $(id).value.trim(); };
+    return { source: sample ? "sample" : "manual", address: f("lf_address"), city: f("lf_city"), state: f("lf_state") || "IL", price: f("lf_price"), beds: f("lf_beds"), baths: f("lf_baths"), sqft: f("lf_sqft"), features: f("lf_features") };
+  }
+  var isSample = false;
+  function setFromListing(l) {
+    $("lf_address").value = l.address || ""; $("lf_city").value = l.city || ""; $("lf_state").value = l.state || "IL";
+    $("lf_price").value = l.price || ""; $("lf_beds").value = l.beds || ""; $("lf_baths").value = l.baths || ""; $("lf_sqft").value = l.sqft || "";
+    $("lf_features").value = (l.features || []).join("\n");
+  }
+  function voiceChanged() {
+    voReceipt = null; $("voResult").classList.add("hidden"); if (voAudioUrl) { URL.revokeObjectURL(voAudioUrl); voAudioUrl = ""; }
+    $("voMake").disabled = true; renderFlagsLater(); refresh();
+  }
+  function renderFlags(r) {
+    var box = $("voFlags"); box.innerHTML = "";
+    var b = r.flags || [], blocked = false;
+    b.forEach(function (f) {
+      var hard = f.kind === "fair_housing" || (f.kind === "facts" && f.severity === "block") || (f.kind === "length" && f.severity === "block") || f.kind === "empty";
+      if (hard) blocked = true;
+      var d = document.createElement("div"); d.className = "flag" + (hard ? "" : " caution");
+      d.textContent = (f.match ? "“" + f.match + "” — " : "") + ((f.message && (f.message[lang] || f.message.en)) || f.id); box.appendChild(d);
+    });
+    if (!b.length) { var ok = document.createElement("div"); ok.className = "flag ok"; ok.textContent = t("voClean"); box.appendChild(ok); }
+    else if (blocked) { var fx = document.createElement("div"); fx.className = "hint"; fx.textContent = t("voFlagged"); box.appendChild(fx); }
+    $("voMeta").textContent = r.words + " / " + r.word_budget + " " + t("voWords") + " — " + t("voFits");
+    $("voMake").disabled = blocked || !$("voScript").value.trim();
+  }
+  function runCheck() {
+    var script = $("voScript").value;
+    if (!script.trim()) { $("voFlags").innerHTML = ""; $("voMeta").textContent = ""; $("voMake").disabled = true; return; }
+    $("voMeta").textContent = t("voChecking");
+    studio({ action: "check", listing: listingObj(isSample), script: script, lang: $("voLang").value, duration: Number($("duration").value || DEFAULT_DURATION) })
+      .then(function (r) { if (r.res.ok) renderFlags(r.b); else { $("voMeta").textContent = ""; $("voFlags").innerHTML = ""; $("voErr").textContent = (r.b && r.b.error) || ""; } })
+      .catch(function () { $("voErr").textContent = t("network"); });
+  }
+  function renderFlagsLater() { clearTimeout(checkTimer); checkTimer = setTimeout(runCheck, 450); }
+  $("voScript").addEventListener("input", function () { voReceipt = null; $("voResult").classList.add("hidden"); $("voMake").disabled = true; renderFlagsLater(); refresh(); });
+  ["voVoice", "voLang"].forEach(function (id) { $(id).addEventListener("change", function () { if (id === "voLang") voLangPicked = true; voiceChanged(); }); });
+  ["lf_address", "lf_city", "lf_state", "lf_price", "lf_beds", "lf_baths", "lf_sqft", "lf_features"].forEach(function (id) { $(id).addEventListener("input", function () { isSample = false; $("sampleNote").classList.add("hidden"); voiceChanged(); }); });
+  $("voSample").onclick = function () {
+    studio({ action: "sample" }).then(function (r) {
+      if (!r.res.ok) return;
+      setFromListing(r.b.listing); isSample = true;
+      $("sampleNote").textContent = t("sampleLabel"); $("sampleNote").classList.remove("hidden");
+      voiceChanged();
+    });
+  };
+  function draft(ai) {
+    $("voErr").textContent = "";
+    studio({ action: "script", ai: ai, listing: listingObj(isSample), lang: $("voLang").value, duration: Number($("duration").value || DEFAULT_DURATION) })
+      .then(function (r) {
+        if (handleAuth(r.res, r.b)) return;
+        if (!r.res.ok) { $("voErr").textContent = (r.b && r.b.error) || ("Error " + r.res.status); return; }
+        $("voScript").value = r.b.script; voReceipt = null; $("voResult").classList.add("hidden"); renderFlags(r.b); refresh();
+      }).catch(function () { $("voErr").textContent = t("network"); });
+  }
+  $("voWrite").onclick = function () { draft(false); };
+  $("voAi").onclick = function () { draft(true); };
+  $("voMake").onclick = function () {
+    $("voErr").textContent = ""; $("voMake").disabled = true; $("voMake").textContent = t("voMade");
+    studio({ action: "voiceover", listing: listingObj(isSample), lang: $("voLang").value, duration: Number($("duration").value || DEFAULT_DURATION), voice: $("voVoice").value, script: $("voScript").value })
+      .then(function (r) {
+        $("voMake").textContent = t("voMake");
+        if (handleAuth(r.res, r.b)) return;
+        if (!r.res.ok) { $("voErr").textContent = (r.b && r.b.error) || ("Error " + r.res.status); if (r.b && r.b.flags) renderFlags({ flags: r.b.flags, words: 0, word_budget: 0 }); else $("voMake").disabled = false; return; }
+        voReceipt = r.b.receipt;
+        var bin = atob(r.b.audio.base64), arr = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+        if (voAudioUrl) URL.revokeObjectURL(voAudioUrl);
+        voAudioUrl = URL.createObjectURL(new Blob([arr], { type: r.b.audio.mime }));
+        $("voAudio").src = voAudioUrl; $("voDownload").href = voAudioUrl;
+        $("voNotice").textContent = r.b.notice || ""; $("voResult").classList.remove("hidden"); $("voMake").disabled = false; refresh();
+      }).catch(function () { $("voMake").textContent = t("voMake"); $("voMake").disabled = false; $("voErr").textContent = t("network"); });
+  };
+
+  function stagePhoto(i, btn) {
+    var p = photos[i]; if (!p) return;
+    btn.disabled = true; btn.textContent = t("staging"); $("err").textContent = "";
+    studio({ action: "stage", photo: i + 1, image: { data: p.dataUrl }, room: p.room, style: "neutral", acknowledged: $("stAck").checked })
+      .then(function (r) {
+        if (handleAuth(r.res, r.b)) return;
+        if (!r.res.ok) { $("err").textContent = (r.b && r.b.error) || ("Error " + r.res.status); renderThumbs(); refresh(); return; }
+        p.staged = { dataUrl: toDataUrl(r.b.staged.mime, r.b.staged.base64), receipt: r.b.receipt, stub: !!r.b.staged.stub }; p.useStaged = true;
+        renderThumbs(); refresh();
+      }).catch(function () { $("err").textContent = t("network"); renderThumbs(); refresh(); });
+  }
+
+  function studioPayload() {
+    var staged = [];
+    if ($("stOn").checked) photos.forEach(function (p, i) { if (p.staged && p.useStaged) staged.push({ photo: i + 1, receipt: p.staged.receipt }); });
+    var vo = $("voOn").checked && voReceipt ? voReceipt : null;
+    if (!staged.length && !vo) return null;
+    return { lang: lang, staged: staged, voiceover_receipt: vo, acknowledgements: { virtual_staging: staged.length > 0 && $("stAck").checked } };
+  }
+  $("exportInfo").onclick = function () {
+    if (!lastMeta) return;
+    var a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(lastMeta, null, 2)], { type: "application/json" })); a.download = "listing-video-export-info.json"; document.body.appendChild(a); a.click(); a.remove();
+  };
+  function loadOptions() {
+    studio({ action: "options" }).then(function (r) { if (r.res.ok) { studioOpts = r.b; fillOptions(); } }).catch(function () {});
+  }
+
+
   applyLang();
+  if (TOKEN) loadOptions();
   if (!TOKEN) { gate(t("needLogin")); }
   else if (ls("ca-acct") === "guest") { gate(t("ownerOnly")); }
   else if (AGENT) {

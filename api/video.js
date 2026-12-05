@@ -6,6 +6,7 @@
 // returns 202 { job_id } right away. The browser polls /api/video-job.
 import { estimateCents, guardLimits, JOB_TTL_SECONDS, MODEL_ID } from "../lib/video-config.js";
 import { validateVideoRequest, ValidationError } from "../lib/video-validate.js";
+import { resolveStudio, PlanError } from "../lib/video-export.js";
 import { buildPrompt } from "../lib/video-prompt.js";
 import { createGuard, GuardError } from "../lib/video-guard.js";
 import { STORAGE_NOT_CONFIGURED, saveJob } from "../lib/video-store.js";
@@ -32,12 +33,15 @@ export function createVideoHandler(deps) {
       return res.status(503).json({ error: "GEMINI_API_KEY is not set on the server. Nothing was sent or charged.", code: "provider_not_configured" });
     }
 
-    let input;
+    let input, studio = null;
     try {
       const body = typeof req.body === "string" ? JSON.parse(req.body) : (req.body || {});
       input = validateVideoRequest(body);
+      // Optional add-ons (AI voiceover, virtually staged photos). Receipts from
+      // /api/video-studio are verified; staged photos must be the exact staged pictures.
+      studio = resolveStudio({ secret: deps.env.APP_SECRET, account, studio: body.studio, images: input.images, duration: input.duration, ratio: input.ratio, now: deps.now() });
     } catch (err) {
-      if (err instanceof ValidationError) return res.status(400).json({ error: err.message, code: err.code });
+      if (err instanceof ValidationError || err instanceof PlanError) return res.status(400).json({ error: err.message, code: err.code });
       return res.status(400).json({ error: "Bad request body.", code: "bad_body" });
     }
 
@@ -85,7 +89,7 @@ export function createVideoHandler(deps) {
     let started;
     try {
       started = await deps.makeProvider().startJob({
-        prompt: buildPrompt(input.prompt, input.images.length),
+        prompt: buildPrompt(input.prompt, input.images.length, { stagedPhotos: studio ? studio.export_metadata.virtual_staging?.staged_photos.map((p) => p.photo) : [] }),
         images: input.images, duration: input.duration, ratio: input.ratio, resolution: input.resolution,
       });
       if (started.status === "failed" || started.status === "cancelled") throw new Error(started.error || "Gemini refused the request.");
@@ -103,6 +107,7 @@ export function createVideoHandler(deps) {
       duration: input.duration, ratio: input.ratio, resolution: input.resolution,
       hasPeople: input.hasPeople, acknowledgements: input.acknowledgements,
       prompt: input.prompt.slice(0, 2000), imageCount: input.images.length,
+      ...(studio ? { studio } : {}),
       estimateCents: cents, reservation, refunded: false, createdAt: now, updatedAt: now,
     };
     try {
