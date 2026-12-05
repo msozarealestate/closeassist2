@@ -1,0 +1,631 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>CloseAssist CRM</title>
+<meta name="robots" content="noindex" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=DM+Sans:opsz,wght@9..40,400;9..40,600;9..40,700&display=swap" rel="stylesheet" />
+<!--
+  CloseAssist CRM — phase 4. Standalone page (like /present.html, /launch-kit.html).
+  Server-side people, tasks, timeline, smart lists, action plans, routing, open house
+  sign-in, CSV, optional Follow Up Boss sync. Reuses "closeassist-token", "ca-acct",
+  "ca-lang", the Brand profile ("ca-toolstate-v1[-acct]") and /api/org branding.
+  Privacy: this page never writes lead data to the console or to localStorage.
+  See docs/CRM.md.
+-->
+<style>
+  :root { --ink:#2b2622; --paper:#faf6ef; --card:#fff; --amber:#e0703c; --amberDeep:#b34d24; --moss:#0e7c66; --line:#e9dfd0; --faint:#9c8d7c; --red:#b3261e; --gold:#a86b00; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--paper); color:var(--ink); font-family:'DM Sans',system-ui,sans-serif; font-size:14px; }
+  .wrap { max-width:1180px; margin:0 auto; padding:16px 18px 70px; }
+  header.top { display:flex; justify-content:space-between; align-items:center; gap:10px; }
+  a.back, button.link { color:var(--amberDeep); font-weight:700; text-decoration:none; font-size:14px; background:none; border:0; padding:0; cursor:pointer; font-family:inherit; }
+  h1 { font-family:'Fraunces',serif; font-size:28px; margin:8px 0 2px; }
+  h2 { font-family:'Fraunces',serif; font-size:19px; margin:0 0 10px; }
+  h3 { font-size:13px; margin:12px 0 6px; text-transform:uppercase; letter-spacing:.05em; color:var(--faint); }
+  .sub { color:var(--faint); margin:0 0 12px; font-size:14px; line-height:1.5; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:16px; margin-bottom:12px; box-shadow:0 1px 3px rgba(0,0,0,.04); }
+  input[type=text], input[type=number], input[type=date], input[type=email], input[type=tel], input[type=search], textarea, select { width:100%; font:inherit; font-size:14px; border:1.5px solid var(--line); border-radius:10px; padding:7px 9px; background:#fff; color:var(--ink); }
+  textarea { min-height:70px; resize:vertical; line-height:1.45; }
+  label.h { display:block; font-weight:700; font-size:12px; margin:0 0 3px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(160px,1fr)); gap:9px; }
+  .grid .wide { grid-column:1/-1; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .spread { justify-content:space-between; }
+  button.btn, a.btn { font:inherit; font-size:13.5px; font-weight:700; border-radius:11px; padding:7px 12px; border:1.5px solid var(--line); background:#fff; color:var(--ink); cursor:pointer; text-decoration:none; display:inline-flex; align-items:center; gap:5px; white-space:nowrap; }
+  button.primary { background:var(--amber); color:#fff; border-color:var(--amber); }
+  button.moss, a.moss { background:var(--moss); color:#fff; border-color:var(--moss); }
+  button.danger { color:var(--red); }
+  button.btn:disabled { opacity:.5; cursor:default; }
+  .sm { font-size:12px !important; padding:4px 9px !important; border-radius:9px !important; }
+  .lang { font:inherit; font-size:13px; font-weight:700; border:1.5px solid var(--line); background:#fff; border-radius:999px; padding:5px 12px; cursor:pointer; }
+  .hidden { display:none !important; }
+  .err { color:var(--red); font-size:13px; margin:6px 0 0; white-space:pre-wrap; }
+  .ok { color:var(--moss); font-size:13px; font-weight:700; }
+  .hint { color:var(--faint); font-size:12.5px; margin:5px 0 0; line-height:1.45; }
+  .tabs { display:flex; gap:6px; flex-wrap:wrap; margin:10px 0 12px; }
+  .tab { font:inherit; font-size:14px; font-weight:700; border:1.5px solid var(--line); border-radius:999px; padding:7px 14px; background:#fff; cursor:pointer; color:var(--ink); }
+  .tab.on { border-color:var(--moss); background:#e8f4f0; color:var(--moss); }
+  .tab .n { background:var(--amber); color:#fff; border-radius:999px; font-size:11px; padding:1px 7px; margin-left:4px; }
+  .layout { display:grid; grid-template-columns:240px 1fr; gap:12px; align-items:start; }
+  .lists button { display:flex; justify-content:space-between; width:100%; text-align:left; font:inherit; font-size:13.5px; border:0; background:none; padding:7px 9px; border-radius:9px; cursor:pointer; color:var(--ink); }
+  .lists button:hover { background:#f5efe5; }
+  .lists button.on { background:#e8f4f0; color:var(--moss); font-weight:700; }
+  .lists .c { color:var(--faint); font-size:12px; }
+  table.ppl { width:100%; border-collapse:collapse; }
+  table.ppl th { text-align:left; font-size:11px; text-transform:uppercase; letter-spacing:.05em; color:var(--faint); padding:7px 6px; border-bottom:1.5px solid var(--line); white-space:nowrap; }
+  table.ppl td { padding:8px 6px; border-bottom:1px solid #f1ebe1; vertical-align:middle; font-size:13.5px; }
+  table.ppl tr.p { cursor:pointer; } table.ppl tr.p:hover td { background:#fcf9f4; }
+  .nm { font-weight:700; }
+  .muted { color:var(--faint); font-size:12.5px; }
+  .pill { display:inline-block; font-size:11px; font-weight:800; border-radius:999px; padding:2px 8px; background:#f1ece4; color:#6d6052; white-space:nowrap; }
+  .st-Lead { background:#fff0e6; color:var(--amberDeep); } .st-Active { background:#e3f2ee; color:var(--moss); } .st-Under\ Contract { background:#f6e6ef; color:#8a2f5a; }
+  .st-Closed { background:#e9efe6; color:#3f5a37; } .st-Past\ Client { background:#ece8f4; color:#5a4a7c; } .st-Nurture { background:#e7eef7; color:#335a8a; } .st-Trash { background:#eee; color:#888; }
+  .tag { display:inline-block; font-size:11px; border:1px solid var(--line); border-radius:999px; padding:1px 7px; margin:1px 2px 1px 0; color:#6d6052; }
+  .tag.sample { background:#fff1c9; border-color:#e3b23c; color:#6b4b00; font-weight:800; }
+  .od { color:var(--red); font-weight:700; } .dt { color:var(--gold); font-weight:700; }
+  .samplebar { background:#fff1c9; border:2px solid #e3b23c; color:#6b4b00; font-weight:800; text-align:center; border-radius:12px; padding:7px 10px; margin:0 0 12px; font-size:13px; }
+  .pgrid { display:grid; grid-template-columns:1fr 1fr; gap:12px; align-items:start; }
+  .tl { list-style:none; margin:0; padding:0; }
+  .tl li { display:grid; grid-template-columns:28px 1fr; gap:8px; padding:8px 0; border-bottom:1px solid #f1ebe1; }
+  .tl .ic { width:26px; height:26px; border-radius:50%; background:#f1ece4; display:flex; align-items:center; justify-content:center; font-size:13px; }
+  .tl .tx { white-space:pre-wrap; font-size:13.5px; line-height:1.45; }
+  .task { display:grid; grid-template-columns:22px 26px 1fr auto; gap:6px; align-items:center; padding:6px 0; border-bottom:1px solid #f1ebe1; }
+  .task.done .tt { text-decoration:line-through; color:var(--faint); }
+  .draft { grid-column:3/-1; background:#f7f2ea; border-radius:9px; padding:6px 9px; font-size:12.5px; white-space:pre-wrap; color:#5d5246; }
+  .todo { display:grid; grid-template-columns:30px 1fr auto; gap:10px; align-items:center; padding:10px 4px; border-bottom:1px solid #f1ebe1; }
+  .big { font-size:20px; }
+  .chips { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px; }
+  .chip { border:1.5px solid var(--line); border-radius:999px; padding:5px 12px; background:#fff; font-weight:700; font-size:13px; }
+  .qr svg { width:170px; height:170px; }
+  .linkbox { background:#f7f2ea; border-radius:10px; padding:8px 10px; font-size:12.5px; word-break:break-all; margin-top:6px; }
+  .logrow { background:#f7f2ea; border-radius:10px; padding:10px; margin-top:8px; }
+  .notice { background:#eef6f3; border:1px solid #cfe6de; color:#24584b; border-radius:12px; padding:9px 12px; font-size:13px; line-height:1.45; margin-bottom:12px; }
+  @media (max-width:860px) { .layout, .pgrid { grid-template-columns:1fr; } table.ppl .hm { display:none; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="back" href="/app.html" data-t="back">← Back to CloseAssist</a>
+    <div class="row"><span class="muted" id="who"></span><button class="lang" id="lang">ES</button></div>
+  </header>
+  <h1 data-t="title">CloseAssist CRM</h1>
+  <p class="sub" data-t="sub"></p>
+  <div id="gate" class="card hidden"></div>
+  <div id="app" class="hidden">
+    <div class="tabs" id="tabs"></div>
+    <p class="err" id="err"></p>
+
+    <!-- TODAY -->
+    <section id="v-today" class="hidden">
+      <div class="row spread"><div class="chips" id="todayChips"></div><label class="row muted hidden" id="allWrap"><input type="checkbox" id="todayAll" /> <span data-t="wholeTeam">Whole team</span></label></div>
+      <div class="card" id="todayList"></div>
+    </section>
+
+    <!-- PEOPLE -->
+    <section id="v-people" class="hidden">
+      <div class="layout">
+        <div class="card lists" id="lists"></div>
+        <div>
+          <div class="card">
+            <div class="row" style="margin-bottom:8px">
+              <input type="search" id="q" style="flex:1;min-width:180px" />
+              <select id="fStage" style="width:auto"></select>
+              <select id="fSource" style="width:auto"></select>
+              <select id="fAgent" style="width:auto" class="hidden"></select>
+              <select id="sort" style="width:auto"></select>
+            </div>
+            <div class="row spread">
+              <div class="row">
+                <button class="btn primary" id="addBtn" data-t="add">+ Add person</button>
+                <button class="btn" id="saveList" data-t="saveList">Save as smart list</button>
+              </div>
+              <div class="row">
+                <label class="btn" style="cursor:pointer"><span data-t="importCsv">Import CSV</span><input type="file" id="csvFile" accept=".csv,text/csv" class="hidden" /></label>
+                <button class="btn" id="exportBtn" data-t="exportCsv">Export CSV</button>
+              </div>
+            </div>
+            <div class="row hidden" id="bulk" style="margin-top:8px;background:#e8f4f0;border-radius:10px;padding:6px 10px"><b id="bulkN"></b><span data-t="assignTo">Assign to</span><select id="bulkAgent" style="width:auto"></select><button class="btn moss sm" id="bulkGo" data-t="assign">Assign</button></div>
+            <p class="ok" id="peopleMsg"></p>
+          </div>
+          <div class="card" style="padding:6px 10px;overflow-x:auto"><table class="ppl"><thead id="pHead"></thead><tbody id="pBody"></tbody></table><p class="muted" id="pCount" style="margin:8px 4px"></p></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- PERSON -->
+    <section id="v-person" class="hidden">
+      <div class="row spread" style="margin-bottom:8px"><button class="link" id="backPeople" data-t="backPeople">← People</button><button class="btn danger sm" id="delPerson" data-t="delete">Delete person</button></div>
+      <div id="pSample" class="samplebar hidden" data-t="sampleBar"></div>
+      <div class="card">
+        <div class="row spread">
+          <div><h2 id="pName" style="margin:0"></h2><div class="muted" id="pMeta"></div></div>
+          <div class="row"><select id="pStage" style="width:auto"></select><select id="pAgent" style="width:auto" class="hidden"></select></div>
+        </div>
+        <div class="row" id="pContact" style="margin-top:10px"></div>
+        <div class="logrow hidden" id="logRow">
+          <div class="row"><b id="logTitle"></b><select id="logOutcome" style="width:auto"></select></div>
+          <textarea id="logText" style="margin-top:6px" data-tp="logPh"></textarea>
+          <div class="row" style="margin-top:6px"><button class="btn moss sm" id="logSave" data-t="logSave">Log it</button><button class="btn sm" id="logCancel" data-t="cancel">Cancel</button></div>
+        </div>
+        <p class="err" id="pErr"></p>
+      </div>
+      <div class="pgrid">
+        <div>
+          <div class="card">
+            <div class="row spread"><h2 data-t="tasks">Tasks & follow-ups</h2></div>
+            <div id="pTasks"></div>
+            <div class="row" style="margin-top:8px"><select id="ntType" style="width:auto"></select><input type="text" id="ntTitle" style="flex:1;min-width:140px" data-tp="taskPh" /><input type="date" id="ntDue" style="width:150px" /><button class="btn sm" id="ntAdd" data-t="addTask">Add</button></div>
+            <h3 data-t="plans">Action plan</h3>
+            <div class="row"><select id="planSel" style="flex:1"></select><button class="btn sm moss" id="planGo" data-t="startPlan">Start plan</button></div>
+            <p class="hint" data-t="planHint"></p>
+          </div>
+          <div class="card">
+            <h2 data-t="draftT">Draft a follow-up</h2>
+            <div class="row"><select id="drCh" style="width:auto"><option value="text" data-t="chText">Text</option><option value="email" data-t="chEmail">Email</option></select><button class="btn primary sm" id="drAi" data-t="drAi">Draft with AI</button><button class="btn sm" id="drTpl" data-t="drTpl">Use template</button></div>
+            <div id="drOut" class="hidden" style="margin-top:8px"><div class="row spread"><span id="drSrc"></span><span class="row"><button class="btn sm" id="drCopy" data-t="copy">Copy</button><a class="btn sm" id="drOpen" target="_blank" rel="noopener" data-t="openApp2">Open in my app</a></span></div><p class="hint" id="drNote"></p><input type="text" id="drSubj" class="hidden" style="margin:6px 0" /><textarea id="drBody" style="min-height:110px"></textarea></div>
+          </div>
+          <div class="card">
+            <h2 data-t="details">Details</h2>
+            <div class="grid" id="pForm"></div>
+            <div class="row" style="margin-top:10px"><button class="btn primary" id="pSave" data-t="save">Save</button><span class="ok" id="pSaved"></span></div>
+          </div>
+        </div>
+        <div>
+          <div class="card">
+            <h2 data-t="timeline">Timeline</h2>
+            <div class="row"><textarea id="noteText" style="flex:1;min-height:44px" data-tp="notePh"></textarea><button class="btn sm" id="noteAdd" data-t="addNote">Add note</button></div>
+            <ul class="tl" id="pTl" style="margin-top:8px"></ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ROUTING (owner) -->
+    <section id="v-routing" class="hidden">
+      <div class="notice" data-t="routingHint"></div>
+      <div class="pgrid">
+        <div class="card"><h2 data-t="queue">New leads waiting for an agent</h2><div id="rQueue"></div></div>
+        <div class="card"><h2 data-t="load">Leads by agent</h2><table class="ppl"><thead><tr><th data-t="agent">Agent</th><th data-t="people">People</th><th data-t="newLeads">New (7d)</th><th data-t="overdueT">Overdue tasks</th></tr></thead><tbody id="rLoad"></tbody></table></div>
+      </div>
+    </section>
+
+    <!-- OPEN HOUSES -->
+    <section id="v-oh" class="hidden">
+      <div class="pgrid">
+        <div class="card">
+          <h2 data-t="ohNew">New open house sign-in</h2>
+          <p class="hint" data-t="ohHint" style="margin:-4px 0 10px"></p>
+          <div class="grid">
+            <div class="wide"><label class="h" data-t="ohAddr">Listing address</label><input type="text" id="ohAddr" /></div>
+            <div><label class="h" data-t="ohCity">City</label><input type="text" id="ohCity" /></div>
+            <div><label class="h" data-t="ohDate">Open house date</label><input type="date" id="ohDate" /></div>
+            <div><label class="h" data-t="ohLang">Page language</label><select id="ohLang"><option value="en">English</option><option value="es">Español</option></select></div>
+            <div><label class="h" data-t="ohDays">Link works for</label><select id="ohDays"><option value="3">3</option><option value="14" selected>14</option><option value="30">30</option><option value="90">90</option></select></div>
+          </div>
+          <div class="row" style="margin-top:10px"><button class="btn moss" id="ohGo" data-t="ohCreate">Create sign-in page + QR</button><label class="row muted"><input type="checkbox" id="ohSample" /> <span data-t="ohSampleL">Sample (demo)</span></label></div>
+          <div id="ohOut" class="hidden" style="margin-top:12px"><div class="row" style="align-items:flex-start"><div class="qr" id="ohQr"></div><div style="flex:1;min-width:200px"><div class="linkbox" id="ohLink"></div><div class="row" style="margin-top:6px"><button class="btn sm" id="ohCopy" data-t="copy">Copy</button><a class="btn sm" id="ohOpen" target="_blank" rel="noopener" data-t="open">Open</a><button class="btn sm" id="ohSvg" data-t="qrDl">Download QR (SVG)</button></div><p class="hint" data-t="ohPrint"></p></div></div></div>
+        </div>
+        <div class="card"><h2 data-t="ohLive">Live sign-in pages</h2><div id="ohList"></div></div>
+      </div>
+    </section>
+
+    <!-- SETTINGS -->
+    <section id="v-settings" class="hidden">
+      <div class="pgrid">
+        <div>
+          <div class="card">
+            <h2 data-t="stagesT">Stages</h2>
+            <textarea id="stagesTx" style="min-height:120px"></textarea>
+            <p class="hint" data-t="stagesHint"></p>
+            <label class="row" style="margin-top:8px"><input type="checkbox" id="autoPlan" /> <span data-t="autoPlanL">Start the "Open house follow-up" plan for sign-ins who agree to be contacted</span></label>
+            <div class="row" style="margin-top:8px"><button class="btn primary sm" id="stagesSave" data-t="save">Save</button><span class="ok" id="stMsg"></span></div>
+          </div>
+          <div class="card">
+            <h2 data-t="listsT">Saved smart lists</h2>
+            <div id="savedLists"></div>
+          </div>
+          <div class="card">
+            <h2 data-t="moveT">Move contacts from this device</h2>
+            <p class="hint" data-t="moveHint" style="margin:-4px 0 8px"></p>
+            <button class="btn" id="devImp" data-t="moveBtn">Import on-device CRM contacts</button> <span class="ok" id="devMsg"></span>
+          </div>
+        </div>
+        <div>
+          <div class="card">
+            <h2 data-t="fubT">Connect Follow Up Boss (optional — for Zillow Flex agents)</h2>
+            <p class="hint" data-t="fubHint" style="margin:-4px 0 10px"></p>
+            <p id="fubState"></p>
+            <label class="row"><input type="checkbox" id="fubSync" /> <span data-t="fubSyncL">Two-way sync with my Follow Up Boss</span></label>
+            <div class="row" style="margin-top:8px"><button class="btn sm moss" id="fubNow" data-t="fubNow">Sync now</button><a class="btn sm" href="/app.html" data-t="fubConnect">Connect in CloseAssist settings</a></div>
+            <p class="ok" id="fubMsg"></p>
+          </div>
+          <div class="card">
+            <h2 data-t="hookT">Inbound leads (Zillow, Realtor.com, website) — beta</h2>
+            <p class="hint" data-t="hookHint" style="margin:-4px 0 10px"></p>
+            <button class="btn sm" id="hookGo" data-t="hookBtn">Create / rotate intake URL</button>
+            <div class="linkbox hidden" id="hookOut"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ADD PERSON -->
+    <section id="v-add" class="hidden">
+      <div class="card" style="max-width:720px">
+        <h2 data-t="add">+ Add person</h2>
+        <div class="grid" id="aForm"></div>
+        <div class="row" style="margin-top:10px"><button class="btn primary" id="aSave" data-t="save">Save</button><button class="btn" id="aCancel" data-t="cancel">Cancel</button><select id="aAgent" style="width:auto" class="hidden"></select></div>
+        <p class="err" id="aErr"></p>
+      </div>
+    </section>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  function ls(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  var lang = ls("ca-lang") === "es" ? "es" : "en";
+  var TOKEN = ls("closeassist-token");
+  var ACCT = ls("ca-acct") || "owner";
+  var IS_OWNER_LOCAL = !(ACCT === "guest" || ACCT.indexOf("u_") === 0);
+
+  var T = {
+    en: {
+      back: "← Back to CloseAssist", title: "CloseAssist CRM", sub: "Your leads, follow-ups, and open house sign-ins in one place — shared across your devices, with the broker able to route leads to agents.",
+      t_today: "Today", t_people: "People", t_routing: "Lead routing", t_oh: "Open houses", t_settings: "Settings",
+      wholeTeam: "Whole team", c_call: "Calls", c_text: "Texts", c_email: "Emails", c_todo: "To-dos", c_showing: "Showings", nothingDue: "Nothing due today. 🎉", overdue: "Overdue", dueToday: "Due today", doneLog: "Done + log",
+      search: "Search name, email, phone, tag…", allStages: "All stages", allSources: "All sources", allAgents: "All agents", s_recent: "Newest first", s_oldest: "Oldest first", s_name: "Name A–Z", s_lastContact: "Longest since contact", s_nextTask: "Next task due",
+      add: "+ Add person", saveList: "Save as smart list", importCsv: "Import CSV", exportCsv: "Export CSV", assignTo: "Assign to", assign: "Assign", selected: "{n} selected",
+      smartLists: "Smart lists", everyone: "Everyone", stagesL: "Stages", myLists: "My lists",
+      h_name: "Name", h_stage: "Stage", h_source: "Source", h_tags: "Tags", h_last: "Last contact", h_next: "Next task", h_agent: "Agent",
+      never: "never", today: "today", daysAgo: "{n}d ago", count: "{n} of {t} people", listName: "Name this smart list:", imported: "Imported: {c} new, {m} merged, {x} skipped (assigned to another agent), {s} rows without a name/phone/email.",
+      backPeople: "← People", delete: "Delete person", confirmDel: "Delete this person and their whole timeline? This can't be undone.", sampleBar: "SAMPLE PERSON – made-up data for demos",
+      call: "Call", textA: "Text", emailA: "Email", logCall: "Log a call", logText: "Log a text", logEmail: "Log an email", logPh: "What happened? (optional)", logSave: "Log it", cancel: "Cancel",
+      o_talked: "Talked", o_vm: "Left voicemail", o_noanswer: "No answer", o_sent: "Sent", o_replied: "They replied", noConsent: "Did not consent to be contacted — check before reaching out.",
+      tasks: "Tasks & follow-ups", taskPh: "Task", addTask: "Add", plans: "Action plan", startPlan: "Start plan", planHint: "Creates dated tasks (day 0, 1, 3, 7…) with message drafts. Nothing is sent automatically.",
+      ty_call: "Call", ty_text: "Text", ty_email: "Email", ty_todo: "To-do", ty_showing: "Showing", copy: "Copy", copied: "Copied", openApp2: "Open in my app", noTasks: "No open tasks.",
+      draftT: "Draft a follow-up", chText: "Text", chEmail: "Email", drAi: "Draft with AI", drTpl: "Use template", srcAi: "AI draft — checked", srcTpl: "Template",
+      r_ai_rejected: "The AI draft mentioned something not in this person's record ({m}), so the template was used.", r_daily_cap: "You've reached today's AI limit, so the template was used.", r_ai_not_configured: "AI isn't set up, so the template was used.", r_ai_error: "AI didn't answer, so the template was used.", r_ai_bad_output: "AI answer couldn't be read, so the template was used.", review: "Nothing is sent from CloseAssist — copy it or open your own app.",
+      details: "Details", save: "Save", saved: "Saved", first: "First name", last: "Last name", phones: "Phones (comma separated)", emails: "Emails (comma separated)", address: "Address", source: "Source", tagsF: "Tags (comma separated)", side: "Looking to", sd_buyer: "Buy", sd_seller: "Sell", sd_both: "Buy + sell", sd_renter: "Rent", sd_other: "Other", langF: "Language", priceMin: "Price min", priceMax: "Price max", areas: "Areas (comma separated)", background: "Background",
+      timeline: "Timeline", notePh: "Add a note…", addNote: "Add note",
+      routingHint: "Leads from your website and inbound feeds land in your (owner/broker) queue. Assign each one to an agent; agents only see the people assigned to them.", queue: "New leads waiting for an agent", load: "Leads by agent", agent: "Agent", people: "People", newLeads: "New (7d)", overdueT: "Overdue tasks", queueEmpty: "No unassigned leads.",
+      ohNew: "New open house sign-in", ohHint: "Visitors scan the QR at the door and sign in on their phone. Each sign-in goes into your CRM with the source \"Open House – address\" and a follow-up, if they agree to be contacted.", ohAddr: "Listing address", ohCity: "City", ohDate: "Open house date", ohLang: "Page language", ohDays: "Link works for (days)", ohCreate: "Create sign-in page + QR", ohSampleL: "Sample (demo)", open: "Open", qrDl: "Download QR (SVG)", ohPrint: "Print the QR on your sign-in sheet or a stand at the door.", ohLive: "Live sign-in pages", ohNone: "No live sign-in pages.", revoke: "Turn off", expires: "expires {d}",
+      stagesT: "Stages", stagesHint: "One per line. People keep their stage if you rename one; set them again from the person page.", autoPlanL: "Start the \"Open house follow-up\" plan for sign-ins who agree to be contacted", listsT: "Saved smart lists", noSaved: "No saved lists yet. Filter the People view and tap \"Save as smart list\".",
+      moveT: "Move contacts from this device", moveHint: "The CRM tile in the app keeps contacts only on this device. Copy them here so they're shared, routed, and backed up. Duplicates (same phone or email) are merged.", moveBtn: "Import on-device CRM contacts", moved: "Moved: {c} new, {m} merged, {s} skipped.", noDevice: "No on-device contacts found in this browser.",
+      fubT: "Connect Follow Up Boss (optional — for Zillow Flex agents)", fubHint: "CloseAssist CRM is your main CRM. Only turn this on if you already use Follow Up Boss (for example, Zillow Flex). New CRM leads are sent to your FUB and recent FUB leads are pulled in, matched by email/phone. Sync runs when you open the CRM or tap Sync now.",
+      fubOn: "✓ Your Follow Up Boss login is connected in this browser.", fubOff: "Not connected. Connect your FUB login in CloseAssist → settings (✨ drawer) first.", fubSyncL: "Two-way sync with my Follow Up Boss", fubNow: "Sync now", fubConnect: "Connect in CloseAssist settings", fubDone: "Synced: {p} sent to FUB, {l} new from FUB, {m} matched.", fubSkipOff: "Sync is off.", fubSkipConn: "Connect your FUB login first.",
+      hookT: "Inbound leads (Zillow, Realtor.com, website) — beta", hookHint: "A private URL for lead forwarders. POST JSON (name, email, phone, message, propertyAddress) or a forwarded email ({subject, text}). Keep it secret; rotating it turns off the old one. Provider formats aren't verified yet — see docs/CRM.md.", hookBtn: "Create / rotate intake URL", hookShown: "Copy this now — it won't be shown again:",
+      needLogin: "Log in to CloseAssist first, then come back here.", guest: "The CRM needs an agent or owner login (guest sessions can't store leads).", openApp: "Open CloseAssist", working: "Working…", ownerLbl: "Owner / Broker", me: "Signed in as {a}", unassigned: "Owner queue"
+    },
+    es: {
+      back: "← Volver a CloseAssist", title: "CRM CloseAssist", sub: "Tus prospectos, seguimientos y registros de casa abierta en un solo lugar — en todos tus dispositivos, y el broker puede asignar prospectos a los agentes.",
+      t_today: "Hoy", t_people: "Personas", t_routing: "Asignación", t_oh: "Casas abiertas", t_settings: "Ajustes",
+      wholeTeam: "Todo el equipo", c_call: "Llamadas", c_text: "Mensajes", c_email: "Correos", c_todo: "Pendientes", c_showing: "Visitas", nothingDue: "Nada pendiente para hoy. 🎉", overdue: "Vencida", dueToday: "Para hoy", doneLog: "Hecho + registrar",
+      search: "Buscar nombre, correo, teléfono, etiqueta…", allStages: "Todas las etapas", allSources: "Todas las fuentes", allAgents: "Todos los agentes", s_recent: "Más recientes", s_oldest: "Más antiguos", s_name: "Nombre A–Z", s_lastContact: "Más tiempo sin contacto", s_nextTask: "Próxima tarea",
+      add: "+ Agregar persona", saveList: "Guardar como lista", importCsv: "Importar CSV", exportCsv: "Exportar CSV", assignTo: "Asignar a", assign: "Asignar", selected: "{n} seleccionados",
+      smartLists: "Listas inteligentes", everyone: "Todos", stagesL: "Etapas", myLists: "Mis listas",
+      h_name: "Nombre", h_stage: "Etapa", h_source: "Fuente", h_tags: "Etiquetas", h_last: "Último contacto", h_next: "Próxima tarea", h_agent: "Agente",
+      never: "nunca", today: "hoy", daysAgo: "hace {n} d", count: "{n} de {t} personas", listName: "Nombre de esta lista:", imported: "Importado: {c} nuevos, {m} combinados, {x} omitidos (de otro agente), {s} filas sin nombre/teléfono/correo.",
+      backPeople: "← Personas", delete: "Eliminar persona", confirmDel: "¿Eliminar a esta persona y todo su historial? No se puede deshacer.", sampleBar: "PERSONA DE MUESTRA – datos inventados para demos",
+      call: "Llamar", textA: "Mensaje", emailA: "Correo", logCall: "Registrar llamada", logText: "Registrar mensaje", logEmail: "Registrar correo", logPh: "¿Qué pasó? (opcional)", logSave: "Registrar", cancel: "Cancelar",
+      o_talked: "Hablamos", o_vm: "Dejé buzón de voz", o_noanswer: "No contestó", o_sent: "Enviado", o_replied: "Respondió", noConsent: "No dio consentimiento para ser contactado — verifica antes de comunicarte.",
+      tasks: "Tareas y seguimientos", taskPh: "Tarea", addTask: "Agregar", plans: "Plan de acción", startPlan: "Iniciar plan", planHint: "Crea tareas con fecha (día 0, 1, 3, 7…) con borradores de mensajes. No se envía nada automáticamente.",
+      ty_call: "Llamada", ty_text: "Mensaje", ty_email: "Correo", ty_todo: "Pendiente", ty_showing: "Visita", copy: "Copiar", copied: "Copiado", openApp2: "Abrir en mi app", noTasks: "Sin tareas abiertas.",
+      draftT: "Redactar seguimiento", chText: "Mensaje", chEmail: "Correo", drAi: "Redactar con IA", drTpl: "Usar plantilla", srcAi: "Borrador de IA — revisado", srcTpl: "Plantilla",
+      r_ai_rejected: "El borrador de IA mencionó algo que no está en el registro ({m}); se usó la plantilla.", r_daily_cap: "Llegaste al límite diario de IA; se usó la plantilla.", r_ai_not_configured: "La IA no está configurada; se usó la plantilla.", r_ai_error: "La IA no respondió; se usó la plantilla.", r_ai_bad_output: "No se pudo leer la respuesta de la IA; se usó la plantilla.", review: "CloseAssist no envía nada — cópialo o ábrelo en tu propia app.",
+      details: "Detalles", save: "Guardar", saved: "Guardado", first: "Nombre", last: "Apellido", phones: "Teléfonos (separados por comas)", emails: "Correos (separados por comas)", address: "Dirección", source: "Fuente", tagsF: "Etiquetas (separadas por comas)", side: "Busca", sd_buyer: "Comprar", sd_seller: "Vender", sd_both: "Comprar + vender", sd_renter: "Rentar", sd_other: "Otro", langF: "Idioma", priceMin: "Precio mín.", priceMax: "Precio máx.", areas: "Zonas (separadas por comas)", background: "Antecedentes",
+      timeline: "Historial", notePh: "Agregar una nota…", addNote: "Agregar nota",
+      routingHint: "Los prospectos de tu sitio web y fuentes externas llegan a tu cola (dueño/broker). Asigna cada uno a un agente; los agentes solo ven a las personas asignadas a ellos.", queue: "Prospectos nuevos sin agente", load: "Prospectos por agente", agent: "Agente", people: "Personas", newLeads: "Nuevos (7 d)", overdueT: "Tareas vencidas", queueEmpty: "No hay prospectos sin asignar.",
+      ohNew: "Nuevo registro de casa abierta", ohHint: "Los visitantes escanean el QR en la entrada y se registran en su teléfono. Cada registro entra a tu CRM con la fuente \"Open House – dirección\" y un seguimiento, si aceptan ser contactados.", ohAddr: "Dirección del listado", ohCity: "Ciudad", ohDate: "Fecha de casa abierta", ohLang: "Idioma de la página", ohDays: "Enlace válido por (días)", ohCreate: "Crear página de registro + QR", ohSampleL: "Muestra (demo)", open: "Abrir", qrDl: "Descargar QR (SVG)", ohPrint: "Imprime el QR en tu hoja de registro o en un soporte en la entrada.", ohLive: "Páginas de registro activas", ohNone: "No hay páginas activas.", revoke: "Desactivar", expires: "vence {d}",
+      stagesT: "Etapas", stagesHint: "Una por línea. Si cambias el nombre de una etapa, las personas conservan la anterior; cámbiala desde su página.", autoPlanL: "Iniciar el plan \"Seguimiento de casa abierta\" para quienes acepten ser contactados", listsT: "Listas guardadas", noSaved: "Aún no hay listas. Filtra en Personas y toca \"Guardar como lista\".",
+      moveT: "Mover contactos de este dispositivo", moveHint: "El CRM dentro de la app guarda los contactos solo en este dispositivo. Cópialos aquí para compartirlos, asignarlos y respaldarlos. Los duplicados (mismo teléfono o correo) se combinan.", moveBtn: "Importar contactos del dispositivo", moved: "Movidos: {c} nuevos, {m} combinados, {s} omitidos.", noDevice: "No se encontraron contactos en este navegador.",
+      fubT: "Conectar Follow Up Boss (opcional — para agentes de Zillow Flex)", fubHint: "El CRM CloseAssist es tu CRM principal. Activa esto solo si ya usas Follow Up Boss (por ejemplo, Zillow Flex). Los prospectos nuevos se envían a tu FUB y los recientes de FUB se traen aquí, combinados por correo/teléfono. La sincronización corre al abrir el CRM o al tocar Sincronizar.",
+      fubOn: "✓ Tu sesión de Follow Up Boss está conectada en este navegador.", fubOff: "No conectado. Primero conecta FUB en CloseAssist → ajustes (cajón ✨).", fubSyncL: "Sincronización con mi Follow Up Boss", fubNow: "Sincronizar", fubConnect: "Conectar en ajustes de CloseAssist", fubDone: "Sincronizado: {p} enviados a FUB, {l} nuevos de FUB, {m} combinados.", fubSkipOff: "La sincronización está apagada.", fubSkipConn: "Primero conecta tu FUB.",
+      hookT: "Prospectos externos (Zillow, Realtor.com, sitio web) — beta", hookHint: "Una URL privada para reenviadores de prospectos. Envía JSON (name, email, phone, message, propertyAddress) o un correo reenviado ({subject, text}). Mantenla en secreto; al rotarla la anterior deja de funcionar. Los formatos de cada proveedor aún no están verificados — ver docs/CRM.md.", hookBtn: "Crear / rotar URL", hookShown: "Cópiala ahora — no se volverá a mostrar:",
+      needLogin: "Primero inicia sesión en CloseAssist y vuelve aquí.", guest: "El CRM requiere iniciar sesión como agente o dueño (las sesiones de invitado no guardan prospectos).", openApp: "Abrir CloseAssist", working: "Trabajando…", ownerLbl: "Dueño / Broker", me: "Sesión: {a}", unassigned: "Cola del dueño"
+    }
+  };
+  var STAGE_ES = { Lead: "Prospecto", Active: "Activo", "Under Contract": "Bajo contrato", Closed: "Cerrado", "Past Client": "Cliente anterior", Nurture: "Seguimiento", Trash: "Descartado" };
+  function t(k, v) { var s = (T[lang] && T[lang][k]) || T.en[k] || k; if (v) Object.keys(v).forEach(function (x) { s = s.split("{" + x + "}").join(v[x]); }); return s; }
+  function L(o) { return o ? (o[lang] || o.en || "") : ""; }
+  function stL(s) { return lang === "es" ? (STAGE_ES[s] || s) : s; }
+  var ICON = { call: "📞", text: "💬", email: "✉️", todo: "☑️", showing: "🏠", note: "📝", created: "✨", merge: "🔗", stage: "🏷️", assign: "👤", task: "✅", plan: "🗓️", intake: "📥", fub: "🔄" };
+
+  var ORG = {};
+  function profile() { try { var d = JSON.parse(ls("ca-toolstate-v1" + (IS_OWNER_LOCAL ? "" : "-" + ACCT)) || "{}"); return d["app.profile"] || {}; } catch (e) { return {}; } }
+  function agent() { var p = profile(); return { name: p.name || "", phone: p.phone || "", email: p.email || "", brokerage: ORG.name || p.brokerage || "" }; }
+  function headers() { return { "Content-Type": "application/json", "x-app-token": TOKEN || "", "x-app-client": "closeassist-web" }; }
+  function api(body) {
+    return fetch("/api/crm", { method: "POST", headers: headers(), body: JSON.stringify(body), cache: "no-store", credentials: "same-origin" }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) { var e = new Error(j.error || ("HTTP " + r.status)); e.code = j.code; throw e; } return j; });
+    });
+  }
+  function showErr(e) { $("err").textContent = e && e.message ? e.message : String(e || ""); }
+  function fmtDay(iso) { return iso ? new Date(iso + "T12:00:00Z").toLocaleDateString(lang === "es" ? "es-US" : "en-US", { timeZone: "UTC", month: "short", day: "numeric" }) : ""; }
+  function ago(ms) { if (!ms) return t("never"); var d = Math.floor((Date.now() - ms) / 86400000); return d <= 0 ? t("today") : t("daysAgo", { n: d }); }
+  function copyText(text, btn) { (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).catch(function () { var ta = document.createElement("textarea"); ta.value = text; document.body.appendChild(ta); ta.select(); try { document.execCommand("copy"); } catch (e) {} ta.remove(); }).then(function () { if (btn) { var o = btn.textContent; btn.textContent = t("copied"); setTimeout(function () { btn.textContent = o; }, 1300); } }); }
+  function telHref(p) { return "tel:" + String(p || "").replace(/[^\d+]/g, ""); }
+  function fmtPhone(d) { d = String(d || ""); return d.length === 10 ? "(" + d.slice(0, 3) + ") " + d.slice(3, 6) + "-" + d.slice(6) : d; }
+  function smsHref(p, body) { return "sms:" + String(p || "").replace(/[^\d+]/g, "") + (body ? "?&body=" + encodeURIComponent(body) : ""); }
+  function mailHref(e, subj, body) { return "mailto:" + encodeURIComponent(e || "") + "?" + (subj ? "subject=" + encodeURIComponent(subj) + "&" : "") + (body ? "body=" + encodeURIComponent(body) : ""); }
+
+  var B = null, VIEW = "today", LIST = null, PEOPLE = [], SEL = {}, CUR = null, ACT = [], LOGTYPE = null, LOGTASK = null;
+  function agentName(id) { if (id === "owner") return t("ownerLbl"); var a = (B.agents || []).find(function (x) { return x.id === id; }); return a ? a.name : id; }
+  function stages() { return B.settings.stages; }
+
+  // ---------- tabs ----------
+  function renderTabs() {
+    var tabs = ["today", "people"].concat(B.isOwner ? ["routing"] : []).concat(["oh", "settings"]);
+    $("tabs").innerHTML = tabs.map(function (k) { return "<button class='tab" + (VIEW === k || (VIEW === "person" && k === "people") || (VIEW === "add" && k === "people") ? " on" : "") + "' data-v='" + k + "'>" + esc(t("t_" + k)) + (k === "today" && B._due ? "<span class='n'>" + B._due + "</span>" : "") + "</button>"; }).join("");
+  }
+  $("tabs").onclick = function (e) { var b = e.target.closest("[data-v]"); if (b) go(b.getAttribute("data-v")); };
+  function go(v) {
+    VIEW = v; showErr("");
+    ["today", "people", "person", "routing", "oh", "settings", "add"].forEach(function (k) { $("v-" + k).classList.toggle("hidden", k !== v); });
+    renderTabs();
+    if (v === "today") loadToday();
+    if (v === "people") loadPeople();
+    if (v === "routing") loadRouting();
+    if (v === "oh") loadOh();
+    if (v === "settings") renderSettings();
+    if (v === "add") renderAdd();
+    try { history.replaceState(null, "", v === "today" ? location.pathname : "#" + (v === "oh" ? "openhouse" : v)); } catch (e) {}
+  }
+
+  // ---------- today ----------
+  function loadToday() {
+    api({ action: "today", all: $("todayAll").checked }).then(function (j) {
+      B._due = j.tasks.length; renderTabs();
+      $("todayChips").innerHTML = ["call", "text", "email", "todo", "showing"].filter(function (k) { return j.counts[k]; }).map(function (k) { return "<span class='chip'>" + ICON[k] + " " + esc(t("c_" + k)) + " · " + j.counts[k] + "</span>"; }).join("");
+      if (!j.tasks.length) { $("todayList").innerHTML = "<p class='muted' style='text-align:center;padding:20px'>" + esc(t("nothingDue")) + "</p>"; return; }
+      $("todayList").innerHTML = j.tasks.map(function (x, i) {
+        var p = x.person, tk = x.task, ph = p.phones[0], em = p.emails[0];
+        var act = tk.type === "call" && ph ? "<a class='btn sm moss' href='" + esc(telHref(ph)) + "'>📞 " + esc(t("call")) + "</a>" : tk.type === "text" && ph ? "<a class='btn sm moss' href='" + esc(smsHref(ph, tk.draft)) + "'>💬 " + esc(t("textA")) + "</a>" : tk.type === "email" && em ? "<a class='btn sm moss' href='" + esc(mailHref(em, "", tk.draft)) + "'>✉️ " + esc(t("emailA")) + "</a>" : "";
+        return "<div class='todo'><span class='big'>" + ICON[tk.type] + "</span><div><div><a href='#' class='nm' data-open='" + esc(p.id) + "' style='color:inherit'>" + esc(p.name) + "</a> <span class='pill st-" + esc(p.stage) + "'>" + esc(stL(p.stage)) + "</span>" + (B.isOwner && $("todayAll").checked ? " <span class='muted'>· " + esc(agentName(p.owner)) + "</span>" : "") + "</div><div>" + esc(tk.title) + " · <span class='" + (x.overdue ? "od" : "dt") + "'>" + esc(x.overdue ? t("overdue") + " " + fmtDay(tk.due) : t("dueToday")) + "</span>" + (p.consent ? "" : " · <span class='od'>" + esc(t("noConsent")) + "</span>") + "</div>" + (tk.draft ? "<div class='muted' style='margin-top:3px'>“" + esc(tk.draft.slice(0, 140)) + (tk.draft.length > 140 ? "…" : "") + "”</div>" : "") + "</div><div class='row'>" + act + "<button class='btn sm' data-done='" + i + "'>" + esc(t("doneLog")) + "</button></div></div>";
+      }).join("");
+      $("todayList")._tasks = j.tasks;
+    }).catch(showErr);
+  }
+  $("todayAll").onchange = loadToday;
+  $("todayList").onclick = function (e) {
+    var o = e.target.closest("[data-open]"); if (o) { e.preventDefault(); openPerson(o.getAttribute("data-open")); return; }
+    var d = e.target.closest("[data-done]"); if (!d) return;
+    var x = $("todayList")._tasks[+d.getAttribute("data-done")];
+    var type = ["call", "text", "email"].indexOf(x.task.type) >= 0 ? x.task.type : null;
+    (type ? api({ action: "log", id: x.person.id, type: type, text: x.task.title, taskId: x.task.id }) : api({ action: "task", id: x.person.id, taskId: x.task.id, task: { done: true } })).then(loadToday).catch(showErr);
+  };
+
+  // ---------- people ----------
+  function filterNow() { return { q: $("q").value.trim(), stage: $("fStage").value, source: $("fSource").value, agent: $("fAgent").value }; }
+  function loadPeople() {
+    var f = filterNow();
+    api({ action: "list", listId: LIST && LIST.indexOf("stage:") !== 0 ? LIST : undefined, filter: Object.assign({}, f, LIST && LIST.indexOf("stage:") === 0 ? { stage: LIST.slice(6) } : {}), sort: $("sort").value }).then(function (j) {
+      PEOPLE = j.people; SEL = {}; renderLists(j); renderPeople(j);
+    }).catch(showErr);
+  }
+  function renderLists(j) {
+    var h = "<h3>" + esc(t("smartLists")) + "</h3><button class='" + (!LIST ? "on" : "") + "' data-l=''><span>" + esc(t("everyone")) + "</span><span class='c'>" + j.all + "</span></button>";
+    h += B.builtinLists.map(function (l) { return "<button class='" + (LIST === l.id ? "on" : "") + "' data-l='" + esc(l.id) + "'><span>" + esc(L(l.name)) + "</span><span class='c'>" + (j.listCounts[l.id] || 0) + "</span></button>"; }).join("");
+    if (B.settings.lists.length) h += "<h3>" + esc(t("myLists")) + "</h3>" + B.settings.lists.map(function (l) { return "<button class='" + (LIST === l.id ? "on" : "") + "' data-l='" + esc(l.id) + "'><span>" + esc(l.name) + "</span><span class='c'>" + (j.listCounts[l.id] || 0) + "</span></button>"; }).join("");
+    h += "<h3>" + esc(t("stagesL")) + "</h3>" + stages().map(function (s) { return "<button class='" + (LIST === "stage:" + s ? "on" : "") + "' data-l='stage:" + esc(s) + "'><span>" + esc(stL(s)) + "</span><span class='c'>" + (j.counts[s] || 0) + "</span></button>"; }).join("");
+    $("lists").innerHTML = h;
+  }
+  $("lists").onclick = function (e) { var b = e.target.closest("[data-l]"); if (!b) return; LIST = b.getAttribute("data-l") || null; loadPeople(); };
+  function renderPeople(j) {
+    var own = B.isOwner;
+    $("pHead").innerHTML = "<tr>" + (own ? "<th><input type='checkbox' id='selAll' /></th>" : "") + "<th>" + esc(t("h_name")) + "</th><th>" + esc(t("h_stage")) + "</th><th class='hm'>" + esc(t("h_source")) + "</th><th class='hm'>" + esc(t("h_tags")) + "</th><th>" + esc(t("h_last")) + "</th><th>" + esc(t("h_next")) + "</th>" + (own ? "<th>" + esc(t("h_agent")) + "</th>" : "") + "</tr>";
+    $("pBody").innerHTML = PEOPLE.map(function (p) {
+      var nt = p.overdue ? "<span class='od'>" + esc(t("overdue")) + "</span>" : p.dueToday ? "<span class='dt'>" + esc(t("dueToday")) + "</span>" : p.nextTask ? esc(fmtDay(p.nextTask)) : "<span class='muted'>—</span>";
+      return "<tr class='p' data-id='" + esc(p.id) + "'>" + (own ? "<td><input type='checkbox' data-sel='" + esc(p.id) + "' /></td>" : "") + "<td><div class='nm'>" + esc(p.name) + "</div><div class='muted'>" + esc(fmtPhone(p.phones[0] || "") || p.emails[0] || "") + "</div></td><td><span class='pill st-" + esc(p.stage) + "'>" + esc(stL(p.stage)) + "</span></td><td class='hm muted'>" + esc(p.source) + "</td><td class='hm'>" + p.tags.slice(0, 3).map(function (g) { return "<span class='tag" + (g === "SAMPLE" ? " sample" : "") + "'>" + esc(g) + "</span>"; }).join("") + "</td><td class='muted'>" + esc(ago(p.lastContactAt)) + "</td><td>" + nt + "</td>" + (own ? "<td class='muted'>" + esc(agentName(p.owner)) + "</td>" : "") + "</tr>";
+    }).join("");
+    $("pCount").textContent = t("count", { n: PEOPLE.length, t: j.all });
+    updBulk();
+  }
+  $("pBody").addEventListener("click", function (e) { if (e.target.closest("[data-sel]")) { SEL[e.target.getAttribute("data-sel")] = e.target.checked; updBulk(); return; } var r = e.target.closest("[data-id]"); if (r) openPerson(r.getAttribute("data-id")); });
+  $("pHead").addEventListener("change", function (e) { if (e.target.id === "selAll") { document.querySelectorAll("[data-sel]").forEach(function (c) { c.checked = e.target.checked; SEL[c.getAttribute("data-sel")] = e.target.checked; }); updBulk(); } });
+  function updBulk() { var n = Object.keys(SEL).filter(function (k) { return SEL[k]; }).length; $("bulk").classList.toggle("hidden", !n); $("bulkN").textContent = t("selected", { n: n }); }
+  $("bulkGo").onclick = function () { var ids = Object.keys(SEL).filter(function (k) { return SEL[k]; }); api({ action: "assign", ids: ids, to: $("bulkAgent").value }).then(loadPeople).catch(showErr); };
+  var qT; $("q").oninput = function () { clearTimeout(qT); qT = setTimeout(loadPeople, 250); };
+  ["fStage", "fSource", "fAgent", "sort"].forEach(function (id) { $(id).onchange = loadPeople; });
+  $("saveList").onclick = function () {
+    var name = prompt(t("listName")); if (!name) return;
+    var f = filterNow(); if (LIST && LIST.indexOf("stage:") === 0) f.stage = LIST.slice(6);
+    var base = B.builtinLists.find(function (l) { return l.id === LIST; }); if (base) f = Object.assign({}, base.filter, f);
+    api({ action: "settings", settings: { lists: B.settings.lists.concat([{ name: name, filter: f }]) } }).then(function (j) { B.settings = j.settings; loadPeople(); }).catch(showErr);
+  };
+  $("csvFile").onchange = function () { var f = this.files[0]; if (!f) return; var rd = new FileReader(); rd.onload = function () { api({ action: "import", csv: rd.result }).then(function (j) { $("peopleMsg").textContent = t("imported", { c: j.created, m: j.merged, x: j.conflicts, s: j.skipped.length }); loadPeople(); }).catch(showErr); }; rd.readAsText(f); this.value = ""; };
+  $("exportBtn").onclick = function () { api({ action: "export" }).then(function (j) { var a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([j.csv], { type: "text/csv" })); a.download = j.filename; document.body.appendChild(a); a.click(); a.remove(); }).catch(showErr); };
+  $("addBtn").onclick = function () { go("add"); };
+
+  // ---------- person ----------
+  var FIELDS = [["first", "text"], ["last", "text"], ["phones", "text"], ["emails", "text"], ["address", "text", "wide"], ["source", "text"], ["tagsF", "text"], ["side", "side"], ["langF", "lang"], ["priceMin", "number"], ["priceMax", "number"], ["areas", "text", "wide"], ["background", "area", "wide"]];
+  var KEYMAP = { tagsF: "tags", langF: "lang" };
+  function formHtml(p, prefix) {
+    return FIELDS.map(function (f) {
+      var k = KEYMAP[f[0]] || f[0], v = p[k]; if (Array.isArray(v)) v = (k === "phones" ? v.map(fmtPhone) : v).join(", "); if (v == null) v = "";
+      var id = prefix + k, inp;
+      if (f[1] === "side") inp = "<select id='" + id + "'>" + ["buyer", "seller", "both", "renter", "other"].map(function (s) { return "<option value='" + s + "'" + (v === s ? " selected" : "") + ">" + esc(t("sd_" + s)) + "</option>"; }).join("") + "</select>";
+      else if (f[1] === "lang") inp = "<select id='" + id + "'><option value='en'>English</option><option value='es'" + (v === "es" ? " selected" : "") + ">Español</option></select>";
+      else if (f[1] === "area") inp = "<textarea id='" + id + "'>" + esc(v) + "</textarea>";
+      else inp = "<input type='" + (f[1] === "number" ? "number" : "text") + "' id='" + id + "' value='" + esc(v) + "' />";
+      return "<div class='" + (f[2] || "") + "'><label class='h'>" + esc(t(f[0])) + "</label>" + inp + "</div>";
+    }).join("");
+  }
+  function readForm(prefix) { var o = {}; FIELDS.forEach(function (f) { var k = KEYMAP[f[0]] || f[0]; var el = $(prefix + k); if (el) o[k] = el.value; }); return o; }
+  function openPerson(id) { api({ action: "get", id: id }).then(function (j) { CUR = j.person; ACT = j.activity; go("person"); renderPerson(); }).catch(showErr); }
+  function renderPerson() {
+    var p = CUR, name = ((p.first || "") + " " + (p.last || "")).trim() || p.emails[0] || fmtPhone(p.phones[0]);
+    $("pName").textContent = name;
+    $("pSample").classList.toggle("hidden", (p.tags || []).indexOf("SAMPLE") < 0);
+    $("pMeta").textContent = [p.source, B.isOwner ? agentName(p.owner) : "", t("h_last") + ": " + ago(p.lastContactAt)].filter(Boolean).join(" · ");
+    $("pStage").innerHTML = stages().concat(stages().indexOf(p.stage) < 0 ? [p.stage] : []).map(function (s) { return "<option value='" + esc(s) + "'" + (s === p.stage ? " selected" : "") + ">" + esc(stL(s)) + "</option>"; }).join("");
+    $("pAgent").classList.toggle("hidden", !B.isOwner);
+    if (B.isOwner) $("pAgent").innerHTML = B.agents.map(function (a) { return "<option value='" + esc(a.id) + "'" + (a.id === p.owner ? " selected" : "") + ">👤 " + esc(a.id === "owner" ? t("ownerLbl") : a.name) + "</option>"; }).join("");
+    var c = "";
+    p.phones.forEach(function (ph) { c += "<a class='btn sm' href='" + esc(telHref(ph)) + "'>📞 " + esc(fmtPhone(ph)) + "</a><a class='btn sm' href='" + esc(smsHref(ph)) + "'>💬</a>"; });
+    p.emails.forEach(function (em) { c += "<a class='btn sm' href='" + esc(mailHref(em)) + "'>✉️ " + esc(em) + "</a>"; });
+    c += "<span style='flex:1'></span><button class='btn sm' data-log='call'>" + esc(t("logCall")) + "</button><button class='btn sm' data-log='text'>" + esc(t("logText")) + "</button><button class='btn sm' data-log='email'>" + esc(t("logEmail")) + "</button>";
+    if (p.consent === undefined && (p.tags || []).indexOf("No contact consent") >= 0) c += "<div class='od' style='width:100%'>" + esc(t("noConsent")) + "</div>";
+    $("pContact").innerHTML = c;
+    $("pForm").innerHTML = formHtml(p, "pf_");
+    renderTasks(); renderTl();
+    $("planSel").innerHTML = B.plans.map(function (pl) { return "<option value='" + esc(pl.id) + "'>" + esc(L(pl.name)) + " (" + pl.steps.length + ")</option>"; }).join("");
+    $("drOut").classList.add("hidden"); $("drCh").value = "text";
+  }
+  function renderTasks() {
+    var open = CUR.tasks.filter(function (x) { return !x.done; }).sort(function (a, b) { return (a.due || "9") < (b.due || "9") ? -1 : 1; });
+    var done = CUR.tasks.filter(function (x) { return x.done; }).slice(-5);
+    var today = B.today;
+    $("pTasks").innerHTML = (open.length ? "" : "<p class='muted'>" + esc(t("noTasks")) + "</p>") + open.concat(done).map(function (x) {
+      var ph = CUR.phones[0], em = CUR.emails[0];
+      var open2 = x.draft && x.type === "text" && ph ? "<a class='btn sm' href='" + esc(smsHref(ph, x.draft)) + "'>💬</a>" : x.draft && x.type === "email" && em ? "<a class='btn sm' href='" + esc(mailHref(em, "", x.draft)) + "'>✉️</a>" : "";
+      return "<div class='task" + (x.done ? " done" : "") + "'><input type='checkbox' data-tdone='" + esc(x.id) + "'" + (x.done ? " checked" : "") + " /><span>" + ICON[x.type] + "</span><span class='tt'>" + esc(x.title) + " <span class='" + (!x.done && x.due && x.due < today ? "od" : !x.done && x.due === today ? "dt" : "muted") + "'>" + esc(x.due ? fmtDay(x.due) : "") + "</span></span><span class='row'>" + (x.draft ? "<button class='btn sm' data-tcopy='" + esc(x.id) + "'>" + esc(t("copy")) + "</button>" : "") + open2 + "<button class='btn sm' data-tdel='" + esc(x.id) + "'>×</button></span>" + (x.draft && !x.done ? "<div class='draft'>" + esc(x.draft) + "</div>" : "") + "</div>";
+    }).join("");
+    $("ntType").innerHTML = ["call", "text", "email", "todo", "showing"].map(function (k) { return "<option value='" + k + "'>" + ICON[k] + " " + esc(t("ty_" + k)) + "</option>"; }).join("");
+    if (!$("ntDue").value) $("ntDue").value = today;
+  }
+  function renderTl() {
+    $("pTl").innerHTML = ACT.map(function (a) {
+      return "<li><span class='ic'>" + (ICON[a.type] || "•") + "</span><div><div class='tx'>" + esc(a.text) + "</div><div class='muted'>" + esc(new Date(a.ts).toLocaleString(lang === "es" ? "es-US" : "en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })) + (a.by && a.by !== B.me ? " · " + esc(a.by === "owner" ? t("ownerLbl") : agentName(a.by)) : "") + "</div></div></li>";
+    }).join("");
+  }
+  function refresh() { return api({ action: "get", id: CUR.id }).then(function (j) { CUR = j.person; ACT = j.activity; renderPerson(); }); }
+  $("pStage").onchange = function () { api({ action: "update", id: CUR.id, person: { stage: this.value } }).then(refresh).catch(function (e) { $("pErr").textContent = e.message; }); };
+  $("pAgent").onchange = function () { api({ action: "assign", id: CUR.id, to: this.value }).then(refresh).catch(function (e) { $("pErr").textContent = e.message; }); };
+  $("pSave").onclick = function () { $("pErr").textContent = ""; api({ action: "update", id: CUR.id, person: readForm("pf_") }).then(function () { $("pSaved").textContent = t("saved"); setTimeout(function () { $("pSaved").textContent = ""; }, 1300); return refresh(); }).catch(function (e) { $("pErr").textContent = e.message; }); };
+  $("pContact").addEventListener("click", function (e) {
+    var b = e.target.closest("[data-log]"); if (!b) return;
+    LOGTYPE = b.getAttribute("data-log"); LOGTASK = null;
+    $("logRow").classList.remove("hidden"); $("logTitle").textContent = t(LOGTYPE === "call" ? "logCall" : LOGTYPE === "text" ? "logText" : "logEmail");
+    $("logOutcome").innerHTML = (LOGTYPE === "call" ? ["talked", "vm", "noanswer"] : ["sent", "replied"]).map(function (o) { return "<option value='" + o + "'>" + esc(t("o_" + o)) + "</option>"; }).join("");
+    $("logText").value = ""; $("logText").focus();
+  });
+  $("logCancel").onclick = function () { $("logRow").classList.add("hidden"); };
+  $("logSave").onclick = function () { api({ action: "log", id: CUR.id, type: LOGTYPE, outcome: $("logOutcome").selectedOptions[0].textContent, text: $("logText").value }).then(function () { $("logRow").classList.add("hidden"); return refresh(); }).catch(function (e) { $("pErr").textContent = e.message; }); };
+  $("noteAdd").onclick = function () { var v = $("noteText").value.trim(); if (!v) return; api({ action: "log", id: CUR.id, type: "note", text: v }).then(function () { $("noteText").value = ""; return refresh(); }).catch(function (e) { $("pErr").textContent = e.message; }); };
+  $("ntAdd").onclick = function () { var v = $("ntTitle").value.trim(); if (!v) return; api({ action: "task", id: CUR.id, task: { title: v, type: $("ntType").value, due: $("ntDue").value } }).then(function () { $("ntTitle").value = ""; return refresh(); }).catch(function (e) { $("pErr").textContent = e.message; }); };
+  $("pTasks").addEventListener("click", function (e) {
+    var d = e.target.closest("[data-tdone]"); if (d) { api({ action: "task", id: CUR.id, taskId: d.getAttribute("data-tdone"), task: { done: d.checked } }).then(refresh).catch(showErr); return; }
+    var x = e.target.closest("[data-tdel]"); if (x) { api({ action: "task", id: CUR.id, taskId: x.getAttribute("data-tdel"), task: { remove: true } }).then(refresh).catch(showErr); return; }
+    var c = e.target.closest("[data-tcopy]"); if (c) { var tk = CUR.tasks.find(function (y) { return y.id === c.getAttribute("data-tcopy"); }); copyText(tk.draft, c); }
+  });
+  $("planGo").onclick = function () { api({ action: "applyPlan", id: CUR.id, planId: $("planSel").value, agentName: agent().name }).then(refresh).catch(function (e) { $("pErr").textContent = e.message; }); };
+  function draft(ai, btn) {
+    var o = btn.textContent; btn.textContent = t("working"); btn.disabled = true;
+    api({ action: "draft", id: CUR.id, channel: $("drCh").value, ai: ai, agent: agent() }).then(function (j) {
+      $("drOut").classList.remove("hidden");
+      var em = $("drCh").value === "email";
+      $("drSubj").classList.toggle("hidden", !em); $("drSubj").value = j.subject || ""; $("drBody").value = j.body;
+      $("drSrc").innerHTML = "<span class='pill " + (j.source === "ai" ? "st-Active'>" + esc(t("srcAi")) : "'>" + esc(t("srcTpl"))) + "</span>";
+      $("drNote").textContent = (ai && j.reason ? t("r_" + j.reason, { m: (j.rejected || []).slice(0, 3).map(function (x) { return "“" + x.match + "”"; }).join(", ") }) + " " : "") + t("review");
+      setOpen();
+    }).catch(function (e) { $("pErr").textContent = e.message; }).then(function () { btn.textContent = o; btn.disabled = false; });
+  }
+  function setOpen() { var em = $("drCh").value === "email"; $("drOpen").href = em ? mailHref(CUR.emails[0] || "", $("drSubj").value, $("drBody").value) : smsHref(CUR.phones[0] || "", $("drBody").value); }
+  $("drBody").oninput = setOpen; $("drSubj").oninput = setOpen;
+  $("drAi").onclick = function () { draft(true, this); };
+  $("drTpl").onclick = function () { draft(false, this); };
+  $("drCopy").onclick = function () { copyText(($("drCh").value === "email" ? $("drSubj").value + "\n\n" : "") + $("drBody").value, this); };
+  $("backPeople").onclick = function () { go("people"); };
+  $("delPerson").onclick = function () { if (!confirm(t("confirmDel"))) return; api({ action: "delete", id: CUR.id }).then(function () { CUR = null; go("people"); }).catch(showErr); };
+
+  // ---------- add ----------
+  function renderAdd() { $("aForm").innerHTML = formHtml({ phones: [], emails: [], tags: [], areas: [], lang: lang }, "af_"); $("aErr").textContent = ""; $("aAgent").classList.toggle("hidden", !B.isOwner); if (B.isOwner) $("aAgent").innerHTML = B.agents.map(function (a) { return "<option value='" + esc(a.id) + "'>👤 " + esc(a.id === "owner" ? t("ownerLbl") : a.name) + "</option>"; }).join(""); }
+  $("aSave").onclick = function () { api({ action: "create", person: readForm("af_"), assignTo: B.isOwner ? $("aAgent").value : undefined }).then(function (j) { openPerson(j.person.id); }).catch(function (e) { $("aErr").textContent = e.message; }); };
+  $("aCancel").onclick = function () { go("people"); };
+
+  // ---------- routing ----------
+  function loadRouting() {
+    api({ action: "list", sort: "recent", limit: 500 }).then(function (j) {
+      var q = j.people.filter(function (p) { return p.owner === "owner" && ["Lead", "Active"].indexOf(p.stage) >= 0; });
+      var opts = B.agents.filter(function (a) { return a.id !== "owner"; }).map(function (a) { return "<option value='" + esc(a.id) + "'>" + esc(a.name) + "</option>"; }).join("");
+      $("rQueue").innerHTML = q.length ? q.map(function (p) { return "<div class='todo' style='grid-template-columns:1fr auto'><div><a href='#' class='nm' data-open='" + esc(p.id) + "' style='color:inherit'>" + esc(p.name) + "</a>" + (p.sample ? " <span class='tag sample'>SAMPLE</span>" : "") + "<div class='muted'>" + esc(p.source) + " · " + esc(ago(p.createdAt)) + "</div></div><div class='row'><select data-ra='" + esc(p.id) + "' style='width:auto'>" + opts + "</select><button class='btn sm moss' data-rgo='" + esc(p.id) + "'>" + esc(t("assign")) + "</button></div></div>"; }).join("") : "<p class='muted'>" + esc(t("queueEmpty")) + "</p>";
+      var by = {}; B.agents.forEach(function (a) { by[a.id] = { n: 0, nw: 0, od: 0 }; });
+      j.people.forEach(function (p) { var r = by[p.owner] || (by[p.owner] = { n: 0, nw: 0, od: 0 }); r.n++; if (Date.now() - p.createdAt < 7 * 86400000) r.nw++; r.od += p.overdue; });
+      $("rLoad").innerHTML = Object.keys(by).map(function (k) { return "<tr><td>" + esc(agentName(k)) + "</td><td>" + by[k].n + "</td><td>" + by[k].nw + "</td><td class='" + (by[k].od ? "od" : "") + "'>" + by[k].od + "</td></tr>"; }).join("");
+    }).catch(showErr);
+  }
+  $("rQueue").onclick = function (e) {
+    var o = e.target.closest("[data-open]"); if (o) { e.preventDefault(); openPerson(o.getAttribute("data-open")); return; }
+    var g = e.target.closest("[data-rgo]"); if (!g) return; var id = g.getAttribute("data-rgo");
+    api({ action: "assign", id: id, to: document.querySelector("[data-ra='" + id + "']").value }).then(loadRouting).catch(showErr);
+  };
+
+  // ---------- open houses ----------
+  var qrReady = null, LASTQR = "";
+  function loadScript(src, g) { if (window[g]) return Promise.resolve(window[g]); return new Promise(function (res, rej) { var s = document.createElement("script"); s.src = src; s.onload = function () { res(window[g]); }; s.onerror = function () { rej(new Error("Couldn't load " + src)); }; document.head.appendChild(s); }); }
+  function qr(url) { if (!qrReady) qrReady = Promise.all([loadScript("https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js", "qrcode"), import("/js/kit-qr.mjs")]); return qrReady.then(function (a) { return a[1].qrSvg(a[1].qrMatrix(a[0], url), 170); }); }
+  function branding() { var p = profile(); return { brokerage: ORG.name || p.brokerage || "", logo: ORG.logo || "", primary: ORG.primary || "", accent: ORG.accent || "", agentName: p.name || "", agentPhone: p.phone || "", agentEmail: p.email || "" }; }
+  function loadOh() { api({ action: "ohList" }).then(function (j) { $("ohList").innerHTML = j.forms.length ? j.forms.map(function (f) { return "<div class='todo' style='grid-template-columns:1fr auto'><div><b>" + esc(f.title) + "</b><div class='muted'>" + esc(t("expires", { d: new Date(f.exp * 1000).toLocaleDateString() })) + "</div></div><button class='btn sm danger' data-ohr='" + esc(f.id) + "'>" + esc(t("revoke")) + "</button></div>"; }).join("") : "<p class='muted'>" + esc(t("ohNone")) + "</p>"; }).catch(showErr); }
+  $("ohList").onclick = function (e) { var b = e.target.closest("[data-ohr]"); if (b) api({ action: "ohRevoke", formId: b.getAttribute("data-ohr") }).then(loadOh).catch(showErr); };
+  $("ohGo").onclick = function () {
+    api({ action: "ohCreate", address: $("ohAddr").value, city: $("ohCity").value, date: $("ohDate").value, lang: $("ohLang").value, days: Number($("ohDays").value), sample: $("ohSample").checked, branding: branding() }).then(function (j) {
+      var url = location.origin + j.path;
+      $("ohOut").classList.remove("hidden"); $("ohLink").textContent = url; $("ohOpen").href = j.path;
+      return qr(url).then(function (svg) { LASTQR = svg; $("ohQr").innerHTML = svg; loadOh(); });
+    }).catch(showErr);
+  };
+  $("ohCopy").onclick = function () { copyText($("ohLink").textContent, this); };
+  $("ohSvg").onclick = function () { if (!LASTQR) return; var a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([LASTQR], { type: "image/svg+xml" })); a.download = "open-house-qr.svg"; document.body.appendChild(a); a.click(); a.remove(); };
+
+  // ---------- settings ----------
+  function renderSettings() {
+    $("stagesTx").value = stages().join("\n"); $("autoPlan").checked = B.settings.autoPlanOpenHouse;
+    $("savedLists").innerHTML = B.settings.lists.length ? B.settings.lists.map(function (l, i) { return "<div class='row spread' style='padding:5px 0;border-bottom:1px solid #f1ebe1'><span>" + esc(l.name) + "</span><button class='btn sm' data-dl='" + i + "'>×</button></div>"; }).join("") : "<p class='muted'>" + esc(t("noSaved")) + "</p>";
+    $("fubState").innerHTML = B.fub.connected ? "<span class='ok'>" + esc(t("fubOn")) + "</span>" : "<span class='muted'>" + esc(t("fubOff")) + "</span>";
+    $("fubSync").checked = B.settings.fubSync;
+  }
+  $("stagesSave").onclick = function () { api({ action: "settings", settings: { stages: $("stagesTx").value.split("\n"), autoPlanOpenHouse: $("autoPlan").checked } }).then(function (j) { B.settings = j.settings; fillSelects(); $("stMsg").textContent = t("saved"); setTimeout(function () { $("stMsg").textContent = ""; }, 1300); }).catch(showErr); };
+  $("savedLists").onclick = function (e) { var b = e.target.closest("[data-dl]"); if (!b) return; var l = B.settings.lists.slice(); l.splice(+b.getAttribute("data-dl"), 1); api({ action: "settings", settings: { lists: l } }).then(function (j) { B.settings = j.settings; renderSettings(); }).catch(showErr); };
+  $("fubSync").onchange = function () { api({ action: "settings", settings: { fubSync: this.checked } }).then(function (j) { B.settings = j.settings; B.fub.sync = j.settings.fubSync; }).catch(showErr); };
+  function fubSync(quiet) { return api({ action: "fubSync" }).then(function (j) { if (!quiet) $("fubMsg").textContent = j.skipped ? t(j.reason === "sync_off" ? "fubSkipOff" : "fubSkipConn") : t("fubDone", { p: j.pushed, l: j.pulled, m: j.merged }); }).catch(function (e) { if (!quiet) showErr(e); }); }
+  $("fubNow").onclick = function () { fubSync(false); };
+  $("hookGo").onclick = function () { api({ action: "hook" }).then(function (j) { $("hookOut").classList.remove("hidden"); $("hookOut").textContent = t("hookShown") + " " + location.origin + j.path; }).catch(showErr); };
+  $("devImp").onclick = function () {
+    var raw = ls("ca_crm_v1" + (IS_OWNER_LOCAL ? "" : "-" + ACCT)), contacts = [];
+    try { contacts = (JSON.parse(raw || "{}").contacts) || []; } catch (e) {}
+    if (!contacts.length) { $("devMsg").textContent = t("noDevice"); return; }
+    api({ action: "deviceImport", contacts: contacts }).then(function (j) { $("devMsg").textContent = t("moved", { c: j.created, m: j.merged, s: j.skipped }); }).catch(showErr);
+  };
+
+  function fillSelects() {
+    $("fStage").innerHTML = "<option value=''>" + esc(t("allStages")) + "</option>" + stages().map(function (s) { return "<option value='" + esc(s) + "'>" + esc(stL(s)) + "</option>"; }).join("");
+    $("fSource").innerHTML = "<option value=''>" + esc(t("allSources")) + "</option>" + ["Open House", "Website", "Zillow", "Realtor.com", "Referral", "Sphere", "FUB", "CSV import", "Other"].map(function (s) { return "<option>" + esc(s) + "</option>"; }).join("");
+    $("fAgent").classList.toggle("hidden", !B.isOwner);
+    if (B.isOwner) { $("fAgent").innerHTML = "<option value=''>" + esc(t("allAgents")) + "</option>" + B.agents.map(function (a) { return "<option value='" + esc(a.id) + "'>" + esc(a.id === "owner" ? t("unassigned") : a.name) + "</option>"; }).join(""); $("bulkAgent").innerHTML = B.agents.map(function (a) { return "<option value='" + esc(a.id) + "'>" + esc(a.id === "owner" ? t("ownerLbl") : a.name) + "</option>"; }).join(""); }
+    $("sort").innerHTML = ["recent", "oldest", "name", "lastContact", "nextTask"].map(function (s) { return "<option value='" + s + "'>" + esc(t("s_" + s)) + "</option>"; }).join("");
+    $("q").placeholder = t("search");
+  }
+
+  function applyLang() {
+    document.documentElement.lang = lang; $("lang").textContent = lang === "es" ? "EN" : "ES";
+    document.querySelectorAll("[data-t]").forEach(function (el) { el.textContent = t(el.getAttribute("data-t")); });
+    document.querySelectorAll("[data-tp]").forEach(function (el) { el.placeholder = t(el.getAttribute("data-tp")); });
+    if (B) { $("who").textContent = t("me", { a: B.isOwner ? t("ownerLbl") : (B.meName || ACCT) }); var s = $("sort").value; fillSelects(); $("sort").value = s || "recent"; go(VIEW === "person" && CUR ? "person" : VIEW); if (VIEW === "person" && CUR) renderPerson(); }
+  }
+  $("lang").onclick = function () { lang = lang === "es" ? "en" : "es"; lsSet("ca-lang", lang); applyLang(); };
+
+  // ---------- boot ----------
+  applyLang();
+  if (!TOKEN || ACCT === "guest") { var g = $("gate"); g.classList.remove("hidden"); g.innerHTML = "<p>" + esc(t(TOKEN ? "guest" : "needLogin")) + "</p><a class='back' href='/app.html'>" + esc(t("openApp")) + "</a>"; return; }
+  fetch("/api/org", { method: "POST", headers: headers(), body: JSON.stringify({ action: "get" }) }).then(function (r) { return r.json(); }).then(function (j) { ORG = j.branding || {}; }).catch(function () {});
+  api({ action: "bootstrap" }).then(function (j) {
+    var h = location.hash.replace("#", ""); // read before applyLang() rewrites the URL
+    B = j; $("app").classList.remove("hidden");
+    fillSelects();
+    VIEW = h === "openhouse" ? "oh" : ["people", "routing", "settings"].indexOf(h) >= 0 && (h !== "routing" || B.isOwner) ? h : "today";
+    applyLang(); // renders VIEW
+    if (B.settings.fubSync && B.fub.connected) fubSync(true);
+  }).catch(function (e) { var g = $("gate"); g.classList.remove("hidden"); g.textContent = e.message; });
+})();
+</script>
+</body>
+</html>
