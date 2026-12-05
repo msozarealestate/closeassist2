@@ -71,7 +71,7 @@ export default async function handler(req, res) {
     res.setHeader("Set-Cookie", [
       cookie("ca_fub_at", data.access_token, Number(data.expires_in) || 3600),
       cookie("ca_fub_rt", data.refresh_token, 90 * 24 * 3600),
-      cookie("ca_fub_acct", st.acct === "guest" ? "guest" : "owner", 90 * 24 * 3600),
+      cookie("ca_fub_acct", st.acct || "owner", 90 * 24 * 3600),
     ]);
     return back("fub=connected");
   } catch {

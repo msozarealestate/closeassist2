@@ -6,7 +6,9 @@ import { checkFollowUp, draftFollowUp, templateFollowUp } from "../lib/crm-ai.js
 import { crmCapFrom } from "../lib/crm-http.js";
 import { fubCredFrom, makeFubClient } from "../lib/crm-fub.js";
 import { createCrmHandler } from "../api/crm.js";
-import { presentDeps, tokenFor, addAgent, call } from "./present-helpers.js";
+import fubAuth, { signState } from "../api/fub-auth.js";
+import fubCallback from "../api/fub-callback.js";
+import { presentDeps, tokenFor, addAgent, call, SECRET, mockReq, mockRes } from "./present-helpers.js";
 
 const NOW = 1_796_400_000_000; // 2026-12-04 Chicago
 const TODAY = "2026-12-04";
@@ -371,4 +373,81 @@ test("AI follow-up: invented facts rejected → template; caps; owner uncapped; 
   const r = (await nk.post("u_a", { action: "draft", id: b.id, channel: "email" })).body;
   assert.equal(r.reason, "ai_not_configured"); assert.ok(r.subject);
   assert.equal(nk.calls.generate, 0);
+});
+
+// ---------- review follow-ups (Vercel review on PR #5) ----------
+test("create: form-style string emails and phones do not 500 and still dedupe", async () => {
+  const { post } = await setup();
+  const r = await post("u_a", { action: "create", person: { first: "Form", emails: "form.lead@example.com", phones: "(815) 555-0190" } });
+  assert.equal(r.statusCode, 200, JSON.stringify(r.body));
+  assert.equal(r.body.created, true);
+  assert.deepEqual(r.body.person.emails, ["form.lead@example.com"]);
+  assert.deepEqual(r.body.person.phones, ["8155550190"]);
+  const again = await post("u_a", { action: "create", person: { first: "Form", emails: "form.lead@example.com, other@example.com", phones: "815-555-0190" } });
+  assert.equal(again.statusCode, 200);
+  assert.equal(again.body.merged, true);
+  assert.equal(again.body.person.id, r.body.person.id);
+  assert.ok(again.body.person.emails.includes("other@example.com"));
+});
+
+test("FUB OAuth binds ca_fub_acct to the agent account, not owner", async () => {
+  const state = signState(SECRET, "u_a");
+  const payload = JSON.parse(Buffer.from(state.split(".")[0], "base64url").toString("utf8"));
+  assert.equal(payload.acct, "u_a");
+  assert.equal(JSON.parse(Buffer.from(signState(SECRET, "owner").split(".")[0], "base64url").toString("utf8")).acct, "owner");
+  assert.equal(JSON.parse(Buffer.from(signState(SECRET, "guest").split(".")[0], "base64url").toString("utf8")).acct, "guest");
+
+  const prev = { APP_SECRET: process.env.APP_SECRET, FUB_OAUTH_CLIENT_ID: process.env.FUB_OAUTH_CLIENT_ID, FUB_OAUTH_CLIENT_SECRET: process.env.FUB_OAUTH_CLIENT_SECRET };
+  const prevFetch = globalThis.fetch;
+  process.env.APP_SECRET = SECRET;
+  process.env.FUB_OAUTH_CLIENT_ID = "cid-test";
+  process.env.FUB_OAUTH_CLIENT_SECRET = "csecret-test";
+  try {
+    const auth = mockRes();
+    await fubAuth(mockReq({ token: tokenFor("u_a"), body: {} }), auth);
+    assert.equal(auth.statusCode, 200);
+    const url = new URL(auth.body.url);
+    const st = url.searchParams.get("state");
+    assert.equal(JSON.parse(Buffer.from(st.split(".")[0], "base64url").toString("utf8")).acct, "u_a");
+
+    globalThis.fetch = async () => ({ ok: true, json: async () => ({ access_token: "AT-agent", refresh_token: "RT-agent", expires_in: 3600 }) });
+    const cb = mockRes();
+    await fubCallback({ method: "GET", headers: { host: "closeassist.app" }, query: { response: "approved", code: "one-time", state: st } }, cb);
+    assert.equal(cb.statusCode, 302);
+    const set = [].concat(cb.headers["set-cookie"] || []);
+    const header = set.map((c) => c.split(";")[0]).join("; ");
+    assert.match(header, /ca_fub_acct=u_a/);
+    assert.ok(!header.split("; ").includes("ca_fub_acct=owner"), header);
+    assert.equal(fubCredFrom({ headers: { cookie: header } }, "u_a").connected, true);
+    assert.equal(fubCredFrom({ headers: { cookie: header } }, "owner").connected, false);
+    assert.equal(fubCredFrom({ headers: { cookie: header } }, "u_b").connected, false);
+  } finally {
+    globalThis.fetch = prevFetch;
+    for (const [k, v] of Object.entries(prev)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+});
+
+test("dedupe: agent can't take over another agent's contact by merging emails", async () => {
+  const { post, redis } = await setup();
+  const a = (await post("u_a", { action: "create", person: PERSON })).body.person;
+  const b = (await post("u_b", { action: "create", person: { first: "Bee", emails: ["bee@example.com"] } })).body.person;
+  const steal = await post("u_b", { action: "create", person: { first: "Bee", emails: ["bee@example.com", "sample.buyer@example.com"] } });
+  assert.equal(steal.statusCode, 409);
+  assert.equal(steal.body.code, "duplicate_other_agent");
+  assert.ok(!JSON.stringify(steal.body).includes("Sample"));
+  assert.equal(await redis.get("crm:dx:e:sample.buyer@example.com"), a.id);
+  assert.equal(await redis.get("crm:dx:e:bee@example.com"), b.id);
+  const mine = (await post("u_b", { action: "get", id: b.id })).body.person;
+  assert.deepEqual(mine.emails, ["bee@example.com"]);
+  // Owner/broker may merge into the existing person; assignment stays with A.
+  const ownerMerge = await post("owner", { action: "create", person: { first: "Extra", emails: ["sample.buyer@example.com", "extra@example.com"] } });
+  assert.equal(ownerMerge.statusCode, 200);
+  assert.equal(ownerMerge.body.merged, true);
+  assert.equal(ownerMerge.body.person.id, a.id);
+  assert.equal(ownerMerge.body.person.owner, "u_a");
+  assert.equal(await redis.get("crm:dx:e:sample.buyer@example.com"), a.id);
+  assert.equal((await post("u_b", { action: "get", id: a.id })).statusCode, 404);
 });
