@@ -14,6 +14,7 @@ import {
 } from "../lib/crm-store.js";
 import { rateLimit, looksLikeSpam, signinToPerson, parseInbound, clientIp } from "../lib/crm-intake.js";
 import { draftFollowUp } from "../lib/crm-ai.js";
+import { autoSnapshot, refreshSnapshot, getSnapshot, snapshotAddress, sanitizeProperty, dropSnapshot } from "../lib/lead-snapshot.js";
 import { fubToInput } from "../lib/crm-fub.js";
 import { createShare, readShare, revokeShare, verifyShareToken, listShares } from "../lib/share-store.js";
 import { listAccounts, publicAccount } from "../lib/accounts-store.js";
@@ -36,6 +37,7 @@ function summary(p, today) {
     owner: p.owner, createdAt: p.createdAt, lastContactAt: p.lastContactAt, nextTask: nextTaskDue(p),
     overdue: open.filter((t) => t.due && t.due < today).length, dueToday: open.filter((t) => t.due === today).length,
     priceMin: p.priceMin, priceMax: p.priceMax, areas: p.areas, sample: (p.tags || []).includes("SAMPLE"),
+    snap: p.snap || null, hasAddress: !!snapshotAddress(p),
   };
 }
 
@@ -68,6 +70,8 @@ export function createCrmHandler(deps) {
     const today = chicagoDay(nowMs);
     const q = req.query || {};
     const cfg = deps.storageConfig();
+    const mls = () => (deps.mlsConfig ? deps.mlsConfig() : { ok: false, zips: [] });
+    const snap = (redis, person) => autoSnapshot(redis, person, { mls: mls(), nowMs });
 
     // ── public: open house form config ──
     if (req.method === "GET") {
@@ -93,10 +97,11 @@ export function createCrmHandler(deps) {
       if (await rateLimit(redis, { formId: account, nowMs, kind: "hook" })) return res.status(429).json({ error: "Too many leads this hour.", code: "rate_limited" });
       try {
         const lead = parseInbound(body, String(q.provider || ""));
-        const r = await upsertPerson(redis, { account, input: lead.input, by: "inbound", source: lead.source, nowMs, activity: `Inbound lead — ${lead.source}.` });
+        const r = await upsertPerson(redis, { account, input: { ...lead.input, ...(lead.address ? { address: lead.address } : {}) }, by: "inbound", source: lead.source, nowMs, activity: `Inbound lead — ${lead.source}.` });
         const p = r.person;
         if (lead.message || lead.address) await logActivity(redis, p.id, { ts: nowMs, type: "intake", by: "inbound", text: [lead.address && `Property: ${lead.address}`, lead.message && `Message: ${lead.message}`].filter(Boolean).join("\n") });
         if (r.created) { p.tasks = normalizeTasks([...(p.tasks || []), { type: "call", title: `Call new ${lead.source} lead`, due: today }]); await savePersonRaw(redis, p); }
+        await snap(redis, p);
         return res.status(200).json({ ok: true, created: r.created, merged: r.merged });
       } catch (e) {
         if (e instanceof CrmError) return res.status(e.status).json({ error: e.message, code: e.code });
@@ -125,6 +130,7 @@ export function createCrmHandler(deps) {
         const source = `Open House – ${oh.address}`;
         const r = await upsertPerson(redis, { account: rec.account, input: { ...s.input, consent: s.consent || undefined }, by: "open-house", source, nowMs, activity: `Added from the open house sign-in — ${oh.address}.` });
         await addOpenHouseFollowUp(redis, r.person, { address: oh.address, account: rec.account, nowMs, consent: !!s.consent, notes: s.notes });
+        await snap(redis, r.person);
         return res.status(200).json({ ok: true });
       } catch (e) {
         if (e instanceof CrmError) return res.status(e.status).json({ error: e.message, code: e.code });
@@ -155,6 +161,7 @@ export function createCrmHandler(deps) {
         const msg = str(body.message, 800);
         if (msg) await logActivity(redis, r.person.id, { ts: nowMs, type: "intake", by: "website", text: `Message: ${msg}` });
         if (s.consent) { r.person.tasks = normalizeTasks([...(r.person.tasks || []), { type: "call", title: "Call new website lead", due: today }]); await savePersonRaw(redis, r.person); }
+        await snap(redis, r.person);
         return res.status(200).json({ ok: true });
       } catch (e) {
         if (e instanceof CrmError) return res.status(e.status).json({ error: e.message, code: e.code });
@@ -210,12 +217,17 @@ export function createCrmHandler(deps) {
         const probe = await findDuplicate(redis, { emails: (body.person?.emails || [body.person?.email]).filter(Boolean).map((e) => String(e).trim().toLowerCase()), phones: (body.person?.phones || [body.person?.phone]).filter(Boolean).map((x) => String(x).replace(/\D/g, "").replace(/^1(\d{10})$/, "$1")) });
         if (probe && !canSee(probe, account)) return res.status(409).json({ error: "This person is already in the CRM and assigned to another agent. Ask the broker to reassign them.", code: "duplicate_other_agent" });
         const r = await upsertPerson(redis, { account: owner, input: body.person || {}, by: account, nowMs, stages: settings.stages, activity: `Added by hand${body.person?.source ? ` — source: ${body.person.source}` : ""}.` });
+        await snap(redis, r.person);
         return res.status(200).json({ person: r.person, created: r.created, merged: r.merged });
       }
 
       if (action === "update") {
-        const patch = { ...(body.person || {}) }; delete patch.tasks;
-        return res.status(200).json({ person: await updatePerson(redis, id, account, patch, { by: account, nowMs }) });
+        const patch = { ...(body.person || {}) }; delete patch.tasks; delete patch.snap; delete patch.property;
+        const before = await getPerson(redis, id, account);
+        const after = await updatePerson(redis, id, account, patch, { by: account, nowMs });
+        // address changed -> the old card describes a different home
+        if (snapshotAddress(before)?.address !== snapshotAddress(after)?.address) { if (snapshotAddress(after)) await snap(redis, after); else await dropSnapshot(redis, after); }
+        return res.status(200).json({ person: await getPerson(redis, id, account) });
       }
 
       if (action === "delete") return res.status(200).json(await deletePerson(redis, id, account));
@@ -254,7 +266,7 @@ export function createCrmHandler(deps) {
           if (t.done) await logActivity(redis, id, { ts: nowMs, type: "task", by: account, text: `Task done: ${(p.tasks.find((x) => x.id === body.taskId) || {}).title || ""}` });
         } else {
           if (!str(t.title, 160)) return res.status(400).json({ error: "Give the task a title.", code: "empty" });
-          p.tasks = normalizeTasks([...p.tasks, { type: TASK_TYPES.includes(t.type) ? t.type : "todo", title: t.title, due: isIso(t.due) ? t.due : today }]);
+          p.tasks = normalizeTasks([...p.tasks, { type: TASK_TYPES.includes(t.type) ? t.type : "todo", title: t.title, due: isIso(t.due) ? t.due : today, draft: str(t.draft, 2000) }]);
           await logActivity(redis, id, { ts: nowMs, type: "task", by: account, text: `Task added: ${str(t.title, 160)}${isIso(t.due) ? ` (due ${t.due})` : ""}` });
         }
         p.updatedAt = nowMs;
@@ -325,12 +337,13 @@ export function createCrmHandler(deps) {
       if (action === "import") {
         const settings = await getSettings(redis, account);
         const { people, skipped } = csvToPeople(String(body.csv || "").slice(0, 3_000_000), { stages: settings.stages });
-        let created = 0, merged = 0, conflicts = 0;
+        let created = 0, merged = 0, conflicts = 0, cards = 0;
         for (const p of people) {
           const dup = await findDuplicate(redis, p);
           if (dup && !canSee(dup, account)) { conflicts++; continue; }
           const r = await upsertPerson(redis, { account, input: p, by: account, nowMs, stages: settings.stages, activity: "Imported from CSV." });
           r.created ? created++ : merged++;
+          if (cards < 100 && snapshotAddress(r.person)) { cards++; await snap(redis, r.person); } // the rest build on first open
         }
         return res.status(200).json({ created, merged, conflicts, skipped });
       }
@@ -375,6 +388,36 @@ export function createCrmHandler(deps) {
           if (used > deps.crmCap()) return res.status(200).json({ ...(await draftFollowUp(p, { channel, agent })), reason: "daily_cap" });
         }
         return res.status(200).json(await draftFollowUp(p, { channel, agent, generate: deps.generate }));
+      }
+
+      // ── lead snapshot card ──
+      if (action === "snapshot") {
+        const p = await getPerson(redis, id, account);
+        const where = snapshotAddress(p);
+        if (!where) return res.status(200).json({ snapshot: null, reason: "no_address" });
+        let s = await getSnapshot(redis, id);
+        if (!s || s.address !== where.address || s.v !== 1) s = await refreshSnapshot(redis, p, { mls: mls(), nowMs });
+        return res.status(200).json({ snapshot: s, property: p.property || {} });
+      }
+      if (action === "snapshotRefresh") {
+        const p = await getPerson(redis, id, account);
+        if (!snapshotAddress(p)) return res.status(200).json({ snapshot: null, reason: "no_address" });
+        if (body.property !== undefined) { p.property = sanitizeProperty(body.property); p.updatedAt = nowMs; await savePersonRaw(redis, p); }
+        const a = body.agent || {};
+        const agent = { name: str(a.name, 80), phone: str(a.phone, 40), email: str(a.email, 120), brokerage: str(a.brokerage, 120) };
+        let ai = null, capped = false;
+        if (body.ai !== false && deps.hasAiKey()) {
+          if (!isOwner) {
+            const key = `crm:sai:${account}:${today}`;
+            const used = await redis.incrBy(key, 1);
+            if (used === 1) await redis.expire(key, 2 * 86400);
+            if (used > deps.snapshotCap()) capped = true;
+          }
+          if (!capped) ai = { generate: deps.generate };
+        }
+        const s = await refreshSnapshot(redis, p, { mls: mls(), nowMs, ai, agent });
+        if (capped && s.suggestion.source === "template") s.suggestion.reason = "daily_cap";
+        return res.status(200).json({ snapshot: s, property: p.property || {} });
       }
 
       if (action === "fubSync") {
