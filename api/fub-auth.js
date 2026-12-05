@@ -4,9 +4,10 @@
 // screen. No API key is ever typed by the agent.
 //
 // The OAuth `state` value is an HMAC-signed payload carrying the
-// CloseAssist account (owner/guest) that started the flow, so the
-// callback can bind the resulting FUB tokens to that account — a
-// guest on the same browser can never ride the owner's connection.
+// CloseAssist account that started the flow (owner, a real agent id,
+// or guest), so the callback can bind the resulting FUB tokens to
+// that account — a guest on the same browser can never ride someone
+// else's connection, and an agent's tokens are not stored as owner.
 //
 // Requires env: APP_SECRET, FUB_OAUTH_CLIENT_ID.
 
@@ -20,7 +21,7 @@ const APP_CLIENT = "closeassist-web";
 export function signState(secret, acct) {
   const payload = Buffer.from(JSON.stringify({
     n: crypto.randomBytes(16).toString("hex"),
-    acct: acct === "guest" ? "guest" : "owner",
+    acct: acct || "owner",
     exp: Date.now() + 15 * 60 * 1000,
   })).toString("base64url");
   const sig = crypto.createHmac("sha256", secret).update(payload).digest("hex");
