@@ -10,7 +10,7 @@ function fakeFetch(pages) {
   const fn = async (url, opts) => {
     calls.push({ url, opts });
     const p = typeof pages === "function" ? pages(url, calls.length) : pages[calls.length - 1];
-    if (p && p.status) return { ok: p.status < 400, status: p.status, json: async () => ({}) };
+    if (p && p.status) return { ok: p.status < 400, status: p.status, json: async () => ({}), text: async () => (p && p.body) || "" };
     return { ok: true, status: 200, json: async () => p };
   };
   fn.calls = calls;
@@ -100,6 +100,18 @@ test("hourly budget stops requests before MLS Grid's limit", async () => {
   await client.get(API_BASE + "/P"); await client.get(API_BASE + "/P");
   await assert.rejects(client.get(API_BASE + "/P"), (e) => e.code === "mls_budget");
   assert.equal(f.calls.length, 2);
+});
+
+test("400 'Invalid select field' retries once without $select", async () => {
+  const f = fakeFetch((url) => (new URL(url).searchParams.has("$select")
+    ? { status: 400, body: JSON.stringify({ error: { message: "Invalid select field" } }) }
+    : { value: [{ ListingKey: "x" }] }));
+  const client = createMlsClient({ token: "tok", fetchImpl: f, sleep: noSleep });
+  const out = await client.get(buildPropertyUrl({ mode: "initial", since: "2026-01-01T00:00:00.000Z" }));
+  assert.equal(out.value.length, 1);
+  assert.equal(f.calls.length, 2);
+  assert.ok(new URL(f.calls[0].url).searchParams.has("$select"));
+  assert.ok(!new URL(f.calls[1].url).searchParams.has("$select"));
 });
 
 test("401 gives a clear token/subscription error", async () => {
