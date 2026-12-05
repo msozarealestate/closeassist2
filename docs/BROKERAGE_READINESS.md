@@ -12,7 +12,7 @@ The descriptions of the franchise column are general, from public product pages.
 |---|---|---|---|
 | Contact manager / CRM | Full CRM with follow-up plans | 🟡 CRM tile, buyers/sellers lists, Follow Up Boss link | Shared contacts per team, activity timeline |
 | CMA & listing presentation | Presentation builder with MLS comps | ✅ phase 1: CMA engine, editable adjustments, AI summary limited to real numbers, seller/buyer/tour decks, PDF, signed share links, brokerage branding. MRED data waits on the token | Photos (own copies), more templates, view tracking on share links |
-| Marketing / listing launch kit | Branded flyers, social, email, ads | 🟡 Marketing tile, AI copy, Listing Video add-on | **Phase 2: Listing Launch Kit** (below) |
+| Marketing / listing launch kit | Branded flyers, social, email, ads | ✅ phase 2: Listing Launch Kit. MLS description, social set, sphere email, open house invite, flyer and postcard PDFs, QR to a single-property page, EN/ES, brokerage branding, fair-housing and no-invented-facts checks on all copy | MLS photos (own copies), print ordering, direct posting, lead capture |
 | AI writing tools | Some | ✅ broad (follow-ups, objections, listings, content) | Per-agent caps, brokerage style/compliance rules |
 | Transaction tools | Usually a separate vendor | ✅ net sheet, deadlines, commission, contract tools | E-sign / TMS integrations |
 | Brokerage branding | Franchise brand everywhere | ✅ phase 1: one brokerage brand (name, logo, colors), agent overrides | Multi-brokerage (white label) |
@@ -22,7 +22,7 @@ The descriptions of the franchise column are general, from public product pages.
 | SSO | Yes | ⬜ | See §6 |
 | Audit log | Yes | ⬜ | See §7 |
 | MLS data per brokerage | Yes | 🟡 MRED adapter (one feed per deployment) | See §8 |
-| Fair-housing checks | Varies | 🟡 prompt rules in the CMA summary; guidance in the app | See §9 |
+| Fair-housing checks | Varies | 🟡 deterministic EN/ES checker on all Launch Kit copy (inline flags) plus prompt rules; not yet on other AI tools | See §9 |
 | Bilingual (EN/ES) | Limited | ✅ throughout | Keep this as a selling point |
 
 **Where we can win:** speed and price, full EN/ES, AI that can't make up numbers (the number guard), transaction tools in the same app, a listing video add-on, and one login for everything.
@@ -92,10 +92,8 @@ The descriptions of the franchise column are general, from public product pages.
 - More adapters after MRED: other MLS Grid MLSs (same code, different `OriginatingSystemName`), then Bridge and Trestle where MLS Grid isn't used.
 
 ## 9. Fair-housing checks
-
-- A pre-publish checker on all AI and agent-written marketing text that flags protected-class and steering language (familial status, religion, "walking distance to church", "perfect for young couples", and so on), with explanations in EN and ES.
-- The CMA summary and listing copy prompts already forbid it. The checker adds a second, deterministic layer.
-- The rules list should be reviewable by the brokerage's compliance contact.
+- **Done in phase 2:** `lib/fair-housing.js`, a deterministic EN/ES checker for familial status, religion, race, color, and national origin, sex, disability, and Illinois age and marital status (red), plus steering and school claims (amber). It runs on every Launch Kit field, with inline explanations, and rejects AI drafts that trip it.
+- **Next:** run the same checker on every AI and agent-written marketing tool (Listing Writer, social and content tools, Concierge drafts), and let the brokerage compliance contact review and extend the rules list per brokerage.
 
 ## 10. Uptime, backups, and security
 
@@ -104,27 +102,28 @@ The descriptions of the franchise column are general, from public product pages.
 - Moving durable records (accounts, brokerages, audit) to Postgres before multi-brokerage launch.
 - Security review: rotate keys, sensitive env vars only, dependency updates, a written incident process, and a DPA template for brokerages.
 
-## 11. Phase 2: Listing Launch Kit (our answer to franchise marketing centers)
+## 11. Listing Launch Kit (phase 2, built)
+Shipped in the phase 2 PR (see `docs/LAUNCH_KIT.md`). From one listing (entered by hand, loaded by MLS # via MRED, or the labeled sample), the kit produces:
+- the MLS description
+- an Instagram, Facebook, and LinkedIn just-listed set with hashtags
+- a sphere email and an open house invite
+- a flyer PDF and a postcard PDF
+- a QR code to a signed single-property page
+- a link to Listing Video
 
-From one listing (MLS # or manual entry) and its photos, one click builds:
+It's all brokerage branded, in EN/ES, with fair-housing and no-invented-facts checks inline, a template fallback, and a per-agent daily AI cap (`LAUNCH_KIT_DAILY_CAP`).
 
-- a property flyer and a feature sheet (PDF, brokerage branded)
-- social posts in feed and story sizes, in EN and ES
-- a just-listed email or postcard copy
-- an open house sign-in page
-- a short listing video (existing add-on)
-- a single-property page with a lead form, which reuses `public/lead.html` patterns
-
-Guardrails:
-
-- The fair-housing checker runs before export.
-- "Don't add features that aren't there", same as the video rules.
-- Photos come only from the agent's upload or from our own MLS media copies, never hotlinked.
+Still to do for brokerages:
+- MLS photos (copy MLS Grid media into our storage)
+- brokerage-approved templates and layouts per office
+- print-vendor ordering and direct social posting
+- a lead form on the property page that feeds the CRM
+- kit history saved server side and shown on the broker dashboard
 
 ## Suggested order
 
 1. Roles and hierarchy (§1), audit log (§7), and shared AI caps (§5). These are the foundations, and everything else depends on them.
 2. Broker dashboard (§2) and per-seat billing (§4). These are what make it sellable.
 3. SSO (§6) and white label (§3).
-4. MLS per brokerage (§8), the fair-housing checker (§9), and the Listing Launch Kit (§11).
+4. MLS per brokerage (§8), and the fair-housing checker extended to every tool (§9). The Launch Kit (§11) is done; next is MLS photos and lead capture.
 5. Ongoing: uptime and backups (§10).
