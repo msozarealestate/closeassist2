@@ -67,6 +67,7 @@ The descriptions of the franchise column are general, from public product pages.
 ## 5. Per-agent AI caps
 
 - CMA summaries already have a daily cap (`CMA_NARRATIVE_DAILY_CAP`). Listing Video has its own spend guard.
+- Listing Video add-ons (voiceover and virtual staging, PR #8) have their own per-agent daily caps (`VIDEO_VOICEOVER_DAILY_CAP`, `VIDEO_STAGING_DAILY_CAP`); providers are stubs until wired live (`VIDEO_STUDIO_LIVE`).
 - Next: one cap service shared by every AI route (`/api/generate`, `/api/analyze`, CMA, concierge), with:
   - a brokerage default and per-agent overrides set by broker admins
   - an owner-level global ceiling
