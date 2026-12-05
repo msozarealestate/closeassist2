@@ -113,3 +113,4 @@ In the JSX source, add the same `present` entry to `HOME_ICONS` and to the tools
 - `test/cma.test.js`: the math, validation, sample labeling, the disclaimer, and the number guard.
 - `test/mls.test.js`: stubbed HTTP covering filters, nextLink paging, MlgCanView deletes, throttling, budgets, 429 backoff, 401, and the no-token mode.
 - `test/present.test.js`: share tokens (tamper, expiry, revoke), auth gating for guest, pending agent, missing token, and wrong client, the stubbed narrative and cap, owner-only branding, and the MLS sync route.
+

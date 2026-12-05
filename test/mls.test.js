@@ -148,3 +148,4 @@ test("searchComps filters the local replica by status, beds, size, and sold wind
   const out = await searchComps(r, { zips: ["60098"], beds: 3, sqftMin: 1500, sqftMax: 2200, now: () => Date.parse("2026-12-01T00:00:00Z") });
   assert.deepEqual(out.map((c) => c.id).sort(), ["1", "4"]);
 });
+

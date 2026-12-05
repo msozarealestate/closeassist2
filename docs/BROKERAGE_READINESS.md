@@ -1,6 +1,6 @@
 # Brokerage readiness: gap plan
 
-Goal: Closesist good enough to sell to brokerages as their agent platform, matching and beating what large franchises give agents. Coldwell Banker's CB Desk, built on MoxiWorks tools, is the reference. Everything here is in our own words and our own design. We don't copy anyone's screens, wording, templates, or branding.
+Goal: CloseAssist good enough to sell to brokerages as their agent platform, matching and beating what large franchises give agents. Coldwell Banker's CB Desk, built on MoxiWorks tools, is the reference. Everything here is in our own words and our own design. We don't copy anyone's screens, wording, templates, or branding.
 
 Status key: ✅ have it · 🟡 partial · ⬜ not yet
 
@@ -8,7 +8,7 @@ Status key: ✅ have it · 🟡 partial · ⬜ not yet
 
 The descriptions of the franchise column are general, from public product pages. Verify the details before using this table in sales material.
 
-| Capability | Franchise desk (CB Desk / MoxiWorks, general) | Closesist today | Plan |
+| Capability | Franchise desk (CB Desk / MoxiWorks, general) | CloseAssist today | Plan |
 |---|---|---|---|
 | Contact manager / CRM | Full CRM with follow-up plans | 🟡 CRM tile, buyers/sellers lists, Follow Up Boss link | Shared contacts per team, activity timeline |
 | CMA & listing presentation | Presentation builder with MLS comps | ✅ phase 1: CMA engine, editable adjustments, AI summary limited to real numbers, seller/buyer/tour decks, PDF, signed share links, brokerage branding. MRED data waits on the token | Photos (own copies), more templates, view tracking on share links |
@@ -56,7 +56,7 @@ The descriptions of the franchise column are general, from public product pages.
 - Next, a brokerage per subdomain or custom domain (`brand.closesist.app`) that picks the brokerage record.
 - Brokerage logo and colors appear across the app, PDFs, share pages, and emails.
 - An "Agent can override colors" switch already exists.
-- Optional removal of the "Closesist" name for top-tier plans.
+- Optional removal of the "CloseAssist" name for top-tier plans.
 
 ## 4. Per-seat billing
 
@@ -127,3 +127,4 @@ Still to do for brokerages:
 3. SSO (§6) and white label (§3).
 4. MLS per brokerage (§8), and the fair-housing checker extended to every tool (§9). The Launch Kit (§11) is done; next is MLS photos and lead capture.
 5. Ongoing: uptime and backups (§10).
+

@@ -42,3 +42,4 @@ export async function call(handler, reqOpts) {
   await handler(mockReq(reqOpts), res);
   return res;
 }
+
