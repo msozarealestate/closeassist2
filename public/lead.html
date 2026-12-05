@@ -42,10 +42,13 @@
       <input id="phone" type="tel" placeholder="(555) 123-4567" autocomplete="tel" />
       <label>Property address</label>
       <input id="address" placeholder="123 Oak St, City, State" autocomplete="street-address" />
+      <!-- spam trap: real visitors never see or fill this -->
+      <div style="position:absolute;left:-9999px;top:auto;width:1px;height:1px;overflow:hidden" aria-hidden="true"><label>Website</label><input id="website" tabindex="-1" autocomplete="off" /></div>
+      <label style="display:flex;gap:8px;align-items:flex-start;text-transform:none;letter-spacing:0;font-weight:400;font-size:12.5px;color:var(--ink)"><input id="consent" type="checkbox" style="width:auto;margin-top:2px" /> <span>I agree to be contacted by phone, text, or email about my home's value. Consent isn't a condition of any purchase; reply STOP to opt out.</span></label>
       <div class="msg err" id="err"></div>
       <button id="submit" onclick="send()">Get my home value →</button>
       <div class="agent" id="agent"></div>
-      <div class="fine">By submitting, you agree to be contacted about your home's value. No spam.</div>
+      <div class="fine">Your details go to the agent's CloseAssist CRM. No spam.</div>
     </div>
 
     <div class="ok" id="done" style="display:none">
@@ -58,6 +61,7 @@
 <script>
   // Customize via URL: ?agent=Miguel%20Soza&headline=...&sub=...&type=Seller%20Inquiry
   var q = new URLSearchParams(location.search);
+  var STARTED = Date.now();
   if (q.get("headline")) document.getElementById("headline").textContent = q.get("headline");
   if (q.get("sub")) document.getElementById("subhead").textContent = q.get("sub");
   if (q.get("agent")) document.getElementById("agent").textContent = "Presented by " + q.get("agent");
@@ -75,17 +79,21 @@
     var btn = document.getElementById("submit");
     btn.disabled = true; btn.textContent = "Sending…";
 
-    fetch("/api/fub", {
+    // Leads land in the built-in CloseAssist CRM (phase 4). Follow Up Boss is an
+    // optional per-agent sync inside the CRM, not the default destination.
+    fetch("/api/crm", {
       method: "POST",
-      headers: { "Content-Type": "application/json", "x-app-client": "closeassist-web" },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         action: "lead",
-        type: q.get("type") || "Seller Inquiry",
-        source: q.get("source") || "CloseAssist Landing Page",
+        t: q.get("t") || undefined,
+        source: q.get("source") || "Website – home value page",
         name: name, email: email, phone: phone,
         propertyAddress: address,
         message: "Home value request via landing page" + (address ? (" for " + address) : ""),
-        tags: ["CloseAssist", "Home Value Lead"]
+        consent: document.getElementById("consent").checked,
+        website: document.getElementById("website").value,
+        startedAt: STARTED
       })
     }).then(function (r) { return r.json().then(function (d) { return { ok: r.ok, d: d }; }); })
       .then(function (res) {
