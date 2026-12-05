@@ -11,6 +11,10 @@
     "@anthropic-ai/sdk": "^0.32.1",
     "@vercel/blob": "^2.9.0"
   },
+  "devDependencies": {
+    "pdf-lib": "1.17.1",
+    "qrcode-generator": "1.4.4"
+  },
   "scripts": {
     "test": "node --test test/*.test.js"
   }
