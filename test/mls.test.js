@@ -33,7 +33,12 @@ test("every query filters one OriginatingSystemName ('mred'); initial uses MlgCa
   const f = filterOf(u);
   assert.match(f, /^OriginatingSystemName eq 'mred'/);
   assert.match(f, /MlgCanView eq true/);
-  assert.match(f, /ModificationTimestamp gt 2026-01-01T00:00:00.000Z/);
+  assert.match(f, /ModificationTimestamp gt 2026-01-01T00:00:00Z/);
+  // PropertyType is NOT searchable on MLS Grid's replication server (HTTP 400
+  // live 2026-12-05) and the StandardStatus `in (...)` list is outside their
+  // documented query set; both are filtered locally instead.
+  assert.ok(!/PropertyType/.test(f), f);
+  assert.ok(!/StandardStatus/.test(f), f);
   assert.equal(new URL(u).searchParams.get("$top"), String(LIMITS.pageTop));
   assert.ok(new URL(u).searchParams.get("$select").includes("ClosePrice"));
 });
@@ -127,7 +132,7 @@ test("syncRun follows @odata.nextLink, switches to replication, and resumes from
   assert.equal(out.state.cursor, "2026-11-02T00:00:00.000Z");
   const out2 = await syncRun({ client, redis: r, zips: ["60098"] });
   assert.ok(!/MlgCanView/.test(filterOf(f.calls[2].url)));
-  assert.match(filterOf(f.calls[2].url), /ModificationTimestamp gt 2026-11-02T00:00:00.000Z/);
+  assert.match(filterOf(f.calls[2].url), /ModificationTimestamp gt 2026-11-02T00:00:00Z/);
   assert.equal(out2.state.count, 3);
 });
 
