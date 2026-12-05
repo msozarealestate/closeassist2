@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildPropertyUrl, createMlsClient, toComp, applyRecords, syncRun, searchComps, mlsConfig, prefixedListingId, API_BASE, LIMITS, MlsError } from "../lib/mls-grid.js";
+import { buildPropertyUrl, createMlsClient, toComp, applyRecords, syncRun, searchComps, mlsConfig, prefixedListingId, isResidentialListing, API_BASE, LIMITS, MlsError } from "../lib/mls-grid.js";
 import { PresentRedis } from "./present-helpers.js";
 
 const filterOf = (url) => decodeURIComponent(new URL(url).searchParams.get("$filter"));
@@ -149,3 +149,29 @@ test("searchComps filters the local replica by status, beds, size, and sold wind
   assert.deepEqual(out.map((c) => c.id).sort(), ["1", "4"]);
 });
 
+test("applyRecords uses the same residential filter as the initial sync; non-residential is dropped", async () => {
+  const r = new PresentRedis();
+  const keep = rec("1");
+  const land = rec("2", { PropertyType: "Land" });
+  const commercial = rec("3", { PropertyType: "Commercial" });
+  const income = rec("4", { PropertyType: "ResidentialIncome" });
+  const a = await applyRecords(r, [keep, land, commercial, income], ["60098"]);
+  assert.equal(a.kept, 1);
+  assert.ok(await r.get("mls:l:1"));
+  assert.equal(await r.get("mls:l:2"), null);
+  assert.equal(await r.get("mls:l:3"), null);
+  assert.equal(await r.get("mls:l:4"), null);
+  assert.ok(isResidentialListing(keep));
+  assert.ok(!isResidentialListing(land));
+  // A listing already in the pool that changes to non-residential is removed.
+  const b = await applyRecords(r, [rec("1", { PropertyType: "CommercialSale", ModificationTimestamp: "2026-11-20T00:00:00.000Z" })], ["60098"]);
+  assert.equal(b.removed, 1);
+  assert.equal(b.kept, 0);
+  assert.equal(await r.get("mls:l:1"), null);
+  assert.deepEqual(await r.smembers("mls:zip:60098"), []);
+  // Replication queries still must not filter PropertyType (deletes and type changes have to arrive).
+  const url = buildPropertyUrl({ mode: "replicate", since: "2026-11-02T00:00:00.000Z" });
+  const filter = decodeURIComponent(new URL(url).searchParams.get("$filter"));
+  assert.ok(!/PropertyType/.test(filter), filter);
+  assert.match(decodeURIComponent(url), /\$select=.*PropertyType/); // still selected so applyRecords can filter
+});
