@@ -120,13 +120,14 @@ describe("providers and config", () => {
     assert.match(ai.script, /recámaras/);
     assert.deepEqual(p.calls, { script: 1, tts: 1, stage: 1 });
   });
-  test("VIDEO_STUDIO_LIVE=1 switches to 'not wired' providers that refuse, never stubs or real calls", async () => {
-    const p = createStudioProviders({ VIDEO_STUDIO_LIVE: "1" });
+  test("AI_PROVIDERS_LIVE=1 builds the real adapters; with no keys they refuse (503) before sending anything; the old flag does nothing", async () => {
+    const p = createStudioProviders({ AI_PROVIDERS_LIVE: "1" });
     assert.equal(p.stub, false);
-    for (const f of [() => p.generate({}), () => p.synthesize({}), () => p.stage({})]) {
-      await assert.rejects(f, (e) => e.code === "provider_not_wired" && e.status === 503);
+    for (const f of [() => p.generate({}), () => p.synthesize({ voice: { providerVoice: "Kore" } }), () => p.stage({ image: { bytes: Buffer.alloc(4), mime: "image/png" } })]) {
+      await assert.rejects(f, (e) => e.code === "provider_not_configured" && e.status === 503);
     }
     assert.equal(createStudioProviders({}).stub, true);
+    assert.equal(createStudioProviders({ VIDEO_STUDIO_LIVE: "1" }).stub, true); // retired flag: stubs, never a paid call
   });
   test("silent WAV is a valid header", () => {
     const w = silentWav(2);
@@ -167,7 +168,7 @@ describe("/api/video-studio: access, script, check", () => {
     assert.equal(g.statusCode, 403); assert.equal(g.body.code, "owner_only");
     assert.equal((await call(deps, { action: "nope" })).body.code, "bad_action");
   });
-  test("options: voices, EN/ES, rooms, rules, labels; no price or provider detail", async () => {
+  test("options: voices, EN/ES, rooms, rules, labels, credit prices; no dollar cost or provider detail", async () => {
     const { deps } = studioDeps();
     const r = await call(deps, { action: "options" });
     assert.equal(r.statusCode, 200);
@@ -175,7 +176,7 @@ describe("/api/video-studio: access, script, check", () => {
     assert.equal(r.body.labels.staged.en, "Virtually staged");
     assert.equal(r.body.caps.voiceover, null); // owner: uncapped
     assert.equal(r.body.stub, true);
-    assert.doesNotMatch(JSON.stringify(r.body), /providerVoice|Zephyr|Kore|credits/);
+    assert.doesNotMatch(JSON.stringify(r.body), /providerVoice|Zephyr|Kore|\$\d|cost_usd|usd/i); // credits are shown; dollar costs and vendor voice names never
   });
   test("sample is labeled; template script from typed listing facts; edited script check", async () => {
     const { deps } = studioDeps();
@@ -280,10 +281,10 @@ describe("/api/video-studio: voiceover", () => {
     assert.equal(a.deps.providers.calls.tts, 0);
     assert.equal(a.redis.kv.get([...a.redis.kv.keys()].find((k) => k.startsWith("vstudio:voiceover:"))), "0");
   });
-  test("live flag with nothing wired: 503, allowance returned, no stub fallback", async () => {
-    const a = studioDeps({ providers: createStudioProviders({ VIDEO_STUDIO_LIVE: "1" }), allowAgents: true });
+  test("live flag with no API keys: 503, allowance returned, no stub fallback", async () => {
+    const a = studioDeps({ providers: createStudioProviders({ AI_PROVIDERS_LIVE: "1" }), allowAgents: true });
     const r = await call(a.deps, vo(), { token: guestToken() });
-    assert.equal(r.statusCode, 503); assert.equal(r.body.code, "provider_not_wired");
+    assert.equal(r.statusCode, 503); assert.equal(r.body.code, "provider_not_configured");
   });
 });
 

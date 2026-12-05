@@ -40,7 +40,7 @@
 
 ## Provider interface (all stubs by default)
 
-`lib/video-studio-providers.js`: `generate` (script, Claude), `synthesize` (TTS), `stage` (image edit). `VIDEO_STUDIO_LIVE=1` swaps in "not connected" providers that return 503, so flipping the flag early can't spend money.
+`lib/video-studio-providers.js`: `generate` (script, Claude), `synthesize` (TTS), `stage` (image edit). `AI_PROVIDERS_LIVE=1` swaps in the real providers (see docs/AI_PROVIDERS.md); without it the free stubs run. (The old `VIDEO_STUDIO_LIVE` flag is retired and does nothing.)
 
 Suggested real wiring:
 - **TTS:** Gemini 4 Live / Gemini TTS with a *prebuilt* voice: `speech_config.voice_config.prebuilt_voice_config.voice_name = voice.providerVoice`, `language_code = en-US | es-US`. (No `voice_...` replicated voices, no designed voices.) Cost to confirm on Google's pricing page before wiring.

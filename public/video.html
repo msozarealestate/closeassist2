@@ -275,6 +275,19 @@
       <p class="hint" id="slateHint" data-t="slateHint">Ends the video with your headshot, logo, colors, phone, and website from the My brand tab.</p>
     </div>
 
+    <div class="card hidden" id="priceCard">
+      <div class="addon-head"><b data-t="priceTitle">Prices</b></div>
+      <p class="hint" id="priceCarte"></p>
+      <div id="packList"></div>
+      <div id="packUse" class="hidden" style="margin-top:10px">
+        <label class="h" for="packSel" data-t="packUse">Pay with</label>
+        <select id="packSel"></select>
+        <p class="hint" id="packLeft"></p>
+      </div>
+      <p class="hint" id="packNote"></p>
+      <p class="err" id="packErr"></p>
+    </div>
+
     <div class="card" id="fpCard">
       <div class="addon-head"><b data-t="fpTitle">Floor-plan walkthrough</b> <span class="pill" data-t="soon">Coming soon</span></div>
       <p class="hint" data-t="fpHint">A short walkthrough made from a floor plan. This slot isn’t active yet: nothing you choose here is uploaded or saved.</p>
@@ -518,6 +531,23 @@
   function ls(k) { try { return localStorage.getItem(k) || ""; } catch (e) { return ""; } }
   function lsSet(k, v) { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch (e) {} }
   var lang = ls("ca-lang") === "es" ? "es" : "en";
+  Object.assign(T.en, {
+    priceTitle:"Prices", packUse:"Pay with", packCredits:"credits", packBuy:"Buy this pack", packNone:"Credits, item by item",
+    priceCarte:"One by one: AI voiceover {vo} credit, each staged photo {st}, AI captions {cp}. Video length uses the credits shown above. Story cards, the ZIP, and the share page are free.",
+    packLine:"{sec}-second pack: {cr} credits. Includes {clips} clips of up to 15 seconds, {vo} voiceovers, {ph} staged photos, captions, cards.",
+    packLeft:"Left in this pack: {sec} seconds of video, {vo} voiceovers, {ph} staged photos, {cp} captions.",
+    packDemo:"Packs open when the real AI is switched on. Today the voiceover and staging are demos and cost nothing.",
+    packBought:"Pack bought. It is selected below.", packWait:"Buying…"
+  });
+  Object.assign(T.es, {
+    priceTitle:"Precios", packUse:"Pagar con", packCredits:"créditos", packBuy:"Comprar este paquete", packNone:"Créditos, artículo por artículo",
+    priceCarte:"Uno por uno: voz con IA {vo} crédito, cada foto amueblada {st}, captions con IA {cp}. El video usa los créditos que se muestran arriba. Las tarjetas, el ZIP y la página para compartir son gratis.",
+    packLine:"Paquete de {sec} segundos: {cr} créditos. Incluye {clips} clips de hasta 15 segundos, {vo} voces, {ph} fotos amuebladas, captions, tarjetas.",
+    packLeft:"Quedan en este paquete: {sec} segundos de video, {vo} voces, {ph} fotos amuebladas, {cp} captions.",
+    packDemo:"Los paquetes abren cuando se enciende la IA real. Hoy la voz y el amueblado son demos y no cuestan nada.",
+    packBought:"Paquete comprado. Quedó seleccionado abajo.", packWait:"Comprando…"
+  });
+  function fmt(k, o) { return t(k).replace(/\{(\w+)\}/g, function (m, n) { return o[n] != null ? o[n] : m; }); }
   function t(k) { return (T[lang] && T[lang][k]) || T.en[k] || k; }
   var $ = function (id) { return document.getElementById(id); };
   var TOKEN = ls("closeassist-token");
@@ -791,6 +821,7 @@
       acknowledgements: { no_property_changes: $("noChanges").checked, ai_disclosure: $("disclose").checked, people_consent: $("people").checked && $("consent").checked }
     };
     var st = studioPayload(); if (st) body.studio = st;
+    if (activePack) body.pack_id = activePack;
     var json = JSON.stringify(body);
     if (json.length > MAX_PAYLOAD) { $("err").textContent = t("payload"); return; }
     $("go").disabled = true; $("go").textContent = t("working");
@@ -821,7 +852,9 @@
 
   // ---------- Add-ons: voiceover + staging ----------
   var API_STUDIO = "/api/video-studio", voReceipt = null, voAudioUrl = "", lastMeta = null, studioOpts = null, checkTimer = null, voLangPicked = false;
+  var activePack = "";
   function studio(body) {
+    if (activePack && /^(voiceover|stage|captions)$/.test(body.action)) body.pack_id = activePack;
     return fetch(API_STUDIO, { method: "POST", headers: headers(), body: JSON.stringify(body) })
       .then(function (res) { return res.json().catch(function () { return {}; }).then(function (b) { return { res: res, b: b }; }); });
   }
@@ -942,8 +975,51 @@
     if (!lastMeta) return;
     var a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(lastMeta, null, 2)], { type: "application/json" })); a.download = "listing-video-export-info.json"; document.body.appendChild(a); a.click(); a.remove();
   };
+  // ---- prices and listing packs ----
+  function renderPricing() {
+    var pr = studioOpts && studioOpts.pricing; if (!pr) return;
+    $("priceCard").classList.remove("hidden");
+    $("priceCarte").textContent = fmt("priceCarte", { vo: pr.a_la_carte.voiceover, st: pr.a_la_carte.staged_photo, cp: pr.a_la_carte.captions });
+    var list = $("packList"); list.innerHTML = "";
+    var packs = (studioOpts.packs || []);
+    var canBuy = studioOpts.live && studioOpts.packs; // owner has no packs; stubs cost nothing
+    pr.packs.forEach(function (k) {
+      var row = document.createElement("div"); row.className = "actions"; row.style.alignItems = "center";
+      var txt = document.createElement("span"); txt.textContent = fmt("packLine", { sec: k.seconds, cr: k.credits, clips: k.clips, vo: k.includes.voiceovers, ph: k.includes.staged_photos });
+      row.appendChild(txt);
+      if (canBuy) {
+        var b = document.createElement("button"); b.type = "button"; b.className = "sec"; b.textContent = t("packBuy");
+        b.onclick = function () { buyPackTier(k.id, b); };
+        row.appendChild(b);
+      }
+      list.appendChild(row);
+    });
+    $("packNote").textContent = studioOpts.live ? "" : t("packDemo");
+    var sel = $("packSel"), cur = activePack; sel.innerHTML = "";
+    var o0 = document.createElement("option"); o0.value = ""; o0.textContent = t("packNone"); sel.appendChild(o0);
+    packs.filter(function (p) { return !p.expired; }).forEach(function (p) {
+      var o = document.createElement("option"); o.value = p.id; o.textContent = p.seconds + " s — " + p.remaining.video_seconds + " s"; sel.appendChild(o);
+    });
+    sel.value = packs.some(function (p) { return p.id === cur && !p.expired; }) ? cur : ""; activePack = sel.value;
+    $("packUse").classList.toggle("hidden", !packs.length);
+    showPackLeft();
+  }
+  function showPackLeft() {
+    var p = ((studioOpts && studioOpts.packs) || []).filter(function (x) { return x.id === activePack; })[0];
+    $("packLeft").textContent = p ? fmt("packLeft", { sec: p.remaining.video_seconds, vo: p.remaining.voiceover, ph: p.remaining.staging, cp: p.remaining.captions }) : "";
+  }
+  $("packSel").onchange = function () { activePack = $("packSel").value; showPackLeft(); };
+  function buyPackTier(tier, btn) {
+    $("packErr").textContent = ""; btn.disabled = true; var old = btn.textContent; btn.textContent = t("packWait");
+    studio({ action: "pack_buy", tier: tier }).then(function (r) {
+      btn.disabled = false; btn.textContent = old;
+      if (handleAuth(r.res, r.b)) return;
+      if (!r.res.ok) { $("packErr").textContent = (r.b && r.b.error) || ("Error " + r.res.status); return; }
+      activePack = r.b.pack.id; loadOptions().then(function () { $("packNote").textContent = t("packBought"); });
+    }).catch(function () { btn.disabled = false; btn.textContent = old; $("packErr").textContent = t("network"); });
+  }
   function loadOptions() {
-    studio({ action: "options" }).then(function (r) { if (r.res.ok) { studioOpts = r.b; fillOptions(); } }).catch(function () {});
+    return studio({ action: "options" }).then(function (r) { if (r.res.ok) { studioOpts = r.b; fillOptions(); renderPricing(); } }).catch(function () {});
   }
 
 

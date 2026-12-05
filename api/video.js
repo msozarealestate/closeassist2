@@ -4,7 +4,8 @@
 // Validates, reserves the estimated cost against the persisted spend guard,
 // starts Gemini Omni 1.2 Flash in background mode, saves a job record, and
 // returns 202 { job_id } right away. The browser polls /api/video-job.
-import { estimateCents, guardLimits, JOB_TTL_SECONDS, MODEL_ID } from "../lib/video-config.js";
+import { estimateCents, guardLimits, JOB_TTL_SECONDS } from "../lib/video-config.js";
+import { videoModel } from "../lib/ai-models.js";
 import { validateVideoRequest, ValidationError } from "../lib/video-validate.js";
 import { resolveStudio, PlanError } from "../lib/video-export.js";
 import { getBranding } from "../lib/video-branding.js";
@@ -14,8 +15,9 @@ import { STORAGE_NOT_CONFIGURED, saveJob } from "../lib/video-store.js";
 import { setCors, gateVideo, defaultDeps, publicJob, isOwnerRequest } from "../lib/video-http.js";
 import { finishJob } from "../lib/video-finish.js";
 import { displayCredits } from "../lib/video-config.js";
-import { billingStorageConfig, debit, refundDebit, getBalanceTenths } from "../lib/billing-store.js";
-import { creditsToTenths, tenthsToCredits } from "../lib/billing-config.js";
+import { billingStorageConfig, getBalanceTenths } from "../lib/billing-store.js";
+import { tenthsToCredits } from "../lib/billing-config.js";
+import { chargeVideo, refundVideo, PackError } from "../lib/video-pricing.js";
 import { accountStatus } from "../lib/accounts-store.js";
 
 export const config = { maxDuration: 60 };
@@ -34,9 +36,10 @@ export function createVideoHandler(deps) {
       return res.status(503).json({ error: "GEMINI_API_KEY is not set on the server. Nothing was sent or charged.", code: "provider_not_configured" });
     }
 
-    let input, studio = null;
+    let input, studio = null, packId;
     try {
       const body = typeof req.body === "string" ? JSON.parse(req.body) : (req.body || {});
+      packId = body.pack_id ? String(body.pack_id).slice(0, 64) : undefined; // a bought listing pack pays for this render
       input = validateVideoRequest(body);
       // Optional add-ons (AI voiceover, virtually staged photos). Receipts from
       // /api/video-studio are verified; staged photos must be the exact staged pictures.
@@ -65,9 +68,9 @@ export function createVideoHandler(deps) {
       if (account.startsWith("u_") && (await accountStatus(redis, account)) !== "active") {
         return res.status(403).json({ error: "This account is not active. Contact the owner.", code: "account_not_active" });
       }
-      const neededTenths = creditsToTenths(displayCredits(input.duration));
-      const paid = await debit(redis, account, neededTenths, "video", id, now);
-      if (!paid.ok) {
+      try { billing = await chargeVideo(redis, { account, duration: input.duration, id, packId, now }); }
+      catch (err) { if (err instanceof PackError) return res.status(err.status).json({ error: err.message, code: err.code }); throw err; }
+      if (!billing) {
         const balance = await getBalanceTenths(redis, account);
         return res.status(402).json({
           error: `Not enough credits for a ${input.duration}s video — it costs ${displayCredits(input.duration)} credits and your balance is ${tenthsToCredits(balance)}. Buy a credit pack to keep going.`,
@@ -76,14 +79,13 @@ export function createVideoHandler(deps) {
           neededCredits: displayCredits(input.duration),
         });
       }
-      billing = { account, tenths: neededTenths };
     }
 
     let reservation;
     try {
       reservation = await guard.reserve({ account, member: id, estimateCents: cents, now, ...guardLimits(deps.env) });
     } catch (err) {
-      if (billing) await refundDebit(redis, account, id, deps.now()).catch(() => {});
+      if (billing) await refundVideo(redis, billing, id, deps.now()).catch(() => {});
       if (err instanceof GuardError) return res.status(err.status).json({ error: err.message, code: err.code });
       return res.status(503).json({ error: "Video storage is unreachable right now. Nothing was sent or charged.", code: "storage_error" });
     }
@@ -97,7 +99,7 @@ export function createVideoHandler(deps) {
       if (started.status === "failed" || started.status === "cancelled") throw new Error(started.error || "Gemini refused the request.");
     } catch (err) {
       await guard.release(reservation).catch(() => {});
-      if (billing) await refundDebit(redis, account, id, deps.now()).catch(() => {});
+      if (billing) await refundVideo(redis, billing, id, deps.now()).catch(() => {});
       return res.status(502).json({
         error: `The video service did not start the clip: ${err.message}. ${billing ? "Your credits were refunded." : "Your daily budget was refunded."}`,
         code: "provider_failed", refunded: true,
@@ -105,7 +107,7 @@ export function createVideoHandler(deps) {
     }
 
     const job = {
-      id, account, ...(billing ? { billing } : {}), model: MODEL_ID, providerId: started.id, status: "running",
+      id, account, ...(billing ? { billing } : {}), model: videoModel(deps.env), providerId: started.id, status: "running",
       duration: input.duration, ratio: input.ratio, resolution: input.resolution,
       hasPeople: input.hasPeople, acknowledgements: input.acknowledgements,
       prompt: input.prompt.slice(0, 2000), imageCount: input.images.length,
@@ -116,7 +118,7 @@ export function createVideoHandler(deps) {
     try {
       await saveJob(redis, job, JOB_TTL_SECONDS);
       // Rare: Gemini returned the finished video inline already.
-      if (started.status === "succeeded") await finishJob({ job, result: started, redis, guard, deps, cfg });
+      if (started.status === "succeeded") await finishJob({ job, result: started, redis, guard, deps, cfg, compose: false }); // finishing runs on the next poll (this route is capped at 60s)
     } catch (err) {
       return res.status(500).json({ error: `The clip started but could not be saved: ${err.message}`, code: "storage_error", job_id: id });
     }

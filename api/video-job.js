@@ -6,9 +6,10 @@ import { JOB_EXPIRE_MS, JOB_TTL_SECONDS } from "../lib/video-config.js";
 import { createGuard } from "../lib/video-guard.js";
 import { STORAGE_NOT_CONFIGURED, loadJob, saveJob } from "../lib/video-store.js";
 import { setCors, gateVideo, defaultDeps, publicJob, isOwnerRequest } from "../lib/video-http.js";
-import { finishJob } from "../lib/video-finish.js";
+import { finishJob, composeIfNeeded, needsCompose, MAX_COMPOSE_ATTEMPTS } from "../lib/video-finish.js";
 
-export const config = { maxDuration: 120 };
+// 300s: the finishing step (ffmpeg in a Vercel Sandbox) runs inside a poll.
+export const config = { maxDuration: 300 };
 
 const TERMINAL = new Set(["succeeded", "failed", "cancelled", "expired"]);
 
@@ -30,7 +31,15 @@ export function createVideoJobHandler(deps) {
     const redis = deps.makeRedis(cfg);
     let job = await loadJob(redis, id);
     if (!job || job.account !== account) return res.status(404).json({ error: "No such video job.", code: "not_found" });
-    if (TERMINAL.has(job.status)) return res.status(200).json(publicJob(job, { owner: ownerView }));
+    if (TERMINAL.has(job.status)) {
+      // A finished render whose finishing step has not produced the final file yet (not switched on, or it failed): retry it.
+      const retry = job.status === "succeeded" && deps.composer && deps.composer.live && needsCompose(job) && (job.studio.compose_attempts || 0) < MAX_COMPOSE_ATTEMPTS;
+      if (!retry) return res.status(200).json(publicJob(job, { owner: ownerView }));
+      if (!(await redis.setNx(`lv:lock:${id}`, "1", 300))) return res.status(200).json(publicJob(job, { owner: ownerView }));
+      try { job = await composeIfNeeded({ job, redis, deps, cfg }); }
+      finally { await redis.del(`lv:lock:${id}`).catch(() => {}); }
+      return res.status(200).json(publicJob(job, { owner: ownerView }));
+    }
 
     const now = deps.now();
     if (now - job.createdAt > JOB_EXPIRE_MS) {
@@ -43,7 +52,7 @@ export function createVideoJobHandler(deps) {
     }
 
     // One finisher at a time, so two polls never double-upload or double-refund.
-    if (!(await redis.setNx(`lv:lock:${id}`, "1", 120))) return res.status(200).json(publicJob(job, { owner: ownerView }));
+    if (!(await redis.setNx(`lv:lock:${id}`, "1", 300))) return res.status(200).json(publicJob(job, { owner: ownerView }));
     try {
       let result;
       try {

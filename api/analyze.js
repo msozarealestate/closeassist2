@@ -3,10 +3,11 @@
 // asks Claude to compare and rank the offers, returns the analysis.
 
 import Anthropic from "@anthropic-ai/sdk";
+import { textModel, claudeExtras, claudeClientOptions } from "../lib/ai-models.js";
 
 export const config = { maxDuration: 60 };
 
-const MODEL = process.env.MODEL || "claude-sonnet-4-6";
+const MODEL = textModel();
 
 const SYSTEM = `You are an expert listing-side real estate advisor helping an agent decide which offer to present to their SELLER client.
 
@@ -139,10 +140,11 @@ export default async function handler(req, res) {
       (priorities ? `What the client cares about most: ${priorities}\n\n` : "") +
       usable.map((o) => `OFFER ${o.label} (${o.name}):\n${o.text.slice(0, 16000)}`).join("\n\n----\n\n");
 
-    const anthropic = new Anthropic({ apiKey });
+    const anthropic = new Anthropic(claudeClientOptions(apiKey));
     const msg = await anthropic.messages.create({
       model: MODEL,
       max_tokens: 3000,
+      ...claudeExtras(MODEL),
       system: SYSTEM + langInstruct,
       messages: [{ role: "user", content: body }],
     });

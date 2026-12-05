@@ -87,3 +87,14 @@ export function mockRes() {
   res.end = () => res;
   return res;
 }
+
+// 24 kHz mono 16-bit WAV, like the TTS reply.
+export function wavOf(seconds, { rate = 24000, header = "exact" } = {}) {
+  const n = Math.round(rate * seconds) * 2;
+  const b = Buffer.alloc(44 + n);
+  b.write("RIFF", 0); b.writeUInt32LE(36 + n, 4); b.write("WAVE", 8); b.write("fmt ", 12);
+  b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(rate, 24); b.writeUInt32LE(rate * 2, 28);
+  b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write("data", 36);
+  b.writeUInt32LE(header === "zero" ? 0 : n, 40);
+  return b;
+}
