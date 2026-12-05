@@ -132,5 +132,6 @@ Names only (see `.env.example`):
 | Mobile app | 🟡 | responsive web |
 | Email/calendar sync, IDX website, marketing emails | ⏭ | |
 | Deal pipeline | 🟡 | stages here; full deals in Contract-to-Close (PR #4) |
+| Property snapshot per lead (value, history, next step) | ✅ | stacked PR: `docs/LEAD_SNAPSHOT.md`; MLS data waits on the MRED token |
 | Two-way FUB sync | 🟡 | opt-in, on open / Sync now |
 | Audit log of who changed what | 🟡 | timeline per person; no global audit log |

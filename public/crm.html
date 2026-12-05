@@ -83,7 +83,18 @@
   .linkbox { background:#f7f2ea; border-radius:10px; padding:8px 10px; font-size:12.5px; word-break:break-all; margin-top:6px; }
   .logrow { background:#f7f2ea; border-radius:10px; padding:10px; margin-top:8px; }
   .notice { background:#eef6f3; border:1px solid #cfe6de; color:#24584b; border-radius:12px; padding:9px 12px; font-size:13px; line-height:1.45; margin-bottom:12px; }
-  @media (max-width:860px) { .layout, .pgrid { grid-template-columns:1fr; } table.ppl .hm { display:none; } }
+  .snapbadge { display:inline-block; margin-top:3px; font-size:11px; font-weight:800; border-radius:999px; padding:1px 8px; white-space:nowrap; background:#eee9e1; color:#7a6d5e; }
+  .snapbadge.cma { background:#e3f2ee; color:var(--moss); } .snapbadge.agent { background:#e7eef7; color:#335a8a; } .snapbadge.sold, .snapbadge.hist { background:#f1ece4; color:#6d6052; }
+  .snap { border:1.5px solid #cfe6de; background:linear-gradient(180deg,#f6fbf9,#fff 60%); }
+  .snap h2 { margin:0; } .snapgrid { display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-top:10px; align-items:start; }
+  .snapbox { background:#fff; border:1px solid var(--line); border-radius:12px; padding:10px 12px; }
+  .snapbox h4 { margin:0 0 6px; font-size:12px; letter-spacing:.05em; text-transform:uppercase; color:var(--faint); }
+  .est { font-size:22px; font-weight:800; font-family:'Fraunces',serif; margin:2px 0; } .estl { font-size:12.5px; font-weight:700; color:var(--moss); }
+  .nodata { background:#fff6e5; border:1px solid #f0d49a; color:#6b4b00; border-radius:10px; padding:8px 10px; font-size:13px; line-height:1.45; }
+  .hl { font-size:13.5px; padding:5px 0; border-bottom:1px solid #f1ebe1; } .hl:last-child { border:0; } .src { display:inline-block; font-size:10px; font-weight:800; border-radius:6px; padding:1px 5px; margin-right:5px; background:#e3f2ee; color:var(--moss); } .src.you { background:#e7eef7; color:#335a8a; }
+  .stepbox { white-space:pre-wrap; font-size:14px; line-height:1.5; }
+  .know { margin-top:10px; } .know summary { cursor:pointer; font-weight:700; font-size:13px; } .kgrid { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin-top:8px; }
+  @media (max-width:860px) { .snapgrid, .kgrid { grid-template-columns:1fr 1fr; } .layout, .pgrid { grid-template-columns:1fr; } table.ppl .hm { display:none; } }
 </style>
 </head>
 <body>
@@ -152,6 +163,17 @@
           <div class="row" style="margin-top:6px"><button class="btn moss sm" id="logSave" data-t="logSave">Log it</button><button class="btn sm" id="logCancel" data-t="cancel">Cancel</button></div>
         </div>
         <p class="err" id="pErr"></p>
+      </div>
+      <div class="card snap hidden" id="snapCard">
+        <div class="row spread"><div><h2 data-t="snapT">Lead snapshot</h2><div class="muted" id="snapSub"></div></div><div class="row"><button class="btn sm moss" id="snapRegen" data-t="snapRegen">Regenerate</button></div></div>
+        <div id="snapSample" class="samplebar hidden" style="margin:8px 0 0" data-t="snapSample">SAMPLE — made-up demo data</div>
+        <div class="snapgrid"><div id="snapLeft"></div><div id="snapRight"></div></div>
+        <details class="know" id="know"><summary data-t="knowT">Add what you know about this home</summary>
+          <p class="hint" data-t="knowHint"></p>
+          <div class="kgrid" id="kGrid"></div>
+          <div class="row" style="margin-top:8px"><button class="btn sm moss" id="knowSave" data-t="knowSave">Save and regenerate</button><span class="ok" id="knowMsg"></span></div>
+        </details>
+        <p class="err" id="snapErr"></p>
       </div>
       <div class="pgrid">
         <div>
@@ -333,6 +355,32 @@
       needLogin: "Primero inicia sesión en CloseAssist y vuelve aquí.", guest: "El CRM requiere iniciar sesión como agente o dueño (las sesiones de invitado no guardan prospectos).", openApp: "Abrir CloseAssist", working: "Trabajando…", ownerLbl: "Dueño / Broker", me: "Sesión: {a}", unassigned: "Cola del dueño"
     }
   };
+  Object.assign(T.en, {
+    snapT: "Lead snapshot", snapRegen: "Regenerate", snapSample: "SAMPLE — made-up demo data, not a real property", snapHome: "Their home", snapVisited: "Open house they visited",
+    snapUpdated: "Updated {when}", vEstimate: "Value", vHistory: "Price & listing history", vNext: "Suggested next step", est_cma: "Comp-based estimate", est_agent: "Your estimate",
+    estCma: "From {n} nearby sales · {c} confidence · not an appraisal", conf_high: "high", conf_medium: "medium", conf_low: "low", estAgent: "Entered by you", noEst: "No estimate yet.",
+    noMls: "No MLS data yet", mls_off: "MRED isn't connected yet, so there's nothing to look up. Add what you know below.", mls_no_match: "This address isn't in the synced MLS data.", mls_no_zip: "Add a ZIP code to the address so we know where to look.", mls_zip_not_synced: "This ZIP isn't synced yet.", mls_no_address: "Add a street number and name to the address.",
+    noHist: "Nothing on file.", srcMls: "MLS", srcYou: "You", hSold: "Sold {p}{d}", hDom: "{n} days on market", hListed: "Listed at {o}, then {l}", hListedOnly: "List price {l}", hOrig: "Original list price {o}", hAsOf: "as of {d}", hStatus: "{s}",
+    st_sold: "Sold", st_active: "Active", st_pending: "Pending", st_expired: "Off market", ev_sold: "Sold", ev_listed: "Listed", ev_price_change: "Price change", ev_note: "Note",
+    nsAi: "Written by Claude", nsTpl: "Template", nsNone: "Nothing is sent. Copy it and send it yourself.", nsNoKey: "AI isn't set up, so this is the template.", nsCap: "Daily AI limit reached — template shown.", nsRej: "The AI wording added something not in the data, so the template is shown.", nsNoConsent: "No contact consent — hold outreach.",
+    copyStep: "Copy step", copyMsg: "Copy message", asTask: "Add as task", useTpl: "Template wording", msgLbl: "Message you could send", snapTaskTitle: "Send the snapshot follow-up", snapRefreshed: "Updated.",
+    knowT: "Add what you know about this home", knowHint: "Only numbers you type here are used, and they're labeled “You”. Leave blank what you don't know.", knowSave: "Save and regenerate",
+    k_sqft: "Sq ft", k_beds: "Beds", k_baths: "Baths", k_yearBuilt: "Year built", k_estLow: "Your value (low)", k_estHigh: "Your value (high)", k_lastSoldPrice: "Last sold price", k_lastSoldDate: "Last sold date",
+    bdgNone: "No MLS data yet", bdgYou: "You: {a}–{b}", bdgSold: "Sold {a}", bdgHist: "MLS history",
+  });
+  Object.assign(T.es, {
+    snapT: "Resumen del prospecto", snapRegen: "Regenerar", snapSample: "MUESTRA — datos de demostración, no es una propiedad real", snapHome: "Su casa", snapVisited: "Casa abierta que visitó",
+    snapUpdated: "Actualizado {when}", vEstimate: "Valor", vHistory: "Historial de precio y listado", vNext: "Siguiente paso sugerido", est_cma: "Estimado con comparables", est_agent: "Tu estimado",
+    estCma: "De {n} ventas cercanas · confianza {c} · no es un avalúo", conf_high: "alta", conf_medium: "media", conf_low: "baja", estAgent: "Lo escribiste tú", noEst: "Aún no hay estimado.",
+    noMls: "Aún no hay datos del MLS", mls_off: "MRED aún no está conectado, así que no hay nada que consultar. Agrega lo que sepas abajo.", mls_no_match: "Esta dirección no está en los datos del MLS sincronizados.", mls_no_zip: "Agrega el código postal a la dirección para saber dónde buscar.", mls_zip_not_synced: "Este código postal aún no está sincronizado.", mls_no_address: "Agrega número y nombre de calle a la dirección.",
+    noHist: "Nada registrado.", srcMls: "MLS", srcYou: "Tú", hSold: "Vendida en {p}{d}", hDom: "{n} días en el mercado", hListed: "Listada en {o}, luego {l}", hListedOnly: "Precio de lista {l}", hOrig: "Precio de lista original {o}", hAsOf: "al {d}", hStatus: "{s}",
+    st_sold: "Vendida", st_active: "Activa", st_pending: "Pendiente", st_expired: "Fuera del mercado", ev_sold: "Vendida", ev_listed: "Listada", ev_price_change: "Cambio de precio", ev_note: "Nota",
+    nsAi: "Escrito por Claude", nsTpl: "Plantilla", nsNone: "No se envía nada. Cópialo y envíalo tú.", nsNoKey: "La IA no está configurada; se muestra la plantilla.", nsCap: "Límite diario de IA alcanzado — se muestra la plantilla.", nsRej: "La IA agregó algo que no está en los datos; se muestra la plantilla.", nsNoConsent: "Sin consentimiento de contacto — no lo contactes.",
+    copyStep: "Copiar paso", copyMsg: "Copiar mensaje", asTask: "Crear tarea", useTpl: "Redacción de plantilla", msgLbl: "Mensaje que podrías enviar", snapTaskTitle: "Enviar el seguimiento del resumen", snapRefreshed: "Actualizado.",
+    knowT: "Agrega lo que sepas de esta casa", knowHint: "Solo se usan los números que escribas aquí, y se marcan como “Tú”. Deja en blanco lo que no sepas.", knowSave: "Guardar y regenerar",
+    k_sqft: "Pies²", k_beds: "Recámaras", k_baths: "Baños", k_yearBuilt: "Año de construcción", k_estLow: "Tu valor (mínimo)", k_estHigh: "Tu valor (máximo)", k_lastSoldPrice: "Último precio de venta", k_lastSoldDate: "Fecha de última venta",
+    bdgNone: "Aún sin datos del MLS", bdgYou: "Tú: {a}–{b}", bdgSold: "Vendida {a}", bdgHist: "Historial MLS",
+  });
   var STAGE_ES = { Lead: "Prospecto", Active: "Activo", "Under Contract": "Bajo contrato", Closed: "Cerrado", "Past Client": "Cliente anterior", Nurture: "Seguimiento", Trash: "Descartado" };
   function t(k, v) { var s = (T[lang] && T[lang][k]) || T.en[k] || k; if (v) Object.keys(v).forEach(function (x) { s = s.split("{" + x + "}").join(v[x]); }); return s; }
   function L(o) { return o ? (o[lang] || o.en || "") : ""; }
@@ -424,7 +472,7 @@
     $("pHead").innerHTML = "<tr>" + (own ? "<th><input type='checkbox' id='selAll' /></th>" : "") + "<th>" + esc(t("h_name")) + "</th><th>" + esc(t("h_stage")) + "</th><th class='hm'>" + esc(t("h_source")) + "</th><th class='hm'>" + esc(t("h_tags")) + "</th><th>" + esc(t("h_last")) + "</th><th>" + esc(t("h_next")) + "</th>" + (own ? "<th>" + esc(t("h_agent")) + "</th>" : "") + "</tr>";
     $("pBody").innerHTML = PEOPLE.map(function (p) {
       var nt = p.overdue ? "<span class='od'>" + esc(t("overdue")) + "</span>" : p.dueToday ? "<span class='dt'>" + esc(t("dueToday")) + "</span>" : p.nextTask ? esc(fmtDay(p.nextTask)) : "<span class='muted'>—</span>";
-      return "<tr class='p' data-id='" + esc(p.id) + "'>" + (own ? "<td><input type='checkbox' data-sel='" + esc(p.id) + "' /></td>" : "") + "<td><div class='nm'>" + esc(p.name) + "</div><div class='muted'>" + esc(fmtPhone(p.phones[0] || "") || p.emails[0] || "") + "</div></td><td><span class='pill st-" + esc(p.stage) + "'>" + esc(stL(p.stage)) + "</span></td><td class='hm muted'>" + esc(p.source) + "</td><td class='hm'>" + p.tags.slice(0, 3).map(function (g) { return "<span class='tag" + (g === "SAMPLE" ? " sample" : "") + "'>" + esc(g) + "</span>"; }).join("") + "</td><td class='muted'>" + esc(ago(p.lastContactAt)) + "</td><td>" + nt + "</td>" + (own ? "<td class='muted'>" + esc(agentName(p.owner)) + "</td>" : "") + "</tr>";
+      return "<tr class='p' data-id='" + esc(p.id) + "'>" + (own ? "<td><input type='checkbox' data-sel='" + esc(p.id) + "' /></td>" : "") + "<td><div class='nm'>" + esc(p.name) + "</div><div class='muted'>" + esc(fmtPhone(p.phones[0] || "") || p.emails[0] || "") + "</div>" + snapBadge(p) + "</td><td><span class='pill st-" + esc(p.stage) + "'>" + esc(stL(p.stage)) + "</span></td><td class='hm muted'>" + esc(p.source) + "</td><td class='hm'>" + p.tags.slice(0, 3).map(function (g) { return "<span class='tag" + (g === "SAMPLE" ? " sample" : "") + "'>" + esc(g) + "</span>"; }).join("") + "</td><td class='muted'>" + esc(ago(p.lastContactAt)) + "</td><td>" + nt + "</td>" + (own ? "<td class='muted'>" + esc(agentName(p.owner)) + "</td>" : "") + "</tr>";
     }).join("");
     $("pCount").textContent = t("count", { n: PEOPLE.length, t: j.all });
     updBulk();
@@ -476,10 +524,87 @@
     if (p.consent === undefined && (p.tags || []).indexOf("No contact consent") >= 0) c += "<div class='od' style='width:100%'>" + esc(t("noConsent")) + "</div>";
     $("pContact").innerHTML = c;
     $("pForm").innerHTML = formHtml(p, "pf_");
-    renderTasks(); renderTl();
+    renderTasks(); renderTl(); loadSnap();
     $("planSel").innerHTML = B.plans.map(function (pl) { return "<option value='" + esc(pl.id) + "'>" + esc(L(pl.name)) + " (" + pl.steps.length + ")</option>"; }).join("");
     $("drOut").classList.add("hidden"); $("drCh").value = "text";
   }
+  // ---------- lead snapshot card ----------
+  var SNAP = null, PROP = {};
+  function usd(n) { return "$" + Math.round(n).toLocaleString("en-US"); }
+  function usdK(n) { return n >= 1e6 ? "$" + (Math.round(n / 1e5) / 10) + "M" : "$" + Math.round(n / 1000) + "k"; }
+  function ymd(iso) { if (!iso) return ""; var d = new Date(iso.length > 10 ? iso : iso + "T12:00:00"); return isNaN(d) ? iso : d.toLocaleDateString(lang === "es" ? "es-US" : "en-US", { month: "short", day: "numeric", year: "numeric" }); }
+  function hasAddr(p) { return !!(String(p.address || "").trim() || /^Open House – /.test(p.source || "")); }
+  function snapBadge(p) {
+    if (!p.hasAddress) return "";
+    var s = p.snap; if (!s) return "";
+    var tx, cl = s.k, tip = "";
+    if (s.k === "cma") { tx = "≈ " + usdK(s.a) + "–" + usdK(s.b); tip = t("est_cma"); }
+    else if (s.k === "agent") { tx = t("bdgYou", { a: usdK(s.a), b: usdK(s.b) }); tip = t("estAgent"); }
+    else if (s.k === "sold") tx = t("bdgSold", { a: usdK(s.a) });
+    else if (s.k === "hist") tx = t("bdgHist");
+    else { tx = t("bdgNone"); cl = "none"; }
+    return "<div><span class='snapbadge " + esc(cl) + "' title='" + esc(tip) + "'>" + esc(tx) + "</span></div>";
+  }
+  function histLine(h) {
+    var chip = "<span class='src" + (h.src === "mls" ? "" : " you") + "'>" + esc(t(h.src === "mls" ? "srcMls" : "srcYou")) + "</span>";
+    if (h.src === "mls") {
+      var parts = [];
+      if (h.status === "sold" && h.closePrice) parts.push(t("hSold", { p: usd(h.closePrice), d: h.closeDate ? " · " + ymd(h.closeDate) : "" })); else parts.push(t("st_" + (h.status || "expired")));
+      if (h.originalListPrice && h.listPrice && h.originalListPrice !== h.listPrice) parts.push(t("hListed", { o: usd(h.originalListPrice), l: usd(h.listPrice) }));
+      else if (h.listPrice) parts.push(t("hListedOnly", { l: usd(h.listPrice) }));
+      if (h.dom != null) parts.push(t("hDom", { n: h.dom }));
+      if (h.status !== "sold" && h.asOf) parts.push(t("hAsOf", { d: ymd(h.asOf.slice(0, 10)) }));
+      return chip + esc(parts.join(" · "));
+    }
+    return chip + esc([t("ev_" + h.event), h.price != null ? usd(h.price) : "", h.date ? ymd(h.date) : "", h.text || ""].filter(Boolean).join(" · "));
+  }
+  function renderSnap() {
+    var p = CUR, c = $("snapCard");
+    if (!p || !hasAddr(p)) { c.classList.add("hidden"); return; }
+    c.classList.remove("hidden");
+    if (!SNAP || SNAP.id !== p.id) { $("snapLeft").innerHTML = "<p class='muted'>" + esc(t("working")) + "</p>"; $("snapRight").innerHTML = ""; return; }
+    var s = SNAP.data;
+    $("snapSub").textContent = [s.address, t(s.kind === "visited" ? "snapVisited" : "snapHome"), t("snapUpdated", { when: ymd(new Date(s.at).toISOString().slice(0, 10)) })].join(" · ");
+    $("snapSample").classList.toggle("hidden", !s.sample);
+    var l = "<div class='snapbox'><h4>" + esc(t("vEstimate")) + "</h4>";
+    if (!s.mlsData) l += "<div class='nodata'><b>" + esc(t("noMls")) + "</b><br />" + esc(t("mls_" + (s.mls.state === "matched" ? "off" : s.mls.state))) + "</div>";
+    if (s.estimates.length) s.estimates.forEach(function (e) { l += "<div style='margin-top:8px'><div class='estl'>" + esc(t("est_" + e.basis)) + "</div><div class='est'>" + esc(usd(e.low) + " – " + usd(e.high)) + "</div><div class='muted'>" + esc(e.basis === "cma" ? t("estCma", { n: e.compsUsed, c: t("conf_" + e.confidence) }) : t("estAgent")) + "</div></div>"; });
+    else if (s.mlsData) l += "<p class='muted'>" + esc(t("noEst")) + "</p>";
+    l += "<h4 style='margin-top:12px'>" + esc(t("vHistory")) + "</h4>" + (s.history.length ? s.history.map(function (h) { return "<div class='hl'>" + histLine(h) + "</div>"; }).join("") : "<p class='muted'>" + esc(t("noHist")) + "</p>") + "</div>";
+    $("snapLeft").innerHTML = l;
+    var g = s.suggestion || {}, why = g.reason === "ai_not_configured" ? t("nsNoKey") : g.reason === "daily_cap" ? t("nsCap") : g.reason === "ai_rejected" ? t("nsRej") : g.reason === "no_consent" ? t("nsNoConsent") : "";
+    var r = "<div class='snapbox'><h4>" + esc(t("vNext")) + " · <span class='tag'>" + esc(t(g.source === "ai" ? "nsAi" : "nsTpl")) + "</span></h4><div class='stepbox'>" + esc(g.step || "") + "</div>" + (why ? "<p class='hint'>" + esc(why) + "</p>" : "");
+    if (g.message) r += "<h4 style='margin-top:12px'>" + esc(t("msgLbl")) + "</h4><textarea id='snapMsg' style='min-height:84px'>" + esc(g.message) + "</textarea>";
+    r += "<div class='row' style='margin-top:8px'><button class='btn sm' id='snapCopyStep'>" + esc(t("copyStep")) + "</button>" + (g.message ? "<button class='btn sm' id='snapCopyMsg'>" + esc(t("copyMsg")) + "</button><button class='btn sm' id='snapTask'>" + esc(t("asTask")) + "</button>" : "") + (g.source === "ai" ? "<button class='btn sm' id='snapTpl'>" + esc(t("useTpl")) + "</button>" : "") + "</div><p class='hint'>" + esc(t("nsNone")) + "</p></div>";
+    $("snapRight").innerHTML = r;
+    var pr = SNAP.property || {};
+    $("kGrid").innerHTML = ["sqft", "beds", "baths", "yearBuilt", "estLow", "estHigh", "lastSoldPrice", "lastSoldDate"].map(function (k) { return "<div><label class='h'>" + esc(t("k_" + k)) + "</label><input type='" + (k === "lastSoldDate" ? "date" : "text") + "' inputmode='" + (k === "lastSoldDate" ? "text" : "decimal") + "' data-k='" + k + "' value='" + esc(pr[k] == null ? "" : pr[k]) + "' /></div>"; }).join("");
+  }
+  function loadSnap(force) {
+    var p = CUR; if (!p || !hasAddr(p)) { SNAP = null; renderSnap(); return; }
+    if (!force && SNAP && SNAP.id === p.id) { renderSnap(); return; }
+    SNAP = null; renderSnap();
+    api({ action: "snapshot", id: p.id }).then(function (j) { if (CUR && CUR.id === p.id && j.snapshot) { SNAP = { id: p.id, data: j.snapshot, property: j.property || {} }; PROP = SNAP.property; renderSnap(); } }).catch(function (e) { $("snapErr").textContent = e.message; });
+  }
+  function regenSnap(ai, property) {
+    var body = { action: "snapshotRefresh", id: CUR.id, ai: ai, agent: agent() }; if (property) body.property = property;
+    $("snapErr").textContent = ""; $("snapRegen").disabled = true;
+    return api(body).then(function (j) { SNAP = { id: CUR.id, data: j.snapshot, property: j.property || {} }; PROP = SNAP.property; $("snapRegen").disabled = false; renderSnap(); }).catch(function (e) { $("snapRegen").disabled = false; $("snapErr").textContent = e.message; });
+  }
+  $("snapRegen").onclick = function () { regenSnap(true); };
+  $("snapRight").addEventListener("click", function (e) {
+    var b = e.target.closest("button"); if (!b) return;
+    if (b.id === "snapCopyStep") copyText(SNAP.data.suggestion.step, b);
+    else if (b.id === "snapCopyMsg") copyText(($("snapMsg") || {}).value || SNAP.data.suggestion.message, b);
+    else if (b.id === "snapTpl") regenSnap(false);
+    else if (b.id === "snapTask") api({ action: "task", id: CUR.id, task: { title: t("snapTaskTitle"), type: "text", due: B.today, draft: ($("snapMsg") || {}).value || "" } }).then(refresh).catch(function (er) { $("snapErr").textContent = er.message; });
+  });
+  $("knowSave").onclick = function () {
+    var o = { history: (PROP && PROP.history) || [] };
+    document.querySelectorAll("#kGrid [data-k]").forEach(function (i) { o[i.getAttribute("data-k")] = i.value.trim(); });
+    regenSnap(false, o).then(function () { $("knowMsg").textContent = t("snapRefreshed"); setTimeout(function () { $("knowMsg").textContent = ""; }, 1800); });
+  };
+
   function renderTasks() {
     var open = CUR.tasks.filter(function (x) { return !x.done; }).sort(function (a, b) { return (a.due || "9") < (b.due || "9") ? -1 : 1; });
     var done = CUR.tasks.filter(function (x) { return x.done; }).slice(-5);
