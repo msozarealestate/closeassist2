@@ -1,0 +1,11 @@
+{
+  "name": "closeassist-build",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Build step for CloseAssist: compiles the JSX source (v10-work.html) into the deployable app.html, refreshes the generated calculator block from shared/calcs.js, and generates api/_calcs.js.",
+  "dependencies": {
+    "@babel/core": "^7.26.0",
+    "@babel/preset-react": "^7.26.3",
+    "terser": "^5.36.0"
+  }
+}

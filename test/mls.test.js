@@ -1,0 +1,151 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { buildPropertyUrl, createMlsClient, toComp, applyRecords, syncRun, searchComps, mlsConfig, prefixedListingId, API_BASE, LIMITS, MlsError } from "../lib/mls-grid.js";
+import { PresentRedis } from "./present-helpers.js";
+
+const filterOf = (url) => decodeURIComponent(new URL(url).searchParams.get("$filter"));
+
+function fakeFetch(pages) {
+  const calls = [];
+  const fn = async (url, opts) => {
+    calls.push({ url, opts });
+    const p = typeof pages === "function" ? pages(url, calls.length) : pages[calls.length - 1];
+    if (p && p.status) return { ok: p.status < 400, status: p.status, json: async () => ({}) };
+    return { ok: true, status: 200, json: async () => p };
+  };
+  fn.calls = calls;
+  return fn;
+}
+const rec = (k, over = {}) => ({ ListingKey: k, ListingId: `MRD${k}`, StandardStatus: "Closed", PropertyType: "Residential", ClosePrice: 300000, ListPrice: 305000, LivingArea: 1800, BedroomsTotal: 3, BathroomsFull: 2, BathroomsHalf: 0, PostalCode: "60098", UnparsedAddress: `${k} Main St`, CloseDate: "2026-10-01", ModificationTimestamp: `2026-11-0${k}T00:00:00.000Z`, MlgCanView: true, ...over });
+const counter = () => { const m = new Map(); return { m, get: async (k) => m.get(k) || null, set: async (k, v) => m.set(k, v), incr: async (k) => { const v = (m.get(k) || 0) + 1; m.set(k, v); return v; } }; };
+const noSleep = async () => {};
+
+test("no token: config says not connected and the client refuses to start", () => {
+  const c = mlsConfig({});
+  assert.equal(c.ok, false);
+  assert.throws(() => createMlsClient({ token: "" }), (e) => e instanceof MlsError && e.code === "mls_not_configured");
+  assert.deepEqual(mlsConfig({ MLSGRID_TOKEN: "x", MLSGRID_SYNC_ZIPS: "60098, 60014,bad" }).zips, ["60098", "60014"]);
+});
+
+test("every query filters one OriginatingSystemName ('mred'); initial uses MlgCanView eq true", () => {
+  const u = buildPropertyUrl({ mode: "initial", since: "2026-01-01T00:00:00.000Z" });
+  assert.ok(u.startsWith(API_BASE + "/Property?"));
+  const f = filterOf(u);
+  assert.match(f, /^OriginatingSystemName eq 'mred'/);
+  assert.match(f, /MlgCanView eq true/);
+  assert.match(f, /ModificationTimestamp gt 2026-01-01T00:00:00.000Z/);
+  assert.equal(new URL(u).searchParams.get("$top"), String(LIMITS.pageTop));
+  assert.ok(new URL(u).searchParams.get("$select").includes("ClosePrice"));
+});
+
+test("replication drops the MlgCanView filter (so deletes arrive) and needs a cursor", () => {
+  const f = filterOf(buildPropertyUrl({ mode: "replicate", since: "2026-11-01T00:00:00.000Z" }));
+  assert.ok(!/MlgCanView/.test(f));
+  assert.match(f, /ModificationTimestamp gt 2026-11-01/);
+  assert.throws(() => buildPropertyUrl({ mode: "replicate" }));
+});
+
+test("lookup uses the prefixed MRED ListingId and quotes safely", () => {
+  assert.equal(prefixedListingId("12345678"), "MRD12345678");
+  assert.equal(prefixedListingId("mrd123"), "MRD123");
+  assert.match(filterOf(buildPropertyUrl({ mode: "lookup", listingId: "12345678" })), /ListingId eq 'MRD12345678'/);
+});
+
+test("toComp maps RESO fields and statuses", () => {
+  const c = toComp(rec("1", { StandardStatus: "ActiveUnderContract", LotSizeAcres: 0.25 }));
+  assert.equal(c.status, "pending");
+  assert.equal(c.lotSqft, 10890);
+  assert.equal(c.source, "mls");
+  assert.equal(c.sqft, 1800);
+  assert.ok(!("MediaURL" in c));
+});
+
+test("client sends Bearer token, throttles between requests, and counts usage", async () => {
+  const f = fakeFetch([{ value: [] }, { value: [] }]);
+  const waits = [];
+  let t = 1000;
+  const cnt = counter();
+  const client = createMlsClient({ token: "tok", fetchImpl: f, now: () => t, sleep: async (ms) => { waits.push(ms); t += ms; }, counter: cnt });
+  await client.get(API_BASE + "/Property?a=1");
+  await client.get(API_BASE + "/Property?a=2");
+  assert.equal(f.calls[0].opts.headers.Authorization, "Bearer tok");
+  assert.equal(waits.length, 1);
+  assert.equal(waits[0], LIMITS.minIntervalMs);
+  assert.equal([...cnt.m.entries()].filter(([k]) => k.startsWith("mls:req:h:"))[0][1], 2);
+});
+
+test("client refuses non-MLS Grid URLs (nextLink can't redirect the token)", async () => {
+  const client = createMlsClient({ token: "tok", fetchImpl: fakeFetch([]), sleep: noSleep });
+  await assert.rejects(client.get("https://evil.example/v2/Property"), (e) => e.code === "bad_url");
+});
+
+test("429 records a backoff and later calls stop before hitting MLS Grid", async () => {
+  const f = fakeFetch([{ status: 429 }]);
+  const cnt = counter();
+  const client = createMlsClient({ token: "tok", fetchImpl: f, sleep: noSleep, counter: cnt, now: () => 5000 });
+  await assert.rejects(client.get(API_BASE + "/Property"), (e) => e.code === "mls_rate_limited" && e.status === 429);
+  assert.ok(Number(cnt.m.get("mls:backoff")) > 5000);
+  await assert.rejects(client.get(API_BASE + "/Property"), (e) => e.code === "mls_backoff");
+  assert.equal(f.calls.length, 1);
+});
+
+test("hourly budget stops requests before MLS Grid's limit", async () => {
+  const f = fakeFetch(() => ({ value: [] }));
+  const client = createMlsClient({ token: "tok", fetchImpl: f, sleep: noSleep, counter: counter(), limits: { ...LIMITS, perHour: 2, minIntervalMs: 0 } });
+  await client.get(API_BASE + "/P"); await client.get(API_BASE + "/P");
+  await assert.rejects(client.get(API_BASE + "/P"), (e) => e.code === "mls_budget");
+  assert.equal(f.calls.length, 2);
+});
+
+test("401 gives a clear token/subscription error", async () => {
+  const client = createMlsClient({ token: "tok", fetchImpl: fakeFetch([{ status: 401 }]), sleep: noSleep });
+  await assert.rejects(client.get(API_BASE + "/P"), (e) => e.code === "mls_auth");
+});
+
+test("applyRecords keeps only synced ZIPs and deletes on MlgCanView false", async () => {
+  const r = new PresentRedis();
+  const a = await applyRecords(r, [rec("1"), rec("2", { PostalCode: "99999" })], ["60098"]);
+  assert.equal(a.kept, 1);
+  assert.ok(await r.get("mls:l:1"));
+  assert.equal(await r.get("mls:l:2"), null);
+  const b = await applyRecords(r, [rec("1", { MlgCanView: false, ModificationTimestamp: "2026-11-09T00:00:00.000Z" })], ["60098"]);
+  assert.equal(b.removed, 1);
+  assert.equal(await r.get("mls:l:1"), null);
+  assert.deepEqual(await r.smembers("mls:zip:60098"), []);
+  assert.equal(b.maxTs, "2026-11-09T00:00:00.000Z");
+});
+
+test("syncRun follows @odata.nextLink, switches to replication, and resumes from the cursor", async () => {
+  const r = new PresentRedis();
+  const next = API_BASE + "/Property?page=2";
+  const f = fakeFetch([{ value: [rec("1")], "@odata.nextLink": next }, { value: [rec("2")] }, { value: [rec("3")] }]);
+  const client = createMlsClient({ token: "tok", fetchImpl: f, sleep: noSleep });
+  const out = await syncRun({ client, redis: r, zips: ["60098"], now: () => Date.parse("2026-12-01T00:00:00Z") });
+  assert.equal(out.fetched, 2);
+  assert.equal(f.calls[1].url, next);
+  assert.equal(out.state.phase, "replicate");
+  assert.equal(out.state.cursor, "2026-11-02T00:00:00.000Z");
+  const out2 = await syncRun({ client, redis: r, zips: ["60098"] });
+  assert.ok(!/MlgCanView/.test(filterOf(f.calls[2].url)));
+  assert.match(filterOf(f.calls[2].url), /ModificationTimestamp gt 2026-11-02T00:00:00.000Z/);
+  assert.equal(out2.state.count, 3);
+});
+
+test("syncRun stops after the per-run page cap and saves nextLink", async () => {
+  const r = new PresentRedis();
+  const f = fakeFetch((url, n) => ({ value: [rec(String(n))], "@odata.nextLink": API_BASE + "/Property?p=" + (n + 1) }));
+  const client = createMlsClient({ token: "tok", fetchImpl: f, sleep: noSleep });
+  const out = await syncRun({ client, redis: r, zips: ["60098"], pages: 2 });
+  assert.equal(f.calls.length, 2);
+  assert.equal(out.state.next, API_BASE + "/Property?p=3");
+  assert.equal(out.state.phase, "initial");
+  await assert.rejects(syncRun({ client, redis: r, zips: [] }), (e) => e.code === "no_zips");
+});
+
+test("searchComps filters the local replica by status, beds, size, and sold window", async () => {
+  const r = new PresentRedis();
+  await applyRecords(r, [rec("1"), rec("2", { BedroomsTotal: 6 }), rec("3", { CloseDate: "2024-01-01" }), rec("4", { StandardStatus: "Active", ClosePrice: null }), rec("5", { LivingArea: 4000 })], ["60098"]);
+  const out = await searchComps(r, { zips: ["60098"], beds: 3, sqftMin: 1500, sqftMax: 2200, now: () => Date.parse("2026-12-01T00:00:00Z") });
+  assert.deepEqual(out.map((c) => c.id).sort(), ["1", "4"]);
+});
+

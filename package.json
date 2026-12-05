@@ -12,6 +12,7 @@
     "@vercel/blob": "^2.9.0"
   },
   "scripts": {
-    "test": "node --test test/video.test.js"
+    "test": "node --test test/*.test.js"
   }
 }
+

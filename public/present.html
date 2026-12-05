@@ -1,0 +1,940 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>CMA &amp; Presentations — CloseAssist™</title>
+<meta name="robots" content="noindex" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=DM+Sans:opsz,wght@9..40,400;9..40,600;9..40,700&display=swap" rel="stylesheet" />
+<!--
+  CMA & Presentations — phase 1. Standalone page (like /video.html) so it
+  doesn't touch Muse's app build. Reuses the app login token
+  (localStorage "closeassist-token"), account ("ca-acct"), language
+  ("ca-lang"), and the Brand profile saved under "ca-toolstate-v1[-acct]".
+  Read-only shared view: /present.html?view=<signed token>.
+  See docs/CMA_PRESENTATIONS.md.
+-->
+<style>
+  :root { --ink:#2b2622; --paper:#faf6ef; --card:#fff; --amber:#e0703c; --amberDeep:#b34d24; --moss:#0e7c66; --line:#e9dfd0; --faint:#9c8d7c; --brand:#2b2622; --accent:#e0703c; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--paper); color:var(--ink); font-family:'DM Sans',system-ui,sans-serif; }
+  .wrap { max-width:980px; margin:0 auto; padding:18px 18px 70px; }
+  header.top { display:flex; justify-content:space-between; align-items:center; gap:10px; }
+  a.back { color:var(--amberDeep); font-weight:700; text-decoration:none; font-size:14px; }
+  h1 { font-family:'Fraunces',serif; font-size:30px; margin:10px 0 4px; }
+  h2 { font-family:'Fraunces',serif; font-size:21px; margin:0 0 10px; }
+  .sub { color:var(--faint); margin:0 0 16px; font-size:14.5px; line-height:1.5; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:18px; margin-bottom:14px; box-shadow:0 1px 3px rgba(0,0,0,.04); }
+  .tabs { display:flex; gap:6px; flex-wrap:wrap; margin:0 0 14px; }
+  .tabs button { font:inherit; font-weight:700; font-size:14px; border:1.5px solid var(--line); background:#fff; color:var(--ink); border-radius:999px; padding:8px 14px; cursor:pointer; }
+  .tabs button.on { background:var(--ink); color:#fff; border-color:var(--ink); }
+  label.h { display:block; font-weight:700; font-size:13px; margin:0 0 4px; }
+  .hint { color:var(--faint); font-size:12.5px; margin:6px 0 0; line-height:1.45; }
+  input[type=text], input[type=number], input[type=date], input[type=time], input[type=color], textarea, select { width:100%; font:inherit; font-size:14px; border:1.5px solid var(--line); border-radius:10px; padding:8px 10px; background:#fff; color:var(--ink); }
+  input[type=color] { padding:2px; height:38px; }
+  textarea { min-height:84px; resize:vertical; line-height:1.45; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(130px,1fr)); gap:10px; }
+  .grid .wide { grid-column:1/-1; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  button.btn, a.btn { font:inherit; font-size:14px; font-weight:700; border-radius:12px; padding:9px 14px; border:1.5px solid var(--line); background:#fff; color:var(--ink); cursor:pointer; text-decoration:none; display:inline-block; }
+  button.primary { background:var(--amber); color:#fff; border-color:var(--amber); }
+  button.moss { background:var(--moss); color:#fff; border-color:var(--moss); }
+  button.btn:disabled { opacity:.5; cursor:default; }
+  button.x { border:none; background:none; color:var(--faint); font-size:18px; cursor:pointer; padding:2px 6px; }
+  .src { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px; }
+  .src button { font:inherit; font-size:13px; font-weight:700; border:1.5px solid var(--line); border-radius:999px; padding:6px 12px; background:#fff; cursor:pointer; color:var(--ink); }
+  .src button.on { border-color:var(--amber); background:#fff6f0; color:var(--amberDeep); }
+  .src button:disabled { opacity:.45; cursor:not-allowed; }
+  .sample { background:#fff1c9; border:2px solid #e3b23c; color:#6b4b00; font-weight:800; letter-spacing:.03em; text-align:center; border-radius:12px; padding:8px 10px; margin:0 0 12px; font-size:13.5px; }
+  .tbl { width:100%; overflow-x:auto; }
+  table { border-collapse:collapse; width:100%; font-size:13px; }
+  th, td { border-bottom:1px solid var(--line); padding:6px 6px; text-align:left; vertical-align:top; }
+  th { font-size:11.5px; text-transform:uppercase; letter-spacing:.04em; color:var(--faint); white-space:nowrap; }
+  td input, td select { padding:5px 6px; font-size:13px; border-radius:8px; min-width:62px; }
+  td.addr input { min-width:170px; }
+  .kpis { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:10px; margin:10px 0; }
+  .kpi { border:1px solid var(--line); border-radius:14px; padding:12px; background:#fffdfa; }
+  .kpi b { display:block; font-family:'Fraunces',serif; font-size:22px; margin-top:2px; }
+  .kpi span { font-size:12px; color:var(--faint); font-weight:700; text-transform:uppercase; letter-spacing:.04em; }
+  .flag { color:var(--amberDeep); font-weight:700; font-size:12px; }
+  .warn { background:#fff6f0; border:1px solid #f3c9b2; color:var(--amberDeep); border-radius:10px; padding:8px 10px; font-size:13px; margin:8px 0; }
+  .ok { color:var(--moss); font-weight:700; font-size:13px; }
+  .err { color:var(--amberDeep); font-size:13.5px; margin:8px 0 0; white-space:pre-wrap; }
+  .sec { border:1px solid var(--line); border-radius:12px; padding:10px 12px; margin-bottom:8px; }
+  .sec .row { justify-content:space-between; }
+  .sec input[type=text] { font-weight:700; }
+  .lang { font:inherit; font-size:13px; font-weight:700; border:1.5px solid var(--line); background:#fff; border-radius:999px; padding:5px 12px; cursor:pointer; }
+  .hidden { display:none !important; }
+  .stop { border:1px solid var(--line); border-radius:12px; padding:10px; margin-bottom:8px; }
+  /* Presentation preview / read-only view */
+  .deck { background:#fff; border:1px solid var(--line); border-radius:16px; overflow:hidden; }
+  .deck .cover { background:var(--brand); color:#fff; padding:28px 24px; position:relative; }
+  .deck .cover .bar { position:absolute; left:0; right:0; bottom:0; height:6px; background:var(--accent); }
+  .deck .cover img { max-height:56px; max-width:220px; background:#fff; border-radius:8px; padding:6px; }
+  .deck .cover h1 { color:#fff; margin:14px 0 4px; font-size:32px; }
+  .deck .cover p { margin:2px 0; opacity:.9; }
+  .deck section { padding:18px 24px; border-bottom:1px solid var(--line); }
+  .deck section h2 { color:var(--brand); border-left:5px solid var(--accent); padding-left:10px; }
+  .deck .body { white-space:pre-wrap; line-height:1.55; font-size:14.5px; }
+  .deck .foot { padding:14px 24px; font-size:12px; color:var(--faint); line-height:1.5; }
+  .deck .disc { background:#f7f2ea; font-size:12.5px; color:#5d5146; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="back" href="/app.html" data-t="back" id="backLink">← Back to CloseAssist</a>
+    <button class="lang" id="lang" type="button">ES</button>
+  </header>
+
+  <!-- Editor -->
+  <div id="editor">
+    <h1 data-t="title">CMA &amp; Presentations</h1>
+    <p class="sub" data-t="sub">Price a listing from comps, then turn it into a branded seller presentation, a buyer consultation, or a showing tour you can share or download.</p>
+    <div id="gate" class="card hidden"></div>
+    <div class="tabs" id="tabs">
+      <button type="button" data-tab="seller" class="on" data-t="tabSeller">Seller · CMA</button>
+      <button type="button" data-tab="buyer" data-t="tabBuyer">Buyer consultation</button>
+      <button type="button" data-tab="tour" data-t="tabTour">Buyer tour</button>
+      <button type="button" data-tab="brand" data-t="tabBrand">Brokerage branding</button>
+    </div>
+
+    <!-- SELLER / CMA -->
+    <div id="tab-seller">
+      <div class="card">
+        <h2 data-t="compSource">Where the comps come from</h2>
+        <div class="src" id="srcBtns">
+          <button type="button" data-src="manual" data-t="srcManual">Enter my own comps</button>
+          <button type="button" data-src="sample" data-t="srcSample">Sample data (demo)</button>
+          <button type="button" data-src="mls" data-t="srcMls">MRED (MLS Grid)</button>
+        </div>
+        <p class="hint" id="srcHint"></p>
+        <div id="mlsTools" class="hidden">
+          <div class="row" style="margin-top:8px">
+            <input type="text" id="mlsNum" style="max-width:180px" data-tp="mlsNumPh" />
+            <button class="btn" type="button" id="mlsLookup" data-t="mlsLookup">Load subject by MLS #</button>
+            <input type="text" id="mlsZip" style="max-width:110px" data-tp="zipPh" />
+            <button class="btn" type="button" id="mlsSearch" data-t="mlsSearch">Find comps</button>
+            <button class="btn hidden" type="button" id="mlsSync" data-t="mlsSync">Sync MRED now</button>
+          </div>
+        </div>
+        <p class="err" id="srcErr"></p>
+      </div>
+
+      <div id="sampleBanner1" class="sample hidden"></div>
+
+      <div class="card">
+        <h2 data-t="subject">Subject property</h2>
+        <div class="grid">
+          <div class="wide"><label class="h" data-t="address">Address</label><input type="text" id="s_address" /></div>
+          <div><label class="h" data-t="sqft">Sq ft</label><input type="number" id="s_sqft" min="0" /></div>
+          <div><label class="h" data-t="beds">Beds</label><input type="number" id="s_beds" min="0" step="1" /></div>
+          <div><label class="h" data-t="baths">Baths</label><input type="number" id="s_baths" min="0" step="0.5" /></div>
+          <div><label class="h" data-t="garage">Garage</label><input type="number" id="s_garage" min="0" step="1" /></div>
+          <div><label class="h" data-t="year">Year built</label><input type="number" id="s_yearBuilt" min="1700" /></div>
+          <div><label class="h" data-t="lot">Lot sq ft</label><input type="number" id="s_lotSqft" min="0" /></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="row" style="justify-content:space-between"><h2 data-t="comps" style="margin:0">Comparables</h2><button class="btn" type="button" id="addComp" data-t="addComp">+ Add comp</button></div>
+        <p class="hint" data-t="compsHint">Use sold for closed sales (enter the sale price), and list price for active, pending, or expired. Uncheck a row to leave it out.</p>
+        <div class="tbl"><table id="compTable"></table></div>
+      </div>
+
+      <div class="card">
+        <h2 data-t="adjTitle">Adjustments</h2>
+        <p class="hint" data-t="adjHint">Each comp is adjusted toward the subject: (subject − comp) × the rate. Leave $/sq ft blank to use 40% of the median sold $/sq ft. Change any rate to match your market.</p>
+        <div class="grid" style="margin-top:8px">
+          <div><label class="h" data-t="aSqft">$ per sq ft</label><input type="number" id="a_perSqft" data-tp="auto" /></div>
+          <div><label class="h" data-t="aBed">$ per bed</label><input type="number" id="a_perBed" /></div>
+          <div><label class="h" data-t="aBath">$ per bath</label><input type="number" id="a_perBath" /></div>
+          <div><label class="h" data-t="aGarage">$ per garage space</label><input type="number" id="a_perGarage" /></div>
+          <div><label class="h" data-t="aYear">$ per year newer</label><input type="number" id="a_perYear" /></div>
+          <div><label class="h" data-t="aLot">$ per lot sq ft</label><input type="number" id="a_perLotSqft" step="0.1" /></div>
+          <div><label class="h" data-t="aBand">Min. range ± %</label><input type="number" id="a_band" min="0" max="10" step="0.5" /></div>
+        </div>
+        <div class="row" style="margin-top:12px"><button class="btn primary" type="button" id="runCma" data-t="runCma">Run CMA</button><span id="runMsg" class="hint"></span></div>
+        <p class="err" id="cmaErr"></p>
+      </div>
+
+      <div class="card hidden" id="resultCard">
+        <h2 data-t="results">Results</h2>
+        <div id="sampleBanner2" class="sample hidden"></div>
+        <div id="resultBody"></div>
+        <div class="row" style="margin-top:12px">
+          <button class="btn moss" type="button" id="aiBtn" data-t="aiBtn">Write the pricing summary</button>
+          <span class="hint" id="aiMsg"></span>
+        </div>
+        <textarea id="narrative" style="min-height:150px; margin-top:8px" data-tp="narrPh"></textarea>
+        <p class="hint" data-t="narrHint">The summary uses only the numbers above. Read it and edit before you present it.</p>
+      </div>
+
+      <div class="card">
+        <h2 data-t="sections">Presentation sections</h2>
+        <p class="hint" data-t="sectionsHint">Turn sections on or off and edit any text. Market snapshot, comps, and pricing fill in from the CMA. The CMA disclaimer is always included.</p>
+        <div class="grid" style="margin:10px 0">
+          <div class="wide"><label class="h" data-t="presTitle">Presentation title</label><input type="text" id="sellerTitle" /></div>
+          <div class="wide"><label class="h" data-t="preparedFor">Prepared for</label><input type="text" id="sellerFor" /></div>
+        </div>
+        <div id="sellerSections"></div>
+      </div>
+    </div>
+
+    <!-- BUYER CONSULT -->
+    <div id="tab-buyer" class="hidden">
+      <div class="card">
+        <h2 data-t="buyerTitle">Buyer consultation</h2>
+        <div class="grid" style="margin-bottom:10px">
+          <div class="wide"><label class="h" data-t="presTitle">Presentation title</label><input type="text" id="buyerTitle" /></div>
+          <div class="wide"><label class="h" data-t="preparedFor">Prepared for</label><input type="text" id="buyerFor" /></div>
+        </div>
+        <div id="buyerSections"></div>
+      </div>
+    </div>
+
+    <!-- BUYER TOUR -->
+    <div id="tab-tour" class="hidden">
+      <div class="card">
+        <h2 data-t="tourTitle">Buyer tour</h2>
+        <div class="grid" style="margin-bottom:10px">
+          <div class="wide"><label class="h" data-t="presTitle">Presentation title</label><input type="text" id="tourTitleIn" /></div>
+          <div><label class="h" data-t="preparedFor">Prepared for</label><input type="text" id="tourFor" /></div>
+          <div><label class="h" data-t="tourDate">Tour date</label><input type="date" id="tourDate" /></div>
+          <div class="wide"><label class="h" data-t="tourStart">Starting point (optional)</label><input type="text" id="tourStart" /></div>
+        </div>
+        <div id="stops"></div>
+        <div class="row"><button class="btn" type="button" id="addStop" data-t="addStop">+ Add a home</button><a class="btn" id="mapLink" target="_blank" rel="noopener" data-t="openMap">Open route in Google Maps</a></div>
+        <div style="margin-top:10px"><label class="h" data-t="tourNotes">Notes for the buyer</label><textarea id="tourNotes"></textarea></div>
+      </div>
+    </div>
+
+    <!-- BROKERAGE BRANDING -->
+    <div id="tab-brand" class="hidden">
+      <div class="card">
+        <h2 data-t="brandTitle">Brokerage branding</h2>
+        <p class="hint" id="brandHint"></p>
+        <div class="grid" style="margin-top:10px">
+          <div class="wide"><label class="h" data-t="bName">Brokerage name</label><input type="text" id="b_name" /></div>
+          <div class="wide"><label class="h" data-t="bTagline">Tagline</label><input type="text" id="b_tagline" /></div>
+          <div><label class="h" data-t="bPrimary">Main color</label><input type="color" id="b_primary" /></div>
+          <div><label class="h" data-t="bAccent">Accent color</label><input type="color" id="b_accent" /></div>
+          <div><label class="h" data-t="bPhone">Office phone</label><input type="text" id="b_phone" /></div>
+          <div><label class="h" data-t="bWeb">Website</label><input type="text" id="b_website" /></div>
+          <div class="wide"><label class="h" data-t="bAddr">Office address</label><input type="text" id="b_address" /></div>
+          <div><label class="h" data-t="bLic">License #</label><input type="text" id="b_license" /></div>
+          <div class="wide"><label class="h" data-t="bLogo">Logo (PNG or JPEG, under 100 KB)</label><input type="file" id="b_logo" accept="image/png,image/jpeg" /> <img id="b_logoPrev" style="max-height:44px; margin-top:6px" class="hidden" alt="" /></div>
+          <div class="wide"><label class="row" style="font-size:14px"><input type="checkbox" id="b_allow" /> <span data-t="bAllow">Agents may use their own accent color</span></label></div>
+        </div>
+        <div class="row" style="margin-top:12px"><button class="btn primary" type="button" id="saveBrand" data-t="saveBrand">Save branding</button><span id="brandMsg" class="hint"></span></div>
+        <hr style="border:none;border-top:1px solid var(--line);margin:16px 0" />
+        <h2 data-t="agentTitle">Your agent details</h2>
+        <p class="hint" data-t="agentHint">Pulled from your Brand profile in the app. Change them there; your accent color (if allowed) is saved here.</p>
+        <div id="agentCard" style="font-size:14px; line-height:1.6; margin-top:6px"></div>
+        <div style="max-width:180px; margin-top:8px"><label class="h" data-t="myColor">My accent color</label><input type="color" id="agentColor" /></div>
+      </div>
+    </div>
+
+    <!-- Output actions -->
+    <div class="card" id="outCard">
+      <div class="row">
+        <button class="btn" type="button" id="previewBtn" data-t="preview">Preview</button>
+        <button class="btn primary" type="button" id="pdfBtn" data-t="pdf">Download PDF</button>
+        <button class="btn moss" type="button" id="shareBtn" data-t="share">Create share link</button>
+        <select id="shareDays" style="width:auto"><option value="7">7</option><option value="30" selected>30</option><option value="90">90</option></select><span class="hint" data-t="days">days</span>
+      </div>
+      <p class="hint" id="shareOut"></p>
+      <p class="err" id="outErr"></p>
+    </div>
+    <div id="previewWrap" class="hidden"></div>
+  </div>
+
+  <!-- Read-only shared view -->
+  <div id="viewer" class="hidden">
+    <div id="viewerBody"></div>
+    <div class="row" style="margin-top:12px"><button class="btn primary" type="button" id="viewPdf" data-t="pdf">Download PDF</button></div>
+    <p class="err" id="viewErr"></p>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  function ls(k) { try { return window.localStorage.getItem(k); } catch (e) { return null; } }
+  function lsSet(k, v) { try { window.localStorage.setItem(k, v); } catch (e) {} }
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  var lang = ls("ca-lang") === "es" ? "es" : "en";
+  var TOKEN = ls("closeassist-token");
+  var ACCT = ls("ca-acct") || "owner";
+  var IS_OWNER = !(ACCT === "guest" || ACCT.indexOf("u_") === 0);
+  var STORE_KEY = "ca-present-v1" + (IS_OWNER ? "" : "-" + ACCT);
+  var params = new URLSearchParams(location.search);
+  var VIEW = params.get("view");
+
+  var T = {
+    en: {
+      back: "← Back to CloseAssist", title: "CMA & Presentations",
+      sub: "Price a listing from comps, then turn it into a branded seller presentation, a buyer consultation, or a showing tour you can share or download.",
+      tabSeller: "Seller · CMA", tabBuyer: "Buyer consultation", tabTour: "Buyer tour", tabBrand: "Brokerage branding",
+      compSource: "Where the comps come from", srcManual: "Enter my own comps", srcSample: "Sample data (demo)", srcMls: "MRED (MLS Grid)",
+      hintManual: "Type in comps from your MLS search. Nothing is looked up for you.",
+      hintSample: "Invented homes in a made-up town, for practice and demos only. Never present these as real.",
+      hintMls: "Comps come from your synced MRED listings (MLS Grid). Subject lookup uses the MLS number.",
+      hintMlsOff: "MRED isn't connected yet. Once the MLS Grid token is added, this button turns on.",
+      mlsNumPh: "MLS # e.g. 12345678", zipPh: "ZIP", mlsLookup: "Load subject by MLS #", mlsSearch: "Find comps", mlsSync: "Sync MRED now",
+      sampleLabel: "SAMPLE DATA – not real listings",
+      subject: "Subject property", address: "Address", sqft: "Sq ft", beds: "Beds", baths: "Baths", garage: "Garage", year: "Year built", lot: "Lot sq ft",
+      comps: "Comparables", addComp: "+ Add comp",
+      compsHint: "Use sold for closed sales (enter the sale price), and list price for active, pending, or expired. Uncheck a row to leave it out.",
+      use: "Use", status: "Status", price: "Price", dom: "DOM", closed: "Closed", sold: "Sold", active: "Active", pending: "Pending", expired: "Expired",
+      adjTitle: "Adjustments", adjHint: "Each comp is adjusted toward the subject: (subject − comp) × the rate. Leave $/sq ft blank to use 40% of the median sold $/sq ft. Change any rate to match your market.",
+      aSqft: "$ per sq ft", aBed: "$ per bed", aBath: "$ per bath", aGarage: "$ per garage space", aYear: "$ per year newer", aLot: "$ per lot sq ft", aBand: "Min. range ± %", auto: "auto",
+      runCma: "Run CMA", running: "Working…", results: "Results",
+      range: "Suggested list range", mid: "Midpoint", perSqft: "$/sq ft (mid)", confidence: "Confidence", high: "High", medium: "Medium", low: "Low",
+      basisSold: "Based on adjusted sold comps", basisSP: "Based on adjusted sold + pending comps (fewer than 3 solds)",
+      count: "Count", medPrice: "Median price", avgPrice: "Average price", medPpsf: "Median $/sq ft", medDom: "Median DOM", s2l: "Sale-to-list",
+      adjusted: "Adjusted", net: "Net adj.", flagNet: "net adj. over 15%", flagGross: "gross adj. over 25%",
+      w_no_sold_or_pending: "No sold or pending comps, so there's no suggested range. Add closed sales.",
+      w_few_comps: "Few comps — treat the range as rough.",
+      w_large_adjustments: "Some comps needed large adjustments (flagged). Consider replacing them.",
+      w_no_sqft_rate: "No sold $/sq ft to base the size adjustment on; set $ per sq ft yourself.",
+      w_sample_data: "These are SAMPLE comps, not real listings.",
+      aiBtn: "Write the pricing summary", aiWorking: "Writing…", aiFromAi: "Written by AI from your numbers. Review before using.",
+      aiTemplate: "Built from your numbers (no AI used).", aiCap: "Daily AI limit reached; built from your numbers instead.", aiRejected: "The AI draft quoted a number that isn't in your data, so it was replaced with a summary built from your numbers.",
+      narrPh: "Pricing summary appears here. You can also write your own.", narrHint: "The summary uses only the numbers above. Read it and edit before you present it.",
+      sections: "Presentation sections", sectionsHint: "Turn sections on or off and edit any text. Market snapshot, comps, and pricing fill in from the CMA. The CMA disclaimer is always included.",
+      presTitle: "Presentation title", preparedFor: "Prepared for",
+      buyerTitle: "Buyer consultation", tourTitle: "Buyer tour", tourDate: "Tour date", tourStart: "Starting point (optional)",
+      addStop: "+ Add a home", openMap: "Open route in Google Maps", tourNotes: "Notes for the buyer", time: "Time", notes: "Notes", stop: "Stop",
+      brandTitle: "Brokerage branding", bName: "Brokerage name", bTagline: "Tagline", bPrimary: "Main color", bAccent: "Accent color", bPhone: "Office phone", bWeb: "Website", bAddr: "Office address", bLic: "License #",
+      bLogo: "Logo (PNG or JPEG, under 100 KB)", bAllow: "Agents may use their own accent color", saveBrand: "Save branding", saved: "Saved.",
+      brandOwner: "Set once for the whole brokerage. Every agent's presentations use it.", brandAgent: "Your brokerage manages these. Ask the owner to change them.",
+      agentTitle: "Your agent details", agentHint: "Pulled from your Brand profile in the app. Change them there; your accent color (if allowed) is saved here.", myColor: "My accent color",
+      noProfile: "No Brand profile yet. Open the app → Brand profile to add your name, phone, and email.",
+      preview: "Preview", pdf: "Download PDF", share: "Create share link", days: "days", making: "Making PDF…",
+      shareMade: "Read-only link (expires {d}):", copied: "Copied to clipboard.", shareNo: "Share links need an agent or owner login.",
+      needLogin: "Log in to CloseAssist first, then come back here.", openApp: "Open CloseAssist",
+      viewExpired: "This presentation link has expired or was turned off.", viewBad: "This link isn't valid.",
+      disclaimerTitle: "About this analysis", preparedBy: "Prepared by", sampleShort: "SAMPLE",
+      // section titles
+      sec_about: "About me", sec_snapshot: "Market snapshot", sec_comps: "Comparable homes", sec_pricing: "Pricing recommendation", sec_marketing: "How I'll market your home", sec_next: "Next steps",
+      sec_welcome: "Welcome", sec_goals: "Your goals", sec_process: "How buying works", sec_financing: "Financing basics", sec_agency: "Working together", sec_bnext: "Next steps",
+      sec_stops: "Homes on the tour", sec_tournotes: "Notes",
+      // default copy (original)
+      d_about: "Tell the sellers who you are, how long you've served this area, and what you do differently.",
+      d_marketing: "• Professional photos and a listing video\n• Listing live on the MLS and major home search sites\n• Social posts and an email to local buyers' agents\n• Open house plan and weekly feedback reports",
+      d_next: "1. Choose a list price from the range above\n2. Sign the listing agreement\n3. Prep, photos, and launch date",
+      d_welcome: "Thanks for meeting with me. This guide walks through how we'll find the right home together.",
+      d_goals: "• Must-haves and nice-to-haves\n• Neighborhoods and commute\n• Budget and monthly payment comfort\n• Ideal move-in date",
+      d_process: "1. Get pre-approved\n2. Tour homes and narrow the list\n3. Write and negotiate an offer\n4. Inspection, appraisal, and loan approval\n5. Final walk-through and closing",
+      d_financing: "A lender pre-approval shows sellers you're ready and sets your price ceiling. Budget for down payment, closing costs, and reserves. I can introduce you to local lenders; choose whoever fits you best.",
+      d_agency: "Before we tour, we'll sign a written buyer agreement that spells out my services and how I'm paid. Ask me anything about it — it's your document too.",
+      d_bnext: "1. Connect with a lender\n2. Share your must-have list\n3. Book our first tour",
+      sellerTitleDefault: "Pricing & marketing plan", buyerTitleDefault: "Your home search plan", tourTitleDefault: "Today's home tour",
+      cmaDisc: "This comparative market analysis is an opinion of price based on the comparable sales listed. It is not an appraisal and should not be used in place of one.",
+      ownerOnly: "Only the account owner can change brokerage branding."
+    },
+    es: {
+      back: "← Volver a CloseAssist", title: "CMA y presentaciones",
+      sub: "Calcula el precio de un listado con comparables y conviértelo en una presentación para vendedores, una consulta para compradores o un recorrido de visitas que puedes compartir o descargar.",
+      tabSeller: "Vendedor · CMA", tabBuyer: "Consulta para compradores", tabTour: "Recorrido de visitas", tabBrand: "Marca de la correduría",
+      compSource: "De dónde vienen los comparables", srcManual: "Ingresar mis comparables", srcSample: "Datos de muestra (demo)", srcMls: "MRED (MLS Grid)",
+      hintManual: "Escribe los comparables de tu búsqueda en el MLS. No se busca nada automáticamente.",
+      hintSample: "Casas inventadas en un pueblo ficticio, solo para practicar y hacer demos. Nunca las presentes como reales.",
+      hintMls: "Los comparables vienen de tus listados MRED sincronizados (MLS Grid). El sujeto se busca por número de MLS.",
+      hintMlsOff: "MRED aún no está conectado. Cuando se agregue el token de MLS Grid, este botón se activa.",
+      mlsNumPh: "N.º MLS ej. 12345678", zipPh: "Código postal", mlsLookup: "Cargar sujeto por N.º MLS", mlsSearch: "Buscar comparables", mlsSync: "Sincronizar MRED",
+      sampleLabel: "DATOS DE MUESTRA – no son propiedades reales",
+      subject: "Propiedad sujeto", address: "Dirección", sqft: "Pies²", beds: "Recámaras", baths: "Baños", garage: "Garaje", year: "Año de construcción", lot: "Terreno pies²",
+      comps: "Comparables", addComp: "+ Agregar comparable",
+      compsHint: "Usa vendida para ventas cerradas (con el precio de venta) y precio de lista para activas, pendientes o vencidas. Desmarca una fila para excluirla.",
+      use: "Usar", status: "Estado", price: "Precio", dom: "Días", closed: "Cierre", sold: "Vendida", active: "Activa", pending: "Pendiente", expired: "Vencida",
+      adjTitle: "Ajustes", adjHint: "Cada comparable se ajusta hacia el sujeto: (sujeto − comparable) × la tarifa. Deja $/pie² en blanco para usar el 40% de la mediana de $/pie² vendido. Cambia cualquier tarifa según tu mercado.",
+      aSqft: "$ por pie²", aBed: "$ por recámara", aBath: "$ por baño", aGarage: "$ por espacio de garaje", aYear: "$ por año más nuevo", aLot: "$ por pie² de terreno", aBand: "Rango mín. ± %", auto: "auto",
+      runCma: "Calcular CMA", running: "Calculando…", results: "Resultados",
+      range: "Rango de precio sugerido", mid: "Punto medio", perSqft: "$/pie² (medio)", confidence: "Confianza", high: "Alta", medium: "Media", low: "Baja",
+      basisSold: "Basado en ventas comparables ajustadas", basisSP: "Basado en ventas y pendientes ajustadas (menos de 3 ventas)",
+      count: "Cantidad", medPrice: "Precio mediano", avgPrice: "Precio promedio", medPpsf: "$/pie² mediano", medDom: "Días medianos", s2l: "Venta/lista",
+      adjusted: "Ajustado", net: "Ajuste neto", flagNet: "ajuste neto mayor a 15%", flagGross: "ajuste bruto mayor a 25%",
+      w_no_sold_or_pending: "No hay ventas ni pendientes, así que no hay rango sugerido. Agrega ventas cerradas.",
+      w_few_comps: "Pocos comparables: toma el rango como aproximado.",
+      w_large_adjustments: "Algunos comparables necesitaron ajustes grandes (marcados). Considera reemplazarlos.",
+      w_no_sqft_rate: "No hay $/pie² vendido para el ajuste por tamaño; define el $ por pie² tú mismo.",
+      w_sample_data: "Estos son comparables de MUESTRA, no propiedades reales.",
+      aiBtn: "Redactar el resumen de precio", aiWorking: "Redactando…", aiFromAi: "Redactado por IA con tus números. Revísalo antes de usarlo.",
+      aiTemplate: "Hecho con tus números (sin IA).", aiCap: "Se alcanzó el límite diario de IA; se hizo con tus números.", aiRejected: "El borrador de IA citó un número que no está en tus datos, así que se reemplazó con un resumen hecho con tus números.",
+      narrPh: "Aquí aparece el resumen de precio. También puedes escribir el tuyo.", narrHint: "El resumen usa solo los números de arriba. Léelo y edítalo antes de presentarlo.",
+      sections: "Secciones de la presentación", sectionsHint: "Activa o desactiva secciones y edita cualquier texto. El panorama del mercado, los comparables y el precio se llenan con el CMA. El aviso del CMA siempre se incluye.",
+      presTitle: "Título de la presentación", preparedFor: "Preparada para",
+      buyerTitle: "Consulta para compradores", tourTitle: "Recorrido de visitas", tourDate: "Fecha del recorrido", tourStart: "Punto de partida (opcional)",
+      addStop: "+ Agregar casa", openMap: "Abrir ruta en Google Maps", tourNotes: "Notas para el comprador", time: "Hora", notes: "Notas", stop: "Parada",
+      brandTitle: "Marca de la correduría", bName: "Nombre de la correduría", bTagline: "Lema", bPrimary: "Color principal", bAccent: "Color de acento", bPhone: "Teléfono de la oficina", bWeb: "Sitio web", bAddr: "Dirección de la oficina", bLic: "N.º de licencia",
+      bLogo: "Logo (PNG o JPEG, menos de 100 KB)", bAllow: "Los agentes pueden usar su propio color de acento", saveBrand: "Guardar marca", saved: "Guardado.",
+      brandOwner: "Se define una vez para toda la correduría. Todas las presentaciones de los agentes la usan.", brandAgent: "Tu correduría administra esto. Pide al dueño que lo cambie.",
+      agentTitle: "Tus datos de agente", agentHint: "Tomados de tu Perfil de marca en la app. Cámbialos allí; tu color de acento (si se permite) se guarda aquí.", myColor: "Mi color de acento",
+      noProfile: "Aún no tienes Perfil de marca. Abre la app → Perfil de marca para agregar tu nombre, teléfono y correo.",
+      preview: "Vista previa", pdf: "Descargar PDF", share: "Crear enlace para compartir", days: "días", making: "Creando PDF…",
+      shareMade: "Enlace de solo lectura (vence {d}):", copied: "Copiado al portapapeles.", shareNo: "Los enlaces requieren iniciar sesión como agente o dueño.",
+      needLogin: "Primero inicia sesión en CloseAssist y vuelve aquí.", openApp: "Abrir CloseAssist",
+      viewExpired: "Este enlace venció o fue desactivado.", viewBad: "Este enlace no es válido.",
+      disclaimerTitle: "Sobre este análisis", preparedBy: "Preparado por", sampleShort: "MUESTRA",
+      sec_about: "Sobre mí", sec_snapshot: "Panorama del mercado", sec_comps: "Casas comparables", sec_pricing: "Recomendación de precio", sec_marketing: "Cómo promoveré su casa", sec_next: "Próximos pasos",
+      sec_welcome: "Bienvenida", sec_goals: "Sus metas", sec_process: "Cómo funciona la compra", sec_financing: "Conceptos de financiamiento", sec_agency: "Cómo trabajaremos juntos", sec_bnext: "Próximos pasos",
+      sec_stops: "Casas del recorrido", sec_tournotes: "Notas",
+      d_about: "Cuéntales a los vendedores quién eres, cuánto tiempo llevas sirviendo esta zona y qué haces diferente.",
+      d_marketing: "• Fotos profesionales y video del listado\n• Listado en el MLS y en los principales portales\n• Publicaciones en redes y correo a agentes de compradores locales\n• Plan de casa abierta e informes semanales",
+      d_next: "1. Elegir un precio dentro del rango\n2. Firmar el contrato de listado\n3. Preparación, fotos y fecha de lanzamiento",
+      d_welcome: "Gracias por reunirse conmigo. Esta guía explica cómo encontraremos juntos la casa adecuada.",
+      d_goals: "• Lo indispensable y lo deseable\n• Vecindarios y trayectos\n• Presupuesto y pago mensual cómodo\n• Fecha ideal de mudanza",
+      d_process: "1. Obtener la preaprobación\n2. Visitar casas y reducir la lista\n3. Hacer y negociar una oferta\n4. Inspección, avalúo y aprobación del préstamo\n5. Recorrido final y cierre",
+      d_financing: "La preaprobación de un prestamista muestra a los vendedores que está listo y fija su tope de precio. Considere el enganche, los costos de cierre y reservas. Puedo presentarle prestamistas locales; elija el que más le convenga.",
+      d_agency: "Antes de visitar casas firmaremos un acuerdo escrito de comprador que detalla mis servicios y cómo se me paga. Pregúnteme lo que quiera: también es su documento.",
+      d_bnext: "1. Contactar a un prestamista\n2. Compartir su lista de indispensables\n3. Agendar nuestro primer recorrido",
+      sellerTitleDefault: "Plan de precio y mercadeo", buyerTitleDefault: "Plan para su búsqueda de casa", tourTitleDefault: "Recorrido de casas de hoy",
+      cmaDisc: "Este análisis comparativo de mercado es una opinión de precio basada en las ventas comparables indicadas. No es un avalúo y no debe usarse en lugar de uno.",
+      ownerOnly: "Solo el dueño de la cuenta puede cambiar la marca de la correduría."
+    }
+  };
+  function t(k) { return (T[lang] && T[lang][k]) || T.en[k] || k; }
+
+  // ---------- state ----------
+  var SELLER_SECTIONS = ["about", "snapshot", "comps", "pricing", "marketing", "next"];
+  var AUTO_SECTIONS = { snapshot: 1, comps: 1, pricing: 1 };
+  var BUYER_SECTIONS = ["welcome", "goals", "process", "financing", "agency", "bnext"];
+  function defaultState() {
+    return {
+      tab: "seller", source: "manual",
+      seller: { subject: {}, comps: [], adj: { perSqft: "", perBed: 5000, perBath: 7500, perGarage: 7500, perYear: 400, perLotSqft: 1, band: 2 }, title: "", forName: "", sections: {}, narrative: "", narrSource: "" },
+      buyer: { title: "", forName: "", sections: {} },
+      tour: { title: "", forName: "", date: "", start: "", notes: "", stops: [{}] },
+      agentColor: ""
+    };
+  }
+  var S;
+  try { S = Object.assign(defaultState(), JSON.parse(ls(STORE_KEY) || "{}")); } catch (e) { S = defaultState(); }
+  var lastResult = null;
+  var CONFIG = { mls: { connected: false }, ai: false, account: IS_OWNER ? "owner" : "agent" };
+  var ORG = { name: "", primary: "#2b2622", accent: "#e0703c", allowAgentColors: true };
+  var saveTimer = null;
+  function save() { clearTimeout(saveTimer); saveTimer = setTimeout(function () { lsSet(STORE_KEY, JSON.stringify(S)); }, 250); }
+
+  function profile() {
+    try { var d = JSON.parse(ls("ca-toolstate-v1" + (IS_OWNER ? "" : "-" + ACCT)) || "{}"); return d["app.profile"] || {}; } catch (e) { return {}; }
+  }
+  function branding() {
+    var p = profile();
+    var b = {
+      brokerage: ORG.name || p.brokerage || "", tagline: ORG.tagline || "", logo: ORG.logo || "",
+      primary: ORG.primary || "#2b2622", accent: ORG.accent || "#e0703c",
+      officePhone: ORG.phone || "", website: ORG.website || "", officeAddress: ORG.address || "", license: ORG.license || "",
+      agentName: p.name || "", agentTeam: p.team || "", agentPhone: p.phone || "", agentEmail: p.email || "", agentArea: p.area || ""
+    };
+    if (ORG.allowAgentColors !== false && /^#[0-9a-f]{6}$/i.test(S.agentColor || "")) b.accent = S.agentColor;
+    return b;
+  }
+
+  function headers() { return { "Content-Type": "application/json", "x-app-token": TOKEN || "", "x-app-client": "closeassist-web" }; }
+  function api(path, body) {
+    return fetch(path, { method: "POST", headers: headers(), body: JSON.stringify(body), cache: "no-store" })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) { var e = new Error(j.error || ("HTTP " + r.status)); e.code = j.code; throw e; } return j; }); });
+  }
+
+  var money = function (v) { return v == null || !isFinite(v) ? "—" : "$" + Math.round(v).toLocaleString("en-US"); };
+  var n = function (v) { if (v === "" || v == null) return null; var x = Number(String(v).replace(/[$,\s]/g, "")); return isFinite(x) ? x : null; };
+
+  // ---------- language ----------
+  function applyLang() {
+    document.documentElement.lang = lang;
+    $("lang").textContent = lang === "es" ? "EN" : "ES";
+    document.querySelectorAll("[data-t]").forEach(function (el) { el.textContent = t(el.getAttribute("data-t")); });
+    document.querySelectorAll("[data-tp]").forEach(function (el) { el.placeholder = t(el.getAttribute("data-tp")); });
+    if (!VIEW) { renderSource(); renderComps(); renderSections(); renderStops(); renderBrand(); if (lastResult) renderResult(lastResult); }
+    else if (window.__viewPres) renderDeck(window.__viewPres, $("viewerBody"));
+  }
+  $("lang").onclick = function () { lang = lang === "es" ? "en" : "es"; lsSet("ca-lang", lang); applyLang(); };
+
+  // ---------- tabs ----------
+  function showTab(tab) {
+    S.tab = tab; save();
+    document.querySelectorAll("#tabs button").forEach(function (b) { b.classList.toggle("on", b.getAttribute("data-tab") === tab); });
+    ["seller", "buyer", "tour", "brand"].forEach(function (x) { $("tab-" + x).classList.toggle("hidden", x !== tab); });
+    $("outCard").classList.toggle("hidden", tab === "brand");
+    $("previewWrap").classList.add("hidden");
+    $("shareOut").textContent = ""; $("outErr").textContent = "";
+  }
+  document.querySelectorAll("#tabs button").forEach(function (b) { b.onclick = function () { showTab(b.getAttribute("data-tab")); }; });
+
+  // ---------- comp source ----------
+  function anySample() { return S.seller.comps.some(function (c) { return c.source === "sample"; }) || S.seller.subject.source === "sample"; }
+  function renderSource() {
+    document.querySelectorAll("#srcBtns button").forEach(function (b) {
+      var src = b.getAttribute("data-src");
+      b.classList.toggle("on", src === S.source);
+      b.disabled = src === "mls" && !CONFIG.mls.connected;
+    });
+    var hint = S.source === "sample" ? t("hintSample") : S.source === "mls" ? t("hintMls") : t("hintManual");
+    if (!CONFIG.mls.connected) hint += " " + t("hintMlsOff");
+    $("srcHint").textContent = hint;
+    $("mlsTools").classList.toggle("hidden", S.source !== "mls" || !CONFIG.mls.connected);
+    $("mlsSync").classList.toggle("hidden", CONFIG.account !== "owner");
+    var showBanner = anySample();
+    ["sampleBanner1", "sampleBanner2"].forEach(function (id) { $(id).textContent = t("sampleLabel"); $(id).classList.toggle("hidden", !showBanner); });
+  }
+  document.querySelectorAll("#srcBtns button").forEach(function (b) {
+    b.onclick = function () {
+      var src = b.getAttribute("data-src");
+      $("srcErr").textContent = "";
+      if (src === "sample") {
+        api("/api/cma", { action: "sample" }).then(function (j) {
+          S.source = "sample";
+          S.seller.subject = Object.assign({ source: "sample" }, j.subject);
+          S.seller.comps = j.comps.map(function (c) { return Object.assign({ included: true }, c); });
+          lastResult = null; $("resultCard").classList.add("hidden");
+          save(); fillSubject(); renderComps(); renderSource();
+        }).catch(function (e) { $("srcErr").textContent = e.message; });
+        return;
+      }
+      if (src === "manual" && S.source === "sample") {
+        // Leaving the demo: clear sample rows so they can't be mistaken for real ones.
+        S.seller.comps = S.seller.comps.filter(function (c) { return c.source !== "sample"; });
+        if (S.seller.subject.source === "sample") S.seller.subject = {};
+        lastResult = null; $("resultCard").classList.add("hidden");
+        fillSubject(); renderComps();
+      }
+      S.source = src; save(); renderSource();
+    };
+  });
+  $("mlsLookup").onclick = function () {
+    $("srcErr").textContent = "";
+    api("/api/cma", { action: "lookup", listingId: $("mlsNum").value.trim() }).then(function (j) {
+      var c = j.subject;
+      S.seller.subject = { source: "mls", address: c.address, sqft: c.sqft, beds: c.beds, baths: (c.bathsFull || 0) + 0.5 * (c.bathsHalf || 0), garage: c.garage, yearBuilt: c.yearBuilt, lotSqft: c.lotSqft };
+      if (c.zip) $("mlsZip").value = c.zip;
+      save(); fillSubject(); renderSource();
+    }).catch(function (e) { $("srcErr").textContent = e.message; });
+  };
+  $("mlsSearch").onclick = function () {
+    $("srcErr").textContent = "";
+    var sub = readSubject();
+    api("/api/cma", { action: "search", zip: $("mlsZip").value.trim(), beds: sub.beds, sqftMin: sub.sqft ? Math.round(sub.sqft * 0.8) : null, sqftMax: sub.sqft ? Math.round(sub.sqft * 1.2) : null }).then(function (j) {
+      S.seller.comps = S.seller.comps.filter(function (c) { return c.source !== "mls" && c.source !== "sample"; }).concat(j.comps.map(function (c) { return Object.assign({ included: true }, c); }));
+      save(); renderComps(); renderSource();
+      if (j.notSynced && j.notSynced.length) $("srcErr").textContent = "ZIP not in MLSGRID_SYNC_ZIPS: " + j.notSynced.join(", ");
+    }).catch(function (e) { $("srcErr").textContent = e.message; });
+  };
+  $("mlsSync").onclick = function () {
+    $("srcErr").textContent = t("running");
+    api("/api/mls-sync", { action: "run" }).then(function (j) { $("srcErr").textContent = "Fetched " + j.fetched + ", kept " + j.kept + ", removed " + j.removed + (j.more ? " — run again to continue." : " — up to date."); })
+      .catch(function (e) { $("srcErr").textContent = e.message; });
+  };
+
+  // ---------- subject ----------
+  var SUBJ = ["address", "sqft", "beds", "baths", "garage", "yearBuilt", "lotSqft"];
+  function fillSubject() { SUBJ.forEach(function (k) { var v = S.seller.subject[k]; $("s_" + k).value = v == null ? "" : v; }); }
+  function readSubject() { var o = { source: S.seller.subject.source }; SUBJ.forEach(function (k) { var v = $("s_" + k).value; o[k] = k === "address" ? v : n(v); }); return o; }
+  SUBJ.forEach(function (k) { $("s_" + k).addEventListener("input", function () { var src = S.seller.subject.source; S.seller.subject = readSubject(); if (src === "sample") S.seller.subject.source = "sample"; save(); }); });
+
+  // ---------- comps table ----------
+  var COLS = [["included", "use"], ["status", "status"], ["address", "address"], ["price", "price"], ["sqft", "sqft"], ["beds", "beds"], ["baths", "baths"], ["garage", "garage"], ["yearBuilt", "year"], ["lotSqft", "lot"], ["dom", "dom"], ["closeDate", "closed"]];
+  function compPrice(c) { return c.status === "sold" ? (c.closePrice != null ? c.closePrice : c.price) : (c.listPrice != null ? c.listPrice : c.price); }
+  function renderComps() {
+    var h = "<thead><tr>" + COLS.map(function (c) { return "<th>" + esc(t(c[1])) + "</th>"; }).join("") + "<th></th></tr></thead><tbody>";
+    S.seller.comps.forEach(function (c, i) {
+      var ro = c.source === "mls";
+      h += "<tr data-i='" + i + "'>";
+      COLS.forEach(function (col) {
+        var k = col[0];
+        if (k === "included") h += "<td><input type='checkbox' data-k='included'" + (c.included !== false ? " checked" : "") + " /></td>";
+        else if (k === "status") h += "<td><select data-k='status'>" + ["sold", "active", "pending", "expired"].map(function (s) { return "<option value='" + s + "'" + (c.status === s ? " selected" : "") + ">" + esc(t(s)) + "</option>"; }).join("") + "</select></td>";
+        else {
+          var v = k === "price" ? compPrice(c) : c[k];
+          var type = k === "address" ? "text" : k === "closeDate" ? "date" : "number";
+          h += "<td" + (k === "address" ? " class='addr'" : "") + "><input type='" + type + "' data-k='" + k + "' value='" + esc(v == null ? "" : v) + "'" + (ro ? " readonly" : "") + (k === "baths" ? " step='0.5'" : "") + " />" + (k === "address" && c.source === "sample" ? "<div class='flag'>" + esc(t("sampleShort")) + "</div>" : "") + (k === "address" && c.source === "mls" && c.listingId ? "<div class='hint'>MLS " + esc(c.listingId) + "</div>" : "") + "</td>";
+        }
+      });
+      h += "<td><button class='x' type='button' data-del='" + i + "' title='Remove'>×</button></td></tr>";
+    });
+    h += "</tbody>";
+    $("compTable").innerHTML = h;
+  }
+  $("compTable").addEventListener("input", onCompEdit);
+  $("compTable").addEventListener("change", onCompEdit);
+  function onCompEdit(e) {
+    var el = e.target, tr = el.closest("tr"); if (!tr || !el.getAttribute("data-k")) return;
+    var c = S.seller.comps[Number(tr.getAttribute("data-i"))], k = el.getAttribute("data-k");
+    if (k === "included") c.included = el.checked;
+    else if (k === "status") c.status = el.value;
+    else if (k === "price") { var p = n(el.value); c.price = p; if (c.status === "sold") c.closePrice = p; else c.listPrice = p; }
+    else if (k === "address" || k === "closeDate") c[k] = el.value;
+    else c[k] = n(el.value);
+    if (k === "baths") { delete c.bathsFull; delete c.bathsHalf; }
+    save();
+  }
+  $("compTable").addEventListener("click", function (e) { var d = e.target.getAttribute("data-del"); if (d != null) { S.seller.comps.splice(Number(d), 1); save(); renderComps(); renderSource(); } });
+  $("addComp").onclick = function () { S.seller.comps.push({ source: "manual", status: "sold", included: true }); save(); renderComps(); };
+
+  // ---------- adjustments ----------
+  var ADJ = ["perSqft", "perBed", "perBath", "perGarage", "perYear", "perLotSqft"];
+  function fillAdj() { ADJ.forEach(function (k) { $("a_" + k).value = S.seller.adj[k] == null ? "" : S.seller.adj[k]; }); $("a_band").value = S.seller.adj.band; }
+  ADJ.concat(["band"]).forEach(function (k) { $("a_" + k).addEventListener("input", function (e) { S.seller.adj[k] = e.target.value; save(); }); });
+  function adjPayload() { var o = {}; ADJ.forEach(function (k) { var v = n(S.seller.adj[k]); if (v != null) o[k] = v; else if (k === "perSqft") o[k] = null; }); return o; }
+  function compsPayload() {
+    return S.seller.comps.map(function (c) {
+      var o = Object.assign({}, c);
+      if (o.status === "sold" && o.closePrice == null) o.closePrice = o.price;
+      if (o.status !== "sold" && o.listPrice == null) o.listPrice = o.price;
+      return o;
+    });
+  }
+  function cmaBody(extra) { return Object.assign({ subject: readSubject(), comps: compsPayload(), adjustments: adjPayload(), minBandPct: n(S.seller.adj.band) == null ? 2 : n(S.seller.adj.band) }, extra || {}); }
+
+  $("runCma").onclick = function () {
+    $("cmaErr").textContent = ""; $("runMsg").textContent = t("running");
+    api("/api/cma", cmaBody({ action: "compute" })).then(function (j) {
+      $("runMsg").textContent = ""; lastResult = j.result; renderResult(j.result); renderSections();
+    }).catch(function (e) { $("runMsg").textContent = ""; $("cmaErr").textContent = e.message; });
+  };
+
+  function renderResult(r) {
+    $("resultCard").classList.remove("hidden");
+    var h = "";
+    if (r.range) {
+      h += "<div class='kpis'>" +
+        "<div class='kpi'><span>" + esc(t("range")) + "</span><b>" + money(r.range.low) + " – " + money(r.range.high) + "</b></div>" +
+        "<div class='kpi'><span>" + esc(t("mid")) + "</span><b>" + money(r.range.mid) + "</b></div>" +
+        "<div class='kpi'><span>" + esc(t("perSqft")) + "</span><b>" + money(r.range.ppsfMid) + "</b></div>" +
+        "<div class='kpi'><span>" + esc(t("confidence")) + "</span><b>" + esc(t(r.range.confidence)) + "</b></div></div>" +
+        "<p class='hint'>" + esc(r.range.basis === "sold" ? t("basisSold") : t("basisSP")) + " · " + r.range.compsUsed + "</p>";
+    }
+    r.warnings.forEach(function (w) { h += "<div class='warn'>" + esc(t("w_" + w)) + "</div>"; });
+    h += "<div class='tbl'><table><thead><tr><th>" + esc(t("status")) + "</th><th>" + esc(t("count")) + "</th><th>" + esc(t("medPrice")) + "</th><th>" + esc(t("avgPrice")) + "</th><th>" + esc(t("medPpsf")) + "</th><th>" + esc(t("medDom")) + "</th><th>" + esc(t("s2l")) + "</th></tr></thead><tbody>";
+    ["sold", "active", "pending", "expired"].forEach(function (s) {
+      var x = r.stats[s]; if (!x.count) return;
+      h += "<tr><td>" + esc(t(s)) + "</td><td>" + x.count + "</td><td>" + money(x.medianPrice) + "</td><td>" + money(x.avgPrice) + "</td><td>" + money(x.medianPpsf) + "</td><td>" + (x.medianDom == null ? "—" : x.medianDom) + "</td><td>" + (x.saleToListPct == null ? "—" : x.saleToListPct + "%") + "</td></tr>";
+    });
+    h += "</tbody></table></div><div class='tbl' style='margin-top:10px'><table><thead><tr><th>" + esc(t("address")) + "</th><th>" + esc(t("status")) + "</th><th>" + esc(t("price")) + "</th><th>" + esc(t("net")) + "</th><th>" + esc(t("adjusted")) + "</th></tr></thead><tbody>";
+    r.comps.forEach(function (c) {
+      var fl = c.adjustment.flags.map(function (f) { return f === "net_over_15pct" ? t("flagNet") : t("flagGross"); }).join(", ");
+      h += "<tr><td>" + esc(c.address || "—") + (fl ? "<div class='flag'>" + esc(fl) + "</div>" : "") + "</td><td>" + esc(t(c.status)) + "</td><td>" + money(c.price) + "</td><td>" + (c.adjustment.net >= 0 ? "+" : "−") + money(Math.abs(c.adjustment.net)) + "</td><td>" + money(c.adjustment.adjusted) + "</td></tr>";
+    });
+    h += "</tbody></table></div><p class='hint'>" + esc(r.disclaimer[lang] || r.disclaimer.en) + "</p>";
+    $("resultBody").innerHTML = h;
+    $("narrative").value = S.seller.narrative || "";
+    renderSource();
+  }
+
+  $("aiBtn").onclick = function () {
+    $("aiMsg").textContent = t("aiWorking"); $("cmaErr").textContent = "";
+    api("/api/cma", cmaBody({ action: "narrative", lang: lang })).then(function (j) {
+      S.seller.narrative = j.text; S.seller.narrSource = j.source; save();
+      $("narrative").value = j.text;
+      $("aiMsg").textContent = j.source === "ai" ? t("aiFromAi") : j.reason === "daily_cap" ? t("aiCap") : j.reason === "unsupported_numbers" ? t("aiRejected") : t("aiTemplate");
+    }).catch(function (e) { $("aiMsg").textContent = ""; $("cmaErr").textContent = e.message; });
+  };
+  $("narrative").addEventListener("input", function (e) { S.seller.narrative = e.target.value; save(); });
+
+  // ---------- editable sections ----------
+  function secState(group, id) {
+    var g = S[group].sections; if (!g[id]) g[id] = { on: true, title: "", body: "" };
+    return g[id];
+  }
+  function defaultBody(id) {
+    if (id === "about") { // built from the agent's Brand profile; the hint text is only a placeholder
+      var p = profile(), who = [p.name, p.team].filter(Boolean).join(", ");
+      return [who + (p.area ? (who ? " — " : "") + p.area : ""), [p.phone, p.email].filter(Boolean).join(" · ")].filter(Boolean).join("\n");
+    }
+    var k = "d_" + id; return T.en[k] ? t(k) : "";
+  }
+  function renderSectionList(group, ids, el) {
+    var h = "";
+    ids.forEach(function (id) {
+      var st = secState(group, id);
+      var auto = group === "seller" && AUTO_SECTIONS[id];
+      h += "<div class='sec' data-g='" + group + "' data-id='" + id + "'><div class='row'><label class='row' style='flex:1'><input type='checkbox' data-f='on'" + (st.on ? " checked" : "") + " /> <input type='text' data-f='title' value='" + esc(st.title || t("sec_" + id)) + "' /></label></div>" +
+        (auto ? "<p class='hint'>" + esc(id === "pricing" ? t("narrHint") : t("sectionsHint")) + "</p>" + "<textarea data-f='body' placeholder='" + esc("+") + "'>" + esc(st.body) + "</textarea>"
+              : "<textarea data-f='body'" + (T.en["d_" + id] && id === "about" ? " placeholder='" + esc(t("d_" + id)) + "'" : "") + ">" + esc(st.body || defaultBody(id)) + "</textarea>") + "</div>";
+    });
+    el.innerHTML = h;
+  }
+  function renderSections() {
+    $("sellerTitle").value = S.seller.title || t("sellerTitleDefault");
+    $("sellerFor").value = S.seller.forName || "";
+    $("buyerTitle").value = S.buyer.title || t("buyerTitleDefault");
+    $("buyerFor").value = S.buyer.forName || "";
+    renderSectionList("seller", SELLER_SECTIONS, $("sellerSections"));
+    renderSectionList("buyer", BUYER_SECTIONS, $("buyerSections"));
+  }
+  function onSecEdit(e) {
+    var el = e.target, box = el.closest(".sec"); if (!box) return;
+    var st = secState(box.getAttribute("data-g"), box.getAttribute("data-id")), f = el.getAttribute("data-f");
+    if (f === "on") st.on = el.checked; else if (f) st[f] = el.value;
+    save();
+  }
+  ["sellerSections", "buyerSections"].forEach(function (id) { $(id).addEventListener("input", onSecEdit); $(id).addEventListener("change", onSecEdit); });
+  [["sellerTitle", "seller", "title"], ["sellerFor", "seller", "forName"], ["buyerTitle", "buyer", "title"], ["buyerFor", "buyer", "forName"]].forEach(function (x) {
+    $(x[0]).addEventListener("input", function (e) { S[x[1]][x[2]] = e.target.value; save(); });
+  });
+
+  // ---------- tour ----------
+  var STOP_F = [["address", "address", "text"], ["time", "time", "time"], ["price", "price", "number"], ["beds", "beds", "number"], ["baths", "baths", "number"]];
+  function renderStops() {
+    var tr = S.tour;
+    $("tourTitleIn").value = tr.title || t("tourTitleDefault"); $("tourFor").value = tr.forName || ""; $("tourDate").value = tr.date || ""; $("tourStart").value = tr.start || ""; $("tourNotes").value = tr.notes || "";
+    var h = "";
+    tr.stops.forEach(function (s, i) {
+      h += "<div class='stop' data-i='" + i + "'><div class='row' style='justify-content:space-between'><b>" + esc(t("stop")) + " " + (i + 1) + "</b><span><button class='x' type='button' data-mv='-1'>↑</button><button class='x' type='button' data-mv='1'>↓</button><button class='x' type='button' data-rm='1'>×</button></span></div><div class='grid'>";
+      STOP_F.forEach(function (f) { h += "<div" + (f[0] === "address" ? " class='wide'" : "") + "><label class='h'>" + esc(t(f[1])) + "</label><input type='" + f[2] + "' data-f='" + f[0] + "' value='" + esc(s[f[0]] == null ? "" : s[f[0]]) + "'" + (f[0] === "baths" ? " step='0.5'" : "") + " /></div>"; });
+      h += "<div class='wide'><label class='h'>" + esc(t("notes")) + "</label><textarea data-f='notes' style='min-height:54px'>" + esc(s.notes || "") + "</textarea></div></div></div>";
+    });
+    $("stops").innerHTML = h;
+    updateMap();
+  }
+  function mapUrl() {
+    var pts = [S.tour.start].concat(S.tour.stops.map(function (s) { return s.address; })).filter(function (a) { return a && String(a).trim(); });
+    if (!pts.length) return "";
+    return "https://www.google.com/maps/dir/" + pts.map(function (a) { return encodeURIComponent(String(a).trim()); }).join("/");
+  }
+  function updateMap() { var u = mapUrl(); var a = $("mapLink"); if (u) { a.href = u; a.classList.remove("hidden"); } else { a.removeAttribute("href"); a.classList.add("hidden"); } }
+  $("stops").addEventListener("input", function (e) {
+    var box = e.target.closest(".stop"), f = e.target.getAttribute("data-f"); if (!box || !f) return;
+    var s = S.tour.stops[Number(box.getAttribute("data-i"))];
+    s[f] = (f === "price" || f === "beds" || f === "baths") ? n(e.target.value) : e.target.value; save(); updateMap();
+  });
+  $("stops").addEventListener("click", function (e) {
+    var box = e.target.closest(".stop"); if (!box) return; var i = Number(box.getAttribute("data-i"));
+    var mv = e.target.getAttribute("data-mv");
+    if (mv) { var j = i + Number(mv); if (j < 0 || j >= S.tour.stops.length) return; var tmp = S.tour.stops[i]; S.tour.stops[i] = S.tour.stops[j]; S.tour.stops[j] = tmp; }
+    else if (e.target.getAttribute("data-rm")) S.tour.stops.splice(i, 1);
+    else return;
+    save(); renderStops();
+  });
+  $("addStop").onclick = function () { S.tour.stops.push({}); save(); renderStops(); };
+  [["tourTitleIn", "title"], ["tourFor", "forName"], ["tourDate", "date"], ["tourStart", "start"], ["tourNotes", "notes"]].forEach(function (x) {
+    $(x[0]).addEventListener("input", function (e) { S.tour[x[1]] = e.target.value; save(); updateMap(); });
+  });
+
+  // ---------- branding ----------
+  var BF = ["name", "tagline", "phone", "website", "address", "license"];
+  function renderBrand() {
+    BF.forEach(function (k) { $("b_" + k).value = ORG[k] || ""; $("b_" + k).disabled = CONFIG.account !== "owner"; });
+    $("b_primary").value = ORG.primary || "#2b2622"; $("b_accent").value = ORG.accent || "#e0703c";
+    $("b_allow").checked = ORG.allowAgentColors !== false;
+    ["b_primary", "b_accent", "b_allow", "b_logo", "saveBrand"].forEach(function (id) { $(id).disabled = CONFIG.account !== "owner"; });
+    $("brandHint").textContent = CONFIG.account === "owner" ? t("brandOwner") : t("brandAgent");
+    if (ORG.logo) { $("b_logoPrev").src = ORG.logo; $("b_logoPrev").classList.remove("hidden"); } else $("b_logoPrev").classList.add("hidden");
+    var p = profile();
+    $("agentCard").innerHTML = (p.name || p.phone || p.email) ? esc([p.name, p.team, p.phone, p.email, p.area].filter(Boolean).join(" · ")) : esc(t("noProfile"));
+    $("agentColor").value = S.agentColor || ORG.accent || "#e0703c";
+    $("agentColor").disabled = ORG.allowAgentColors === false;
+  }
+  $("agentColor").addEventListener("input", function (e) { S.agentColor = e.target.value; save(); });
+  $("b_logo").addEventListener("change", function (e) {
+    var f = e.target.files[0]; if (!f) return;
+    if (f.size > 100 * 1024) { $("brandMsg").textContent = t("bLogo"); return; }
+    var rd = new FileReader(); rd.onload = function () { ORG.logo = rd.result; renderBrand(); }; rd.readAsDataURL(f);
+  });
+  $("saveBrand").onclick = function () {
+    var b = { logo: ORG.logo || "", primary: $("b_primary").value, accent: $("b_accent").value, allowAgentColors: $("b_allow").checked, offices: ORG.offices || [] };
+    BF.forEach(function (k) { b[k] = $("b_" + k).value; });
+    $("brandMsg").textContent = "";
+    api("/api/org", { action: "set", branding: b }).then(function (j) { ORG = j.branding; renderBrand(); $("brandMsg").textContent = t("saved"); })
+      .catch(function (e) { $("brandMsg").textContent = e.message; });
+  };
+
+  // ---------- build presentation object ----------
+  function lines(text) { return String(text || "").trim(); }
+  function buildPresentation(kind) {
+    var b = branding(), pres = { v: 1, kind: kind, lang: lang, branding: b, sample: false, created: new Date().toISOString(), sections: [] };
+    var L = function (k) { return t(k); };
+    if (kind === "seller") {
+      var r = lastResult;
+      pres.title = S.seller.title || L("sellerTitleDefault"); pres.preparedFor = S.seller.forName || ""; pres.subtitle = readSubject().address || "";
+      pres.sample = anySample();
+      SELLER_SECTIONS.forEach(function (id) {
+        var st = secState("seller", id); if (!st.on) return;
+        var sec = { id: id, title: st.title || L("sec_" + id), body: "" };
+        if (id === "snapshot" && r) {
+          sec.table = { head: [L("status"), L("count"), L("medPrice"), L("medPpsf"), L("medDom")], rows: [] };
+          ["sold", "active", "pending", "expired"].forEach(function (s) { var x = r.stats[s]; if (x.count) sec.table.rows.push([L(s), String(x.count), money(x.medianPrice), money(x.medianPpsf), x.medianDom == null ? "—" : String(x.medianDom)]); });
+        }
+        if (id === "comps" && r) {
+          sec.table = { head: [L("address"), L("status"), L("price"), L("sqft"), L("beds") + "/" + L("baths"), L("adjusted")], rows: r.comps.map(function (c) { return [(c.address || "—") + (c.source === "sample" ? " [" + L("sampleShort") + "]" : ""), L(c.status), money(c.price), c.sqft ? c.sqft.toLocaleString("en-US") : "—", (c.beds == null ? "—" : c.beds) + "/" + (c.baths == null ? "—" : c.baths), money(c.adjustment.adjusted)]; }) };
+        }
+        if (id === "pricing" && r && r.range) {
+          sec.kpis = [[L("range"), money(r.range.low) + " – " + money(r.range.high)], [L("mid"), money(r.range.mid)], [L("perSqft"), money(r.range.ppsfMid)], [L("confidence"), L(r.range.confidence)]];
+          sec.body = lines(S.seller.narrative);
+        }
+        if (st.body) sec.body = (sec.body ? sec.body + "\n\n" : "") + lines(st.body);
+        else if (!AUTO_SECTIONS[id]) sec.body = defaultBody(id);
+        if (sec.body || sec.table || sec.kpis) pres.sections.push(sec);
+      });
+      pres.disclaimer = L("cmaDisc");
+    } else if (kind === "buyer") {
+      pres.title = S.buyer.title || L("buyerTitleDefault"); pres.preparedFor = S.buyer.forName || "";
+      BUYER_SECTIONS.forEach(function (id) { var st = secState("buyer", id); if (!st.on) return; pres.sections.push({ id: id, title: st.title || L("sec_" + id), body: lines(st.body || defaultBody(id)) }); });
+    } else {
+      var tr = S.tour;
+      pres.title = tr.title || L("tourTitleDefault"); pres.preparedFor = tr.forName || ""; pres.subtitle = tr.date || "";
+      var stops = tr.stops.filter(function (s) { return s.address; });
+      pres.sections.push({ id: "stops", title: L("sec_stops"), table: { head: ["#", L("time"), L("address"), L("price"), L("beds") + "/" + L("baths"), L("notes")], rows: stops.map(function (s, i) { return [String(i + 1), s.time || "", s.address, s.price ? money(s.price) : "", (s.beds == null ? "—" : s.beds) + "/" + (s.baths == null ? "—" : s.baths), s.notes || ""]; }) }, link: mapUrl() ? { label: L("openMap"), url: mapUrl() } : null });
+      if (tr.notes) pres.sections.push({ id: "tournotes", title: L("sec_tournotes"), body: lines(tr.notes) });
+    }
+    return pres;
+  }
+
+  // ---------- render deck (preview + read-only view) ----------
+  function renderDeck(p, el) {
+    var b = p.branding || {};
+    el.style.setProperty("--brand", /^#[0-9a-f]{6}$/i.test(b.primary) ? b.primary : "#2b2622");
+    el.style.setProperty("--accent", /^#[0-9a-f]{6}$/i.test(b.accent) ? b.accent : "#e0703c");
+    var L = function (k) { return (T[p.lang] && T[p.lang][k]) || T.en[k]; };
+    var h = "";
+    if (p.sample) h += "<div class='sample'>" + esc(L("sampleLabel")) + "</div>";
+    h += "<div class='deck'><div class='cover'>" + (b.logo && /^data:image\//.test(b.logo) ? "<img src='" + esc(b.logo) + "' alt='' />" : "") +
+      (b.brokerage ? "<p style='font-weight:700;letter-spacing:.05em;text-transform:uppercase;font-size:13px'>" + esc(b.brokerage) + "</p>" : "") +
+      "<h1>" + esc(p.title) + "</h1>" + (p.subtitle ? "<p>" + esc(p.subtitle) + "</p>" : "") + (p.preparedFor ? "<p>" + esc(L("preparedFor")) + ": " + esc(p.preparedFor) + "</p>" : "") +
+      "<p style='margin-top:10px'>" + esc(L("preparedBy")) + ": " + esc([b.agentName, b.agentTeam].filter(Boolean).join(", ") || "—") + "</p><div class='bar'></div></div>";
+    p.sections.forEach(function (s) {
+      h += "<section><h2>" + esc(s.title) + "</h2>";
+      if (s.kpis) h += "<div class='kpis'>" + s.kpis.map(function (k) { return "<div class='kpi'><span>" + esc(k[0]) + "</span><b>" + esc(k[1]) + "</b></div>"; }).join("") + "</div>";
+      if (s.table) h += "<div class='tbl'><table><thead><tr>" + s.table.head.map(function (x) { return "<th>" + esc(x) + "</th>"; }).join("") + "</tr></thead><tbody>" + s.table.rows.map(function (r) { return "<tr>" + r.map(function (x) { return "<td>" + esc(x) + "</td>"; }).join("") + "</tr>"; }).join("") + "</tbody></table></div>";
+      if (s.body) h += "<div class='body'>" + esc(s.body) + "</div>";
+      if (s.link && /^https:\/\/www\.google\.com\/maps\//.test(s.link.url)) h += "<p><a class='btn' target='_blank' rel='noopener' href='" + esc(s.link.url) + "'>" + esc(s.link.label) + "</a></p>";
+      h += "</section>";
+    });
+    if (p.disclaimer) h += "<section class='disc'><h2>" + esc(L("disclaimerTitle")) + "</h2><div class='body'>" + esc(p.disclaimer) + "</div></section>";
+    h += "<div class='foot'>" + esc([b.agentName, b.agentPhone, b.agentEmail].filter(Boolean).join(" · ")) + "<br />" + esc([b.brokerage, b.officeAddress, b.officePhone, b.website, b.license ? "Lic. " + b.license : ""].filter(Boolean).join(" · ")) + "</div></div>";
+    el.innerHTML = h;
+  }
+
+  // ---------- PDF (pdf-lib, loaded on demand like the app does) ----------
+  function loadPdfLib() {
+    if (window.PDFLib) return Promise.resolve(window.PDFLib);
+    return new Promise(function (res, rej) { var s = document.createElement("script"); s.src = "https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"; s.onload = function () { res(window.PDFLib); }; s.onerror = function () { rej(new Error("Couldn't load the PDF tool. Check your connection.")); }; document.head.appendChild(s); });
+  }
+  function hexRgb(PDFLib, hex, dflt) { var m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex || "") || /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(dflt); return PDFLib.rgb(parseInt(m[1], 16) / 255, parseInt(m[2], 16) / 255, parseInt(m[3], 16) / 255); }
+  function makePdf(p) {
+    return loadPdfLib().then(function (PDFLib) {
+      return PDFLib.PDFDocument.create().then(function (doc) {
+        return Promise.all([doc.embedFont(PDFLib.StandardFonts.Helvetica), doc.embedFont(PDFLib.StandardFonts.HelveticaBold)]).then(function (fonts) {
+          var F = fonts[0], FB = fonts[1], b = p.branding || {}, L = function (k) { return (T[p.lang] && T[p.lang][k]) || T.en[k]; };
+          var brand = hexRgb(PDFLib, b.primary, "#2b2622"), accent = hexRgb(PDFLib, b.accent, "#e0703c"), ink = PDFLib.rgb(0.17, 0.15, 0.13), faint = PDFLib.rgb(0.45, 0.4, 0.35);
+          var W = 612, H = 792, M = 50, page, y;
+          var safe = function (s) { s = String(s == null ? "" : s).replace(/[\u2192]/g, "->").replace(/[\u2212]/g, "-"); var o = ""; for (var i = 0; i < s.length; i++) { var ch = s[i]; try { F.widthOfTextAtSize(ch, 10); o += ch; } catch (e) { o += ch === "\n" ? "\n" : "?"; } } return o; };
+          function newPage() {
+            page = doc.addPage([W, H]); y = H - M;
+            page.drawRectangle({ x: 0, y: H - 8, width: W, height: 8, color: accent });
+            if (p.sample) { page.drawRectangle({ x: M, y: H - 34, width: W - 2 * M, height: 20, color: PDFLib.rgb(1, 0.95, 0.79) }); page.drawText(safe(L("sampleLabel")), { x: M + 8, y: H - 28, size: 10, font: FB, color: PDFLib.rgb(0.42, 0.29, 0) }); y = H - 50; }
+            page.drawText(safe([b.agentName, b.agentPhone, b.agentEmail, b.brokerage].filter(Boolean).join("  |  ")), { x: M, y: 24, size: 8, font: F, color: faint });
+          }
+          function wrap(text, font, size, width) {
+            var out = []; safe(text).split("\n").forEach(function (para) {
+              var words = para.split(/\s+/), line = "";
+              words.forEach(function (w) { var test = line ? line + " " + w : w; if (font.widthOfTextAtSize(test, size) > width && line) { out.push(line); line = w; } else line = test; });
+              out.push(line);
+            }); return out;
+          }
+          function need(h) { if (y - h < M) newPage(); }
+          function para(text, size, font, color, width, x) { wrap(text, font || F, size, width || W - 2 * M).forEach(function (ln) { need(size + 4); page.drawText(ln, { x: x || M, y: y - size, size: size, font: font || F, color: color || ink }); y -= size + 4; }); }
+          // cover
+          page = doc.addPage([W, H]);
+          page.drawRectangle({ x: 0, y: 0, width: W, height: H, color: brand });
+          page.drawRectangle({ x: 0, y: 300, width: W, height: 8, color: accent });
+          var after = Promise.resolve();
+          if (b.logo && /^data:image\/(png|jpeg);base64,/.test(b.logo)) {
+            var bytes = Uint8Array.from(atob(b.logo.split(",")[1]), function (c) { return c.charCodeAt(0); });
+            after = (/png/.test(b.logo) ? doc.embedPng(bytes) : doc.embedJpg(bytes)).then(function (img) { var s = img.scaleToFit(200, 70); page.drawRectangle({ x: M - 6, y: H - M - s.height - 6, width: s.width + 12, height: s.height + 12, color: PDFLib.rgb(1, 1, 1) }); page.drawImage(img, { x: M, y: H - M - s.height, width: s.width, height: s.height }); }).catch(function () {});
+          }
+          return after.then(function () {
+            var white = PDFLib.rgb(1, 1, 1);
+            y = 520;
+            if (p.sample) { page.drawText(safe(L("sampleLabel")), { x: M, y: 600, size: 14, font: FB, color: PDFLib.rgb(1, 0.85, 0.4) }); }
+            if (b.brokerage) page.drawText(safe(b.brokerage.toUpperCase()), { x: M, y: y + 40, size: 12, font: FB, color: white });
+            wrap(p.title, FB, 30, W - 2 * M).forEach(function (ln) { page.drawText(ln, { x: M, y: y, size: 30, font: FB, color: white }); y -= 36; });
+            if (p.subtitle) { page.drawText(safe(p.subtitle), { x: M, y: y, size: 14, font: F, color: white }); y -= 22; }
+            if (p.preparedFor) { page.drawText(safe(L("preparedFor") + ": " + p.preparedFor), { x: M, y: y, size: 12, font: F, color: white }); y -= 20; }
+            page.drawText(safe(L("preparedBy") + ": " + ([b.agentName, b.agentTeam].filter(Boolean).join(", ") || "-")), { x: M, y: 260, size: 12, font: FB, color: white });
+            var cl = [b.agentPhone, b.agentEmail].filter(Boolean).join("  |  "); if (cl) page.drawText(safe(cl), { x: M, y: 242, size: 11, font: F, color: white });
+            var ol = [b.officeAddress, b.officePhone, b.website, b.license ? "Lic. " + b.license : ""].filter(Boolean).join("  |  "); if (ol) page.drawText(safe(ol), { x: M, y: 60, size: 9, font: F, color: white });
+            // sections
+            newPage();
+            p.sections.forEach(function (s) {
+              need(60);
+              page.drawRectangle({ x: M, y: y - 18, width: 4, height: 18, color: accent });
+              page.drawText(safe(s.title), { x: M + 12, y: y - 15, size: 16, font: FB, color: brand }); y -= 30;
+              if (s.kpis) { var kw = (W - 2 * M) / s.kpis.length; need(46); s.kpis.forEach(function (k, i) { page.drawText(safe(k[0]), { x: M + i * kw, y: y - 9, size: 8, font: FB, color: faint }); page.drawText(safe(k[1]), { x: M + i * kw, y: y - 27, size: 13, font: FB, color: ink }); }); y -= 42; }
+              if (s.table) {
+                var cols = s.table.head.length, cw = (W - 2 * M) / cols;
+                var widths = s.table.head.map(function (_, i) { return i === (s.id === "stops" ? 2 : 0) ? cw * 2 : cw * (cols - 2) / (cols - 1); });
+                var drawRow = function (cells, font, size) {
+                  var wrapped = cells.map(function (c, i) { return wrap(c, font, size, widths[i] - 6); }), hgt = Math.max.apply(null, wrapped.map(function (w) { return w.length; })) * (size + 3) + 4;
+                  need(hgt); var x = M; wrapped.forEach(function (w, i) { w.forEach(function (ln, j) { page.drawText(ln, { x: x, y: y - size - j * (size + 3), size: size, font: font, color: font === FB ? faint : ink }); }); x += widths[i]; });
+                  y -= hgt; page.drawLine({ start: { x: M, y: y + 1 }, end: { x: W - M, y: y + 1 }, thickness: 0.5, color: PDFLib.rgb(0.91, 0.87, 0.82) });
+                };
+                drawRow(s.table.head, FB, 8); s.table.rows.forEach(function (r) { drawRow(r, F, 9); }); y -= 8;
+              }
+              if (s.body) { para(s.body, 10.5); y -= 6; }
+              if (s.link) { para(s.link.label + ": " + s.link.url, 8.5, F, faint); }
+              y -= 12;
+            });
+            if (p.disclaimer) { need(50); page.drawText(safe(L("disclaimerTitle")), { x: M, y: y - 12, size: 11, font: FB, color: brand }); y -= 20; para(p.disclaimer, 9, F, faint); }
+            return doc.save();
+          });
+        });
+      });
+    });
+  }
+  function downloadPdf(p, btn) {
+    var old = btn.textContent; btn.textContent = t("making"); btn.disabled = true;
+    return makePdf(p).then(function (bytes) {
+      var a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+      a.download = (String(p.title || "presentation").replace(/[^\w\- ]+/g, "").trim().replace(/\s+/g, "-") || "presentation") + ".pdf";
+      document.body.appendChild(a); a.click(); a.remove();
+    }).catch(function (e) { $(VIEW ? "viewErr" : "outErr").textContent = e.message; }).then(function () { btn.textContent = old; btn.disabled = false; });
+  }
+
+  // ---------- output actions ----------
+  function currentKind() { return S.tab === "buyer" ? "buyer" : S.tab === "tour" ? "tour" : "seller"; }
+  $("previewBtn").onclick = function () { var w = $("previewWrap"); renderDeck(buildPresentation(currentKind()), w); w.classList.remove("hidden"); w.scrollIntoView({ behavior: "smooth" }); };
+  $("pdfBtn").onclick = function () { $("outErr").textContent = ""; downloadPdf(buildPresentation(currentKind()), $("pdfBtn")); };
+  $("shareBtn").onclick = function () {
+    $("outErr").textContent = ""; $("shareOut").textContent = "";
+    if (ACCT === "guest") { $("outErr").textContent = t("shareNo"); return; }
+    api("/api/present-share", { action: "create", presentation: buildPresentation(currentKind()), days: Number($("shareDays").value) }).then(function (j) {
+      var url = location.origin + j.path, d = new Date(j.exp * 1000).toLocaleDateString(lang === "es" ? "es-US" : "en-US");
+      $("shareOut").innerHTML = esc(t("shareMade").replace("{d}", d)) + "<br /><a href='" + esc(url) + "' target='_blank' rel='noopener'>" + esc(url) + "</a>";
+      if (navigator.clipboard) navigator.clipboard.writeText(url).then(function () { $("shareOut").insertAdjacentHTML("beforeend", "<br />" + esc(t("copied"))); }).catch(function () {});
+    }).catch(function (e) { $("outErr").textContent = e.message; });
+  };
+
+  // ---------- boot ----------
+  if (VIEW) {
+    $("editor").classList.add("hidden"); $("viewer").classList.remove("hidden"); $("backLink").classList.add("hidden");
+    fetch("/api/present-share?t=" + encodeURIComponent(VIEW), { cache: "no-store" }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j, status: r.status }; }); }).then(function (x) {
+      if (!x.ok) { $("viewerBody").innerHTML = "<div class='card'>" + esc(x.status === 410 || x.status === 404 ? t("viewExpired") : t("viewBad")) + "</div>"; $("viewPdf").classList.add("hidden"); return; }
+      window.__viewPres = x.j.presentation; if (x.j.presentation.lang === "es" || x.j.presentation.lang === "en") lang = x.j.presentation.lang;
+      applyLang();
+      $("viewPdf").onclick = function () { downloadPdf(window.__viewPres, $("viewPdf")); };
+    }).catch(function () { $("viewerBody").innerHTML = "<div class='card'>" + esc(t("viewBad")) + "</div>"; });
+    applyLang();
+    return;
+  }
+
+  if (!TOKEN) {
+    var g = $("gate"); g.classList.remove("hidden"); g.innerHTML = "<p>" + esc(t("needLogin")) + "</p><a class='back' href='/app.html'>" + esc(t("openApp")) + "</a>";
+    ["tabs", "tab-seller", "outCard"].forEach(function (id) { $(id).classList.add("hidden"); });
+    applyLang();
+    return;
+  }
+
+  fillSubject(); fillAdj(); applyLang(); showTab(S.tab || "seller");
+  api("/api/cma", { action: "config" }).then(function (j) { CONFIG = j; if (S.source === "mls" && !j.mls.connected) S.source = "manual"; renderSource(); renderBrand(); })
+    .catch(function (e) { if (e.code === "auth_required") { $("srcErr").textContent = e.message; } });
+  api("/api/org", { action: "get" }).then(function (j) { ORG = j.branding || ORG; renderBrand(); }).catch(function () {});
+})();
+</script>
+</body>
+</html>
+
