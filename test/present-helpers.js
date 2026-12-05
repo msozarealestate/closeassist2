@@ -13,6 +13,7 @@ export class PresentRedis extends MemoryRedis {
   async sadd(k, m) { this._s(k).add(m); return 1; }
   async srem(k, m) { return this._s(k).delete(m) ? 1 : 0; }
   async smembers(k) { return [...this._s(k)]; }
+  async del(k) { this.kv.delete(k); if (this._lists) this._lists.delete(k); this.sets.delete(k); return 1; }
 }
 
 export const tokenFor = (account) => sign(SECRET, undefined, account);
