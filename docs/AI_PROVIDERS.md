@@ -27,6 +27,11 @@ One helper owns the IDs and the Claude request settings: `lib/ai-models.js`. The
 
 Prices read on 2026-12-05 from vendor price trackers: Sonnet 5.5 $2 / $10 per million tokens, Haiku 5.5 $0.10 / $0.50, Opus 5.5 $4 / $20 (twice Sonnet), `claude-sonnet-4-6` $3 / $15 (still active, not retiring before Feb 17, 2027).
 
+### Retired model IDs (do not pin these)
+- Anthropic shut down Claude Sonnet 4.5 (`claude-sonnet-4-5`) on November 30, 2026. A call to that ID now fails. The replacement is `claude-sonnet-5-5` (already the default for `MODEL`).
+- Google now sends Gemini Omni 1.1 Flash (`gemini-omni-1.1-flash`) requests to Omni 1.2 Flash and bills the 1.2 rate. The default for `VIDEO_MODEL` is already `gemini-omni-1.2-flash`.
+- A repo-wide search on 2026-12-06 found **no production fallback or hardcoded default** still using those retired IDs. Defaults live in `lib/ai-models.js`. If a Vercel env var is pinned to a retired ID, that pin still wins over the default; leave the var unset (or set it to the current ID) so calls do not fail.
+
 ## Voiceover: Gemini TTS
 `POST https://generativelanguage.googleapis.com/v1beta/interactions` (Interactions API), key in the `x-goog-api-key` header only. Preset voice names only (`lib/video-studio-config.js`). The reply is a 24 kHz mono WAV; its length is read from the header. Language is detected from the text. The narration must fit the clip (checked; refunded if it does not). The WAV is kept in Blob so the composer can lay it under the video; its address is inside the signed receipt, never sent to the page. TTS price is $9 per million audio tokens through 2026-12-31 and doubles on 2027-01-01 (25 audio tokens per second).
 
@@ -53,6 +58,29 @@ Nothing is bundled. The agent ticks only what they want, sees a live itemized to
 | Staged photo | 0.5 each (the agent picks how many) | about 5 cents |
 | AI captions | 0.5 | about 1 cent |
 | Story cards, ZIP download, share page, template captions, script drafts | free | none |
+
+### Price vs. vendor cost (audit, 2026-12-06)
+
+Omni 1.2 Flash is estimated at **$0.07 per second at 720p** (Google's published paid-tier rate; the spend cap uses this figure, in `PRICE_PER_SECOND_USD`). $1 = 1 credit. Customer-facing prices were **not** changed in this audit. 1080p is not offered, and no 1080p vendor rate is stored in the code — do not invent one.
+
+Long videos list two cost figures: **raw** vendor dollars (Omni + $0.006 Sandbox compose per 15 s shot) and the **spend-guard reservation**, which rounds each compose run up to a whole cent.
+
+| Offering | Resolution | Vendor cost | Price (credits) | Margin | Markup |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 4 s clip | 720p | $0.28 | 3.00 | $2.72 | 10.7× |
+| 5 s clip | 720p | $0.35 | 3.50 | $3.15 | 10.0× |
+| 6 s clip | 720p | $0.42 | 4.00 | $3.58 | 9.5× |
+| 8 s clip | 720p | $0.56 | 5.50 | $4.94 | 9.8× |
+| 10 s clip | 720p | $0.70 | 7.00 | $6.30 | 10.0× |
+| 15 s clip | 720p | $1.05 | 10.50 | $9.45 | 10.0× |
+| 30 s video (2 shots) | 720p | $2.11 raw / $2.12 reserved | 22.00 | $19.89 | 10.4× |
+| 45 s video (3 shots) | 720p | $3.17 raw / $3.18 reserved | 32.00 | $28.83 | 10.1× |
+| 60 s video (4 shots) | 720p | $4.22 raw / $4.24 reserved | 42.00 | $37.78 | 9.9× |
+| AI voiceover (60 s + one free redo) | — | about $0.05 | 0.50 | ~$0.45 | ~9×+ |
+| Staged photo | 2K | $0.0504 | 0.50 | $0.45 | 9.9× |
+| AI captions | — | about $0.01 | 0.50 | ~$0.49 | well above 9× |
+
+**Recommendation:** leave customer prices as they are. Every offered length and add-on already covers Omni 1.2 cost with about a 9.5–10.7× markup, which matches the "about 10×" design from the a-la-carte pricing work. The daily spend cap already estimates at $0.07/s. The default `$5` cap still fits one 60 s video (about $4.24 reserved) with little room for add-ons; raise `VIDEO_DAILY_SPEND_CAP_USD` before selling many 45 or 60 second videos. Revisit prices only if a later Google invoice is higher than $0.07/s, or if you decide to offer 1080p after Google publishes a rate.
 
 - **A video is one choice** (none, a short clip, or a 30 / 45 / 60 s full-length video), and it is the video only. **Each add-on is its own checkbox and can go on any video or be bought with no video at all.** With no video the page hides the clip-only cards (direction, shape, people, end slate) and shows the add-ons on their own (the voiceover then asks how long the narration should be).
 - **"Full listing" preset (optional):** one button that just ticks 30 s video + voiceover + 5 staged photos + AI captions. Its price is computed from the same table, so it is exactly the sum of its parts (22 + 0.5 + 2.5 + 0.5 = 25.5), with no discount and no hidden markup. The agent can untick anything after.
@@ -85,7 +113,7 @@ Spend guard (real dollars, server-side only): staging 6 cents, voiceover 1 cent,
 ## Env vars to set before turning it on (names only)
 Already in use: `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `KV_REST_API_URL`, `KV_REST_API_TOKEN` (or the `UPSTASH_REDIS_REST_*` pair), `BLOB_READ_WRITE_TOKEN`, `APP_SECRET`, `VIDEO_ALLOW_AGENTS`.
 New: `AI_PROVIDERS_LIVE` (the switch). Optional: `MODEL`, `C2C_MODEL`, `CAPTIONS_MODEL`, `VIDEO_MODEL`, `VOICEOVER_MODEL`, `STAGING_MODEL`, `STAGING_IMAGE_SIZE`, `COMPOSE_SNAPSHOT_ID`, `PACK_CHAIN_FRAMES`, `TEXT_THINKING`, `ANTHROPIC_VERSION`.
-If `MODEL` is already pinned to an old model in Vercel, that pin wins over the new default; remove it to get `claude-sonnet-5-5`.
+If `MODEL` is already pinned to an old or retired model in Vercel (for example Sonnet 4.5, shut down November 30, 2026), that pin wins over the new default and those calls will fail; remove it to get `claude-sonnet-5-5`. The same applies to `VIDEO_MODEL` if it still names Omni 1.1 Flash: set it to `gemini-omni-1.2-flash` or leave it unset.
 
 ## First live smoke test
 The Gemini TTS and image **request** shapes follow the docs; the raw REST **response** shapes for audio and image output are not shown there, so the parsers accept the documented SDK shape and fail with a plain message otherwise. Do one cheap test of each (a one-sentence voiceover, one photo, one finish) before opening it to agents.
