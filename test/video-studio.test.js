@@ -315,7 +315,7 @@ describe("/api/video-studio: stage empty rooms", () => {
     assert.equal((await call(deps, st({ acknowledged: false }))).body.code, "ack_staging");
     assert.equal((await call(deps, st({ room: "garage" }))).body.code, "bad_room");
     assert.equal((await call(deps, st({ style: "gothic" }))).body.code, "bad_style");
-    assert.equal((await call(deps, st({ photo: 9 }))).body.code, "bad_photo_number");
+    assert.equal((await call(deps, st({ photo: 11 }))).body.code, "bad_photo_number");
     assert.equal((await call(deps, st({ image: { data: "data:image/gif;base64,R0lGODlhAQABAAAAACw=" } }))).statusCode, 400);
     assert.equal(deps.providers.calls.stage, 0);
   });

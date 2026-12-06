@@ -11,10 +11,10 @@ import { createVideoStudioHandler } from "../api/video-studio.js";
 import { createVideoHandler } from "../api/video.js";
 import { createVideoJobHandler } from "../api/video-job.js";
 import { createStudioProviders } from "../lib/video-studio-providers.js";
-import { createStudioCredits, createStudioCredits as _c, pricingSummary, PACK_TIERS, ADDON_CREDITS, packStatus, listPacks, takeAllowance, buyPack, PackError } from "../lib/video-pricing.js";
+import { createStudioCredits, pricingSummary, VIDEO_PRICES, PRESET_FULL_LISTING, FREE_EXTRAS, quote, videoCredits, addonCredits, chargeVideo } from "../lib/video-pricing.js";
 import { creditTopup, getBalanceTenths, debit } from "../lib/billing-store.js";
 import { packById } from "../lib/billing-config.js";
-import { displayCredits, DURATIONS, addonEstimateCents, ADDON_COST_USD, estimateCents, guardLimits } from "../lib/video-config.js";
+import { DURATIONS, addonEstimateCents, ADDON_COST_USD, estimateCents, guardLimits } from "../lib/video-config.js";
 import { createGuard, chicagoDay } from "../lib/video-guard.js";
 import { voiceoverCapFrom, stagingCapFrom, captionsCapFrom } from "../lib/video-studio-config.js";
 import { signReceipt, verifyReceipt, sha256 } from "../lib/video-staging.js";
@@ -79,24 +79,47 @@ const fund = (redis, packId = "p40") => creditTopup(redis, "guest", packById(pac
 const vo = (over = {}) => ({ action: "voiceover", listing: { ...SAMPLE_LISTING }, lang: "en", duration: 8, voice: "warm", script: templateScript(L(), "en", 8), ...over });
 const stg = (over = {}) => ({ action: "stage", photo: 1, image: { data: dataUrl(pngOf(1500, 1000)) }, room: "living", style: "neutral", acknowledged: true, ...over });
 const bal = (redis) => getBalanceTenths(redis, "guest");
+const displayCredits = videoCredits;
 const spent = async (redis) => Number((await redis.get(`lv:spend:${chicagoDay(NOW)}`)) || 0);
 
-describe("pricing: the 25/35/45 packs and the a la carte prices", () => {
-  test("pack prices, what they include, and the unchanged $1 credit packs", () => {
-    assert.deepEqual(PACK_TIERS.map((t) => [t.seconds, t.credits]), [[30, 25], [45, 35], [60, 45]]);
-    const s = pricingSummary();
-    assert.equal(s.resolution, "720p");
-    for (const p of s.packs) { assert.equal(p.includes.staged_photos, 5); assert.equal(p.includes.captions, 1); assert.deepEqual(p.includes.free, ["story cards", "ZIP download", "share page"]); }
-    assert.deepEqual(s.a_la_carte, { video: { 4: 3, 5: 3.5, 6: 4, 8: 5.5, 10: 7, 15: 10.5 }, voiceover: 0.5, staged_photo: 0.5, captions: 0.5, free: ["story cards", "ZIP download", "share page"] });
-    assert.deepEqual(ADDON_CREDITS, { voiceover: 0.5, staging: 0.5, captions: 0.5 });
-    assert.deepEqual(DURATIONS.map(displayCredits), [3, 3.5, 4, 5.5, 7, 10.5]); // the video ladder did not change
+describe("pricing: build your own (every price comes from VIDEO_PRICES)", () => {
+  test("the price table, and the unchanged $1 credit packs", () => {
+    assert.deepEqual(VIDEO_PRICES, { video: { 4: 3, 5: 3.5, 6: 4, 8: 5.5, 10: 7, 15: 10.5, 30: 22, 45: 32, 60: 42 }, voiceover: 0.5, staging: 0.5, captions: 0.5 });
+    assert.deepEqual(DURATIONS.map(displayCredits), [3, 3.5, 4, 5.5, 7, 10.5]); // the short ladder did not change
+    assert.deepEqual([30, 45, 60].map(displayCredits), [22, 32, 42]);
     assert.deepEqual([packById("p20").credits, packById("p40").credits, packById("p75").credits, packById("p150").credits], [20, 46, 94, 200]);
   });
-  test("a la carte videos stop at 15 seconds: a 30 / 45 / 60 second video (one stitched file) is only sold as a pack", () => {
-    assert.equal(Math.max(...DURATIONS), 15);
-    for (const t of PACK_TIERS) assert.ok(!DURATIONS.includes(t.seconds) && t.seconds === t.clips * 15);
+  test("what the page is told: itemized prices only, no bundles, no allowances, no 25/35/45 packs", () => {
     const s = pricingSummary();
-    for (const p of s.packs) { assert.match(p.delivered_as, /One finished \d+-second video/); assert.doesNotMatch(JSON.stringify(p), /delivered as clips|separate clips/i); }
+    assert.equal(s.resolution, "720p");
+    assert.deepEqual(s.video, { short: { 4: 3, 5: 3.5, 6: 4, 8: 5.5, 10: 7, 15: 10.5 }, long: { 30: 22, 45: 32, 60: 42 } });
+    assert.equal(s.voiceover, 0.5); assert.equal(s.voiceover_free_redos, 1); assert.equal(s.staged_photo, 0.5); assert.equal(s.captions, 0.5);
+    assert.deepEqual(s.free, FREE_EXTRAS); assert.ok(FREE_EXTRAS.includes("template captions") && FREE_EXTRAS.includes("script drafts"));
+    assert.equal(s.packs, undefined); assert.equal(s.a_la_carte, undefined);
+    assert.doesNotMatch(JSON.stringify(s), /allow|bundle|pack/i);
+  });
+  test("quote(): the total is exactly the sum of the picked lines; unpicked things cost nothing", () => {
+    assert.deepEqual(quote({}), { lines: [], total: 0 });
+    assert.deepEqual(quote({ video: 30 }), { lines: [{ id: "video", units: 1, each: 22, credits: 22 }], total: 22 });
+    assert.equal(quote({ voiceover: true }).total, 0.5);
+    assert.equal(quote({ staged_photos: 3 }).total, 1.5);
+    assert.equal(quote({ captions: true }).total, 0.5);
+    assert.equal(quote({ video: 8, voiceover: true, staged_photos: 2, captions: true }).total, 5.5 + 0.5 + 1 + 0.5);
+    assert.equal(quote({ video: 60, staged_photos: 7 }).total, 42 + 3.5);
+    assert.equal(quote({ video: 0, staged_photos: -2 }).total, 0);
+  });
+  test('the optional "Full listing" preset only pre-ticks boxes: its price is the sum of its parts (no discount, no markup)', () => {
+    const pre = pricingSummary().preset;
+    assert.deepEqual([pre.video, pre.voiceover, pre.staged_photos, pre.captions], [30, true, 5, true]);
+    assert.equal(pre.total, VIDEO_PRICES.video[30] + VIDEO_PRICES.voiceover + 5 * VIDEO_PRICES.staging + VIDEO_PRICES.captions); // 25.5
+    assert.equal(pre.total, 25.5);
+    assert.deepEqual(pre.lines.map((l) => l.id), ["video", "voiceover", "staging", "captions"]);
+    assert.deepEqual(PRESET_FULL_LISTING, { video: 30, voiceover: true, staged_photos: 5, captions: true });
+  });
+  test("a 30 / 45 / 60 second video (one stitched file) is a video only: 15 s is the longest short clip", () => {
+    assert.equal(Math.max(...DURATIONS), 15);
+    for (const secs of [30, 45, 60]) assert.ok(!DURATIONS.includes(secs));
+    assert.equal(Math.max(...Object.keys(pricingSummary().video.short).map(Number)), 15);
   });
   test("add-on cost estimates come from the researched prices and round UP to whole cents", () => {
     assert.equal(ADDON_COST_USD.staging, 0.0504);
@@ -105,11 +128,43 @@ describe("pricing: the 25/35/45 packs and the a la carte prices", () => {
     assert.equal(estimateCents(8), 56); assert.equal(estimateCents(15), 105); // Omni 720p, $0.07 per second
     assert.throws(() => addonEstimateCents("nope"));
   });
-  test("worst-case AI cost of a full package stays well under the pack price", () => {
-    for (const t of PACK_TIERS) {
-      const usd = t.clips * 15 * 0.07 + 5 * ADDON_COST_USD.staging + t.seconds * ADDON_COST_USD.voiceover_per_second + ADDON_COST_USD.captions + ADDON_COST_USD.script + t.clips * ADDON_COST_USD.compose;
-      assert.ok(usd < t.credits * 0.2, `${t.seconds}s costs about $${usd.toFixed(2)} against $${t.credits}`); // 1 credit = $1
+  test("every item is priced well above its worst-case real cost ($1 = 1 credit), so each can be sold alone", () => {
+    for (const secs of [30, 45, 60]) {
+      const clips = secs / 15;
+      const usd = clips * 15 * 0.07 + clips * ADDON_COST_USD.compose;
+      assert.ok(VIDEO_PRICES.video[secs] >= usd * 9, `${secs}s costs about $${usd.toFixed(2)} against ${VIDEO_PRICES.video[secs]} credits`); // 22 / 32 / 42 against 2.12 / 3.17 / 4.24
     }
+    assert.ok(VIDEO_PRICES.staging >= ADDON_COST_USD.staging * 9);
+    assert.ok(VIDEO_PRICES.voiceover >= 60 * ADDON_COST_USD.voiceover_per_second * 2); // a 60 s narration plus its free redo
+    assert.ok(VIDEO_PRICES.captions >= (ADDON_COST_USD.captions + ADDON_COST_USD.script) * 9);
+  });
+  test("changing one number in VIDEO_PRICES changes the charge, the page's prices and the quote together", async () => {
+    const saved = { voiceover: VIDEO_PRICES.voiceover, v30: VIDEO_PRICES.video[30] };
+    try {
+      VIDEO_PRICES.voiceover = 1.5; VIDEO_PRICES.video[30] = 20;
+      assert.equal(pricingSummary().voiceover, 1.5); assert.equal(pricingSummary().video.long[30], 20);
+      assert.equal(quote({ video: 30, voiceover: true }).total, 21.5); assert.equal(pricingSummary().preset.total, 20 + 1.5 + 2.5 + 0.5);
+      const t = liveDeps({ handler: () => audioReply(wavOf(4)) }); await fund(t.redis);
+      const before_ = await bal(t.redis);
+      assert.equal((await studio(t.deps, vo())).statusCode, 200);
+      assert.equal(await bal(t.redis), before_ - 15);
+      const w = await chargeVideo(t.redis, { account: "guest", duration: 30, id: "v1", now: NOW });
+      assert.equal(w.tenths, 200);
+    } finally { VIDEO_PRICES.voiceover = saved.voiceover; VIDEO_PRICES.video[30] = saved.v30; }
+    assert.equal(addonCredits("voiceover"), 0.5);
+  });
+});
+
+describe("the page reads every price from the server", () => {
+  const html = fs.readFileSync(new URL("../public/video.html", import.meta.url), "utf8");
+  test("the order card has one checkbox per add-on, a video choice, the preset, and a live itemized total", () => {
+    for (const id of ["orderCard", "duration", "voOn", "stOn", "stCount", "capOn", "presetFull", "orderLines", "orderTotal"]) assert.match(html, new RegExp(`id="${id}"`), id);
+    assert.match(html, /PRICES = r\.b\.pricing/);
+  });
+  test("no price is written in the page, and the old pack UI and calls are gone", () => {
+    assert.doesNotMatch(html, /pack_buy|pack_id|packSel|packList|creditsFor|buyPackTier|activePack/);
+    const script = html.slice(html.indexOf("<script>"));
+    for (const n of ["10.5", "22 credits", "42 credits", "25.5", "5.5,", "3.5,"]) assert.ok(!script.includes(n), `found a hardcoded price: ${n}`);
   });
 });
 
@@ -237,63 +292,78 @@ describe("AI captions and script drafts", () => {
   });
 });
 
-describe("full listing packs", () => {
-  test("buying: debits exactly 25 / 35 / 45 credits and saves the allowance", async () => {
-    const t = liveDeps(); await fund(t.redis, "p150");
-    let left = await bal(t.redis);
-    for (const [tier, cost, secs] of [["pack30", 25, 30], ["pack45", 35, 45], ["pack60", 45, 60]]) {
-      const r = await studio(t.deps, { action: "pack_buy", tier });
-      assert.equal(r.statusCode, 200, JSON.stringify(r.body));
-      left -= cost * 10; assert.equal(await bal(t.redis), left);
-      assert.deepEqual(r.body.pack.allow, { video_seconds: secs, voiceover: 2, staging: 5, captions: 1 });
-    }
-    const opts = await studio(t.deps, { action: "options" });
-    assert.equal(opts.body.packs.length, 3); assert.equal(opts.body.live, true);
-  });
-  test("not enough credits: 402, nothing charged, no pack; bad tier 400; owner and stub mode refuse", async () => {
-    const t = liveDeps(); await fund(t.redis, "p20");
-    const before_ = await bal(t.redis);
-    const r = await studio(t.deps, { action: "pack_buy", tier: "pack30" });
-    assert.equal(r.statusCode, 402); assert.equal(r.body.code, "insufficient_credits"); assert.equal(await bal(t.redis), before_);
-    assert.equal((await studio(t.deps, { action: "pack_buy", tier: "pack99" })).body.code, "bad_pack");
-    assert.equal((await studio(t.deps, { action: "pack_buy", tier: "pack30" }, { token: ownerToken() })).body.code, "owner_exempt");
-    const stub = makeDeps({ env: KV }); stub.deps.allowAgents = true; stub.deps.providers = createStudioProviders({}); stub.deps.credits = createStudioCredits({ live: false, getRedis: () => stub.redis });
-    stub.deps.voiceoverCap = () => 10; stub.deps.stagingCap = () => 10; stub.deps.captionsCap = () => 10;
-    const s = await studio(stub.deps, { action: "pack_buy", tier: "pack30" });
-    assert.equal(s.statusCode, 409); assert.equal(s.body.code, "not_live");
-  });
-  test("pack use: staging, voiceover and captions come out of the allowance, not the balance; a failure puts the unit back", async () => {
-    let n = 0;
-    const t = liveDeps({ handler: (url) => {
+describe("pick what you want: add-ons alone, with a video, or none", () => {
+  test("a bought-alone voiceover, staged photos and AI captions come to exactly the quote (no video bought)", async () => {
+    const t = liveDeps({ handler: (url, body) => {
       if (url.includes("anthropic")) return claudeReply(JSON.stringify(templateCaptions(L(), "en", {})));
-      if (url.includes("interactions")) { n++; return n === 1 ? bad(500) : imageReply(pngOf(2528, 1696)); }
+      return String(body.model).includes("tts") ? audioReply(wavOf(4)) : imageReply(pngOf(2528, 1696));
     } });
     await fund(t.redis);
-    const pack = (await studio(t.deps, { action: "pack_buy", tier: "pack30" })).body.pack;
-    const after_buy = await bal(t.redis);
-    const first = await studio(t.deps, stg({ pack_id: pack.id })); // vendor fails -> unit returned
-    assert.equal(first.statusCode, 502);
-    assert.equal((await packStatus(t.redis, "guest", pack.id, NOW)).remaining.staging, 5);
-    for (let i = 0; i < 5; i++) assert.equal((await studio(t.deps, stg({ pack_id: pack.id, photo: 1 }))).statusCode, 200);
-    assert.equal((await packStatus(t.redis, "guest", pack.id, NOW)).remaining.staging, 0);
-    const sixth = await studio(t.deps, stg({ pack_id: pack.id }));
-    assert.equal(sixth.statusCode, 402); assert.equal(sixth.body.code, "pack_exhausted");
-    const cap = await studio(t.deps, { action: "captions", ai: true, listing: { ...SAMPLE_LISTING }, lang: "en", agent: {}, pack_id: pack.id });
+    const start_ = await bal(t.redis);
+    assert.equal((await studio(t.deps, vo())).statusCode, 200);
+    assert.equal(start_ - (await bal(t.redis)), 5);
+    for (let i = 0; i < 3; i++) assert.equal((await studio(t.deps, stg({ photo: i + 1 }))).statusCode, 200);
+    assert.equal(start_ - (await bal(t.redis)), 5 + 15);
+    const cap = await studio(t.deps, { action: "captions", ai: true, listing: { ...SAMPLE_LISTING }, lang: "en", agent: {} });
     assert.equal(cap.body.source, "ai");
-    assert.equal(await bal(t.redis), after_buy); // everything above was free of credits
+    assert.equal(start_ - (await bal(t.redis)), quote({ voiceover: true, staged_photos: 3, captions: true }).total * 10); // 2.5 credits, nothing else
+    // template captions and script drafts stay free
+    const tpl = await studio(t.deps, { action: "captions", ai: false, listing: { ...SAMPLE_LISTING }, lang: "en", agent: {} });
+    assert.equal(tpl.body.source, "template");
+    assert.equal(start_ - (await bal(t.redis)), 25);
   });
-  test("someone else's pack, an expired pack and a made-up pack are refused", async () => {
-    const { redis } = makeDeps();
-    await creditTopup(redis, "guest", packById("p40"), "s1", NOW);
-    let n = 0;
-    const pack = await buyPack(redis, { account: "guest", tierId: "pack30", newId: () => `pack-0000-000${++n}`, now: NOW });
-    await assert.rejects(() => takeAllowance(redis, { account: "someone-else", packId: pack.id, kind: "staging", now: NOW }), (e) => e.code === "pack_not_found");
-    await assert.rejects(() => takeAllowance(redis, { account: "guest", packId: pack.id, kind: "staging", now: NOW + 31 * 86400_000 }), (e) => e.code === "pack_expired");
-    await assert.rejects(() => takeAllowance(redis, { account: "guest", packId: "pack-0000-9999", kind: "staging", now: NOW }), (e) => e.code === "pack_not_found");
-    await assert.rejects(() => takeAllowance(redis, { account: "guest", packId: pack.id, kind: "bogus", now: NOW }), PackError);
-    assert.equal((await listPacks(redis, "guest", NOW)).length, 1);
+  test("staged photos 7 to 10 (a full-length video takes up to 10 photos) can be staged too", async () => {
+    const t = liveDeps({ handler: () => imageReply(pngOf(2528, 1696)) }); await fund(t.redis);
+    assert.equal((await studio(t.deps, stg({ photo: 10 }))).statusCode, 200);
+    assert.equal((await studio(t.deps, stg({ photo: 11 }))).body.code, "bad_photo_number");
   });
-  test("the credit hook: stub mode never charges; owner never charges", async () => {
+  test("voiceover: one free redo is included (the receipt of the paid one is single-use); a failed redo does not use it up", async () => {
+    let tts = 0, failNext = false;
+    const t = liveDeps({ handler: () => { tts++; if (failNext) { failNext = false; return bad(500); } return audioReply(wavOf(4)); } });
+    await fund(t.redis);
+    const b0 = await bal(t.redis);
+    const first = await studio(t.deps, vo());
+    assert.equal(first.statusCode, 200); assert.equal(first.body.charged, true); assert.equal(first.body.free_redo.available, true);
+    assert.equal(b0 - (await bal(t.redis)), 5);
+    const handBack = first.body.free_redo.redo_of;
+    failNext = true; // the redo fails: refunded, nothing charged, and the free redo is still there
+    assert.equal((await studio(t.deps, { ...vo(), redo_of: handBack })).statusCode, 502);
+    assert.equal(b0 - (await bal(t.redis)), 5);
+    const redo = await studio(t.deps, { ...vo(), script: vo().script + " One more line.", redo_of: handBack });
+    assert.equal(redo.statusCode, 200); assert.equal(redo.body.charged, false); assert.equal(redo.body.free_redo.available, false); assert.equal(redo.body.free_redo.used, true);
+    assert.equal(b0 - (await bal(t.redis)), 5); // the redo was free
+    assert.equal(verifyReceipt(SECRET, redo.body.receipt).rid, undefined); // a redo's receipt carries no new redo
+    const again = await studio(t.deps, { ...vo(), redo_of: handBack }); // the same receipt can't be used twice: this one is paid
+    assert.equal(again.statusCode, 200); assert.equal(again.body.charged, true);
+    assert.equal(b0 - (await bal(t.redis)), 10);
+    const fake = await studio(t.deps, { ...vo(), redo_of: "not-a-receipt" }); assert.equal(fake.body.charged, true); // a made-up receipt buys nothing
+    assert.equal(b0 - (await bal(t.redis)), 15);
+  });
+  test("a free redo can't be claimed with someone else's receipt, and the owner and stub mode have nothing to redo", async () => {
+    const t = liveDeps({ handler: () => audioReply(wavOf(4)) }); await fund(t.redis);
+    const first = await studio(t.deps, vo());
+    const other = signReceipt(SECRET, { ...verifyReceipt(SECRET, first.body.receipt), account: "someone-else" });
+    const b0 = await bal(t.redis);
+    const r = await studio(t.deps, { ...vo(), redo_of: other });
+    assert.equal(r.body.charged, true); assert.equal(b0 - (await bal(t.redis)), 5);
+    const o = await studio(t.deps, vo(), { token: ownerToken() });
+    assert.equal(o.body.charged, false); assert.equal(o.body.free_redo.available, false);
+    const stub = makeDeps({ env: KV }); stub.deps.allowAgents = true; stub.deps.providers = createStudioProviders({}); stub.deps.credits = createStudioCredits({ live: false, getRedis: () => stub.redis });
+    stub.deps.voiceoverCap = () => 10; stub.deps.stagingCap = () => 10; stub.deps.captionsCap = () => 10;
+    const s = await studio(stub.deps, vo());
+    assert.equal(s.statusCode, 200); assert.equal(s.body.charged, false); assert.equal(s.body.free_redo.available, false);
+  });
+  test("options: itemized prices, owner flag and the balance; no packs, and the old pack_buy action is gone", async () => {
+    const t = liveDeps(); await fund(t.redis);
+    const o = await studio(t.deps, { action: "options" });
+    assert.equal(o.statusCode, 200); assert.equal(o.body.live, true); assert.equal(o.body.owner, false); assert.equal(o.body.balance_credits, 46);
+    assert.deepEqual(o.body.pricing, pricingSummary()); assert.equal(o.body.packs, undefined);
+    const ow = await studio(t.deps, { action: "options" }, { token: ownerToken() });
+    assert.equal(ow.body.owner, true); assert.equal(ow.body.balance_credits, undefined);
+    const gone = await studio(t.deps, { action: "pack_buy", tier: "pack30" });
+    assert.ok(gone.statusCode >= 400 && gone.statusCode < 500); assert.equal(await bal(t.redis), 460);
+  });
+  test("the credit hook: stub mode never charges; owner never charges; a refund is idempotent", async () => {
     const { redis } = makeDeps();
     await creditTopup(redis, "guest", packById("p20"), "s", NOW);
     const off = createStudioCredits({ live: false, getRedis: () => redis });
@@ -303,27 +373,37 @@ describe("full listing packs", () => {
     assert.equal(await bal(redis), 200);
     assert.equal((await on.charge({ account: "guest", kind: "staging", units: 1, refId: "r3" })).via, "credits");
     assert.equal(await bal(redis), 195);
+    assert.equal((await on.charge({ account: "guest", kind: "staging", units: 3, refId: "r4" })).ok, true); assert.equal(await bal(redis), 180);
     await on.refund({ account: "guest", kind: "staging", units: 1, refId: "r3" }); await on.refund({ account: "guest", kind: "staging", units: 1, refId: "r3" });
-    assert.equal(await bal(redis), 200); // refund is idempotent
+    assert.equal(await bal(redis), 185); // refund is idempotent
+    assert.equal((await on.charge({ account: "guest", kind: "bogus", units: 1, refId: "r5" })).ok, false);
+  });
+  test("stub mode (providers not live): nothing is ever charged for any item, whatever is picked", async () => {
+    const stub = makeDeps({ env: KV }); stub.deps.allowAgents = true; stub.deps.providers = createStudioProviders({}); stub.deps.credits = createStudioCredits({ live: false, getRedis: () => stub.redis });
+    stub.deps.voiceoverCap = () => 10; stub.deps.stagingCap = () => 10; stub.deps.captionsCap = () => 10;
+    await creditTopup(stub.redis, "guest", packById("p20"), "s", NOW);
+    assert.equal((await studio(stub.deps, vo())).statusCode, 200);
+    assert.equal((await studio(stub.deps, stg())).statusCode, 200);
+    assert.equal((await studio(stub.deps, { action: "captions", ai: true, listing: { ...SAMPLE_LISTING }, lang: "en", agent: {} })).statusCode, 200);
+    assert.equal(await bal(stub.redis), 200);
   });
 });
 
-describe("video renders paid from a pack", () => {
+describe("video renders are charged only for the video", () => {
   async function startVideo(deps, body, token = guestToken()) { const res = mockRes(); await createVideoHandler(deps)(mockReq({ body, token }), res); return res; }
-  async function pollJob(deps, id, token = guestToken()) { const res = mockRes(); await createVideoJobHandler(deps)(mockReq({ method: "GET", query: { id }, token }), res); return res; }
-  test("a pack makes ONE full-length video (30 / 45 / 60 s): a short render can't use a pack, and the ladder is untouched", async () => {
-    const made = makeDeps({ env: KV }); made.deps.allowAgents = true;
-    await fund(made.redis);
-    const pack = await buyPack(made.redis, { account: "guest", tierId: "pack30", newId: () => "pack-0000-0001", now: NOW });
-    const r = await startVideo(made.deps, validBody({ duration: 15, pack_id: pack.id }));
-    assert.equal(r.statusCode, 400); assert.equal(r.body.code, "pack_length");
-    assert.equal((await packStatus(made.redis, "guest", pack.id, NOW)).remaining.video_seconds, 30);
-  });
-  test("without a pack the ladder debit and refund work exactly as before", async () => {
+  test("a short ladder render debits exactly its ladder price; a failed one is refunded", async () => {
     const made = makeDeps({ env: KV }); made.deps.allowAgents = true;
     await fund(made.redis);
     const r = await startVideo(made.deps, validBody({ duration: 8 }));
     assert.equal(r.statusCode, 202); assert.equal(await bal(made.redis), 460 - 55);
+  });
+  test("a 30 / 45 / 60 second video is not a short clip: it needs the finishing step, and a short one ignores any stale pack_id", async () => {
+    const made = makeDeps({ env: KV }); made.deps.allowAgents = true; // composer not live in this world
+    await fund(made.redis);
+    const r = await startVideo(made.deps, validBody({ duration: 30 }));
+    assert.equal(r.statusCode, 503); assert.equal(await bal(made.redis), 460);
+    const s = await startVideo(made.deps, validBody({ duration: 15, pack_id: "pack-0000-x" }));
+    assert.equal(s.statusCode, 202); assert.equal(await bal(made.redis), 460 - 105);
   });
 });
 

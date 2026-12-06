@@ -38,26 +38,43 @@ Same API, photo plus the furniture-only rules, `image_size: "2K"`, and the photo
 - `@vercel/sandbox` needs Node 22.19 or newer. On Vercel it signs in with the project's OIDC token automatically (no key). Cost is about half a cent per finish.
 - The label font (DejaVu Sans Bold, free license) ships in `lib/assets/`.
 
-## Pricing (credits; the $1 packs are unchanged)
-| | Credits |
-| --- | --- |
-| Full listing pack, 30 / 45 / 60 seconds, 720p | 25 / 35 / 45 |
-| Video a la carte | the existing ladder (4s = 3 ... 15s = 10.5) |
-| AI voiceover | 0.5 |
-| Staged photo | 0.5 each |
-| AI captions | 0.5 |
-| Story cards, ZIP, share page | free |
+## Pricing: build your own (credits; the $1 credit packs are unchanged)
+Nothing is bundled. The agent ticks only what they want, sees a live itemized total, and is charged only for that. **Every price lives in one place: `VIDEO_PRICES` in `lib/video-pricing.js`.** Change a number there and the server's charges, the prices and totals on the page (it reads them from `/api/video-studio` `options`), and the tests that read the config all follow. Nothing else hardcodes a price (the page has none). $1 = 1 credit.
 
-A pack includes ONE finished video of its length (30 / 45 / 60 seconds), AI voiceover (one narration for the whole video, plus one redo), 5 staged photos, 1 AI captions run, and the free extras, for 30 days. A pack makes exactly one video, so a 30 / 45 / 60 second video is only sold as a pack (a la carte videos stop at 15 seconds). Pack allowances are counters in Redis (`lib/video-pricing.js`). Rules: debit first, charge only on success (a failed add-on step returns the credit or the pack unit; **a failed pack video refunds the whole pack**, see below), owner exempt, nothing charged while the providers are stubs. Template captions and AI script drafts stay free (script drafts are still capped per day).
+| Item | Credits | Real cost (worst case) |
+| --- | --- | --- |
+| Short video, 4 / 5 / 6 / 8 / 10 / 15 s, 720p | 3 / 3.5 / 4 / 5.5 / 7 / 10.5 | about $0.28 to $1.05 |
+| Full-length video, **video only**, 30 s | 22 | about $2.12 |
+| Full-length video, **video only**, 45 s | 32 | about $3.17 |
+| Full-length video, **video only**, 60 s | 42 | about $4.24 |
+| AI voiceover (includes one free redo) | 0.5 | about 1 to 2 cents |
+| Staged photo | 0.5 each (the agent picks how many) | about 5 cents |
+| AI captions | 0.5 | about 1 cent |
+| Story cards, ZIP download, share page, template captions, script drafts | free | none |
 
-## Full-length pack video (one stitched file)
+- **A video is one choice** (none, a short clip, or a 30 / 45 / 60 s full-length video), and it is the video only. **Each add-on is its own checkbox and can go on any video or be bought with no video at all.** With no video the page hides the clip-only cards (direction, shape, people, end slate) and shows the add-ons on their own (the voiceover then asks how long the narration should be).
+- **"Full listing" preset (optional):** one button that just ticks 30 s video + voiceover + 5 staged photos + AI captions. Its price is computed from the same table, so it is exactly the sum of its parts (22 + 0.5 + 2.5 + 0.5 = 25.5), with no discount and no hidden markup. The agent can untick anything after.
+- **The old forced 25 / 35 / 45 bundle is gone**: no `pack_buy`, no allowances, no pack ids in Redis (`pack_id` in a request is ignored). The pack store never shipped (it only existed in #10 with the providers off), so there is nothing to migrate.
+- **How charging works** (all through `lib/billing-store.js` `debit` / `refundDebit`, so the ledger and the idempotent refund are the existing ones):
+  - A **video** is debited when it starts and refunded if it fails (a short render as before; a full-length video through `lib/video-pack-job.js`).
+  - Each **add-on** is debited as it is made: voiceover 0.5, each staged photo 0.5, each AI captions run 0.5. A failed one is refunded. **One that was already delivered stays delivered and paid**, even if a later video fails.
+  - **Voiceover free redo:** a paid voiceover's receipt carries a one-time `rid`; the response says `free_redo.available` and hands the receipt back. Sending it as `redo_of` makes the next voiceover (any script or voice) free. The claim is a single-use Redis marker (`vstudio:vo-redo:<rid>`) that expires in 8 days, is released if the redo itself fails, belongs to the account that paid, and a redo's own receipt carries no further redo.
+  - **Owner exempt.** **Nothing is charged while the providers are stubs** (`AI_PROVIDERS_LIVE` off): the page then shows a "Demo mode" note with the prices as they will be.
+  - **Spend caps are unchanged:** the daily dollar cap `VIDEO_DAILY_SPEND_CAP_USD` and the per-agent add-on caps still apply on top of credits.
+- Template captions and AI script drafts stay free (script drafts are still capped per day). The AI captions checkbox only unlocks the "Draft with AI" button on the Captions tab; each AI run is charged by the server.
+![the order card: Full listing preset ticked, itemized total 25.5 credits](img/pricing-order-preset.png)
+![no video: voiceover + 3 staged photos + AI captions on their own, 2.5 credits](img/pricing-order-no-video.png)
+
+- The page's staged-photo count is also a limit: only that many photos can be marked for staging, so the total shown is what the agent can actually be charged (staging the same photo again is a new 0.5). Staged photo numbers go up to 10 (a full-length video takes up to 10 photos).
+
+## Full-length video (one stitched file, bought on its own)
 `lib/video-pack-job.js`, `lib/video-pack-config.js`, `lib/video-compose.js`.
 
 1. **Shots.** 30 / 45 / 60 s = 2 / 3 / 4 Omni clips of 15 s each. Photos are split in order across the shots. Each shot after the first opens from the **last frame of the previous shot** (read with ffmpeg in a Sandbox and sent as that shot's first image), and its prompt says to continue that view, so the shots flow. If a frame can't be read twice, that shot continues from the prompt alone. `PACK_CHAIN_FRAMES=0` turns continuity off: every shot uses only its own photos and all shots render at once (faster, less continuous).
 2. **Finish (one Sandbox run).** The clips are normalized (size of the first clip, 30 fps, yuv420p, H.264), joined in order with 0.4 s crossfades, ONE narration track is laid under the whole video (or silence), the **"Virtually staged" label is burned into every frame of the whole video when any photo was staged** (the stricter option; never just a segment), then the branded end slate is added once. The stitched video is 29.6 / 44.2 / 58.8 s plus the 3 s slate.
 3. **Narration length.** The script and voiceover target the video (word budget for 29 / 43 / 58 s), and a real narration is refused if it would be cut off.
-4. **Money.** The pack's video seconds are taken when the job starts. If any shot fails, the job runs out of time (90 min), or the finish fails 3 times, the **whole pack is refunded** (credits returned, pack voided; the narration and staged pictures already made stay valid for their normal window), unused spend reservations are released, and **nothing is released**. The job's `video_url` exists only when the stitched, labeled file does; single-shot addresses live only in the server-side job record. If the first shot can't start, nothing happened: the pack is untouched.
-5. **Spend guard.** Each shot reserves one Omni clip (15 s x $0.07) plus 1 cent for its Sandbox run up front, so a pack only starts if the whole video fits the daily cap. A 60 s pack reserves about $4.24 against `VIDEO_DAILY_SPEND_CAP_USD` (default $5): raise that cap before selling 45 and 60 second packs.
+4. **Money.** The video's credits (22 / 32 / 42) are debited when the job starts, and nothing else is bundled in. If any shot fails, the job runs out of time (90 min), or the finish fails 3 times, **the video is refunded** (credits returned once; add-ons already delivered, such as a narration or staged pictures, stay delivered and valid for their normal window), unused spend reservations are released, and **nothing is released**. The job's `video_url` exists only when the stitched, labeled file does; single-shot addresses live only in the server-side job record. If the first shot can't start, nothing happened: the credits are returned right away. A balance that can't cover it gets a 402 with the price before anything is rendered.
+5. **Spend guard.** Each shot reserves one Omni clip (15 s x $0.07) plus 1 cent for its Sandbox run up front, so a full-length video only starts if the whole video fits the daily cap. A 60 s video reserves about $4.24 against `VIDEO_DAILY_SPEND_CAP_USD` (default $5), so with the default cap one 60 s video fits per day and add-ons then compete with it: raise that cap before selling 45 and 60 second videos.
 
 ![frames from a local ffmpeg run: shot 1, mid-crossfade, shot 2, mid-crossfade, a 4:3 clip fitted to 16:9, the end slate](img/pack-stitch-frames.png)
 

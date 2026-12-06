@@ -112,6 +112,23 @@
     .tabs button { flex:none; }
     h1 { font-size:24px; }
   }
+  .opt { border-top:1px solid var(--line); padding:12px 0 4px; }
+  .opt:first-of-type { border-top:none; }
+  .opt .check { margin:0; align-items:center; font-size:15px; }
+  .opt .check b { font-weight:700; }
+  .opt .sub2 { display:block; font-weight:400; font-size:12.5px; color:var(--faint); line-height:1.4; margin-top:2px; }
+  .price { display:inline-block; font-size:12px; font-weight:700; color:var(--moss); background:#e3f2ee; border-radius:999px; padding:2px 9px; margin-left:6px; white-space:nowrap; vertical-align:middle; }
+  .opt .sub-row { margin:10px 0 2px 28px; max-width:260px; }
+  .opt .sub-row label { font-size:12.5px; font-weight:700; display:block; margin-bottom:4px; }
+  .lines { margin-top:4px; }
+  .lines .ln { display:flex; justify-content:space-between; gap:12px; font-size:14px; padding:4px 0; border-bottom:1px dashed var(--line); }
+  .lines .ln:last-child { border-bottom:none; }
+  .lines .none { color:var(--faint); font-size:14px; padding:4px 0; }
+  .ordertotal { display:flex; justify-content:space-between; align-items:baseline; margin-top:8px; padding-top:8px; border-top:2px solid var(--ink); font-size:15px; }
+  .ordertotal b { font-size:24px; font-family:'Fraunces',serif; }
+  #orderCard .box { margin-top:14px; }
+  .warn { color:var(--amberDeep); font-size:13px; font-weight:700; margin:8px 0 0; }
+  @media (min-width:1000px) { #orderCard { grid-column:1 / -1; } #orderCard .cols { display:grid; grid-template-columns:1fr 1fr; gap:0 28px; align-items:start; } #orderCard .cols .box { margin-top:0; } }
   .hidden { display:none !important; }
 </style>
 </head>
@@ -179,21 +196,51 @@
 
   <div id="form">
     <div class="card">
-      <label class="h" data-t="photos">Listing photos (up to 6)</label>
+      <label class="h" data-t="photos">Listing photos (up to 6 for a short clip, 10 for a full-length video)</label>
       <div class="drop" id="drop" tabindex="0" role="button"><span data-t="drop">Tap to add photos, or drop them here. JPEG, PNG, or WebP, under 10 MB each.</span></div>
       <input type="file" id="file" accept="image/jpeg,image/png,image/webp" multiple class="hidden" />
       <div class="thumbs" id="thumbs"></div>
       <p class="hint" data-t="photoHint">Photos are resized in your browser before upload (no edits to what they show). Refer to them as Photo 1, Photo 2… in your direction.</p>
     </div>
 
-    <div class="card">
+    <div class="card" id="orderCard">
+      <div class="addon-head"><b data-t="orderTitle">Build your order</b> <span class="pill demopill" id="orderDemo" data-t="demoPill">Demo mode</span></div>
+      <p class="hint" data-t="orderHint">Pick only what you want. Every item has its own price, and you only pay for what you tick.</p>
+      <div class="actions" style="margin-top:8px"><button type="button" class="sec hidden" id="presetFull"></button></div>
+      <p class="hint hidden" id="presetHint" data-t="presetHint"></p>
+      <div class="cols">
+      <div>
+        <div class="opt">
+          <label class="h" for="duration" data-t="optVideo">Video</label>
+          <select id="duration"></select>
+          <p class="hint" id="durHint"></p>
+        </div>
+        <div class="opt">
+          <label class="check"><input type="checkbox" id="voOn" /> <span><b data-t="optVo">AI voiceover</b><span class="price" id="pVo"></span><span class="sub2" data-t="optVoSub">One free redo is included. It works on any video, or on its own.</span></span></label>
+        </div>
+        <div class="opt">
+          <label class="check"><input type="checkbox" id="stOn" /> <span><b data-t="optSt">Staged photos</b><span class="price" id="pSt"></span><span class="sub2" data-t="optStSub">Digital furniture in photos of empty rooms. You pick how many. Every one carries the “Virtually staged” label.</span></span></label>
+          <div class="sub-row hidden" id="stCountRow"><label for="stCount" data-t="stCountL">How many photos will you stage?</label><input type="number" id="stCount" min="1" max="10" value="1" /></div>
+        </div>
+        <div class="opt">
+          <label class="check"><input type="checkbox" id="capOn" /> <span><b data-t="optCap">AI captions</b><span class="price" id="pCap"></span><span class="sub2" data-t="optCapSub">An AI draft for all six platforms. Template captions are free.</span></span></label>
+        </div>
+        <p class="hint" data-t="freeLine">Always free: story cards, the ZIP download, the share page, template captions and script drafts.</p>
+      </div>
+      <div class="box" id="orderBox">
+        <b data-t="orderYours">Your order</b>
+        <div class="lines" id="orderLines" aria-live="polite"></div>
+        <div class="ordertotal"><span data-t="total">Total</span><b id="orderTotal">…</b></div>
+        <p class="hint" id="orderNote"></p>
+        <p class="warn hidden" id="orderWarn"></p>
+      </div>
+      </div>
+    </div>
+
+    <div class="card" id="dirCard">
       <label class="h" for="prompt" data-t="direction">Direction</label>
       <textarea id="prompt" maxlength="8000" data-tp="promptPh"></textarea>
       <div class="row" style="margin-top:12px">
-        <div>
-          <label class="h" for="duration" data-t="length">Length</label>
-          <select id="duration"></select>
-        </div>
         <div>
           <label class="h" for="ratio" data-t="ratio">Shape</label>
           <select id="ratio">
@@ -205,13 +252,17 @@
       <p class="hint" data-t="res">Quality: 720p. No voice or music is added.</p>
     </div>
 
-    <div class="card" id="voCard">
+    <div class="card hidden" id="voCard">
       <div class="addon-head">
-        <label class="check"><input type="checkbox" id="voOn" /> <span data-t="voTitle">Add an AI voiceover</span></label>
-        <span class="pill" data-t="demoPill">Demo mode</span>
+        <b data-t="voTitle">AI voiceover</b>
+        <span class="pill demopill" data-t="demoPill">Demo mode</span>
       </div>
       <p class="hint" data-t="voHint">An AI voice reads a short script about the home. The script is built only from the facts you type below, and you can edit every word before anything is made.</p>
+      <p class="hint" id="voPriceHint"></p>
       <div id="voBody" class="hidden">
+        <div class="row hidden" id="voLenRow" style="margin-top:12px">
+          <div><label class="h" for="voLen" data-t="voLenL">About how long should the narration be?</label><select id="voLen"></select></div>
+        </div>
         <div class="row" style="margin-top:12px">
           <div><label class="h" for="voVoice" data-t="voVoice">Voice</label><select id="voVoice"></select></div>
           <div><label class="h" for="voLang" data-t="voLang">Narration language</label><select id="voLang"></select></div>
@@ -219,7 +270,7 @@
         <p class="hint" data-t="voVoiceHint">Preset voices only. No voice is cloned or copied from anyone.</p>
         <div class="actions">
           <button type="button" class="sec" id="voWrite" data-t="voWrite">Write the script from my facts</button>
-          <button type="button" class="sec" id="voAi" data-t="voAi">Draft with AI (demo)</button>
+          <button type="button" class="sec" id="voAi" data-t="voAi">Draft with AI</button>
         </div>
         <label class="h" for="voScript" style="margin-top:12px" data-t="voScript">Script (edit freely)</label>
         <textarea id="voScript" maxlength="1200"></textarea>
@@ -231,17 +282,19 @@
           <b data-t="voDone">Voiceover ready</b> <span class="pill" data-t="voLabel">AI-generated narration</span>
           <audio id="voAudio" controls style="width:100%;margin-top:8px"></audio>
           <p class="hint" id="voNotice"></p>
+          <p class="hint" id="voRedoNote" style="color:var(--moss);font-weight:700"></p>
           <div class="actions"><a id="voDownload" class="sec" download="voiceover.wav" data-t="voDownload" style="text-decoration:none">Download audio</a></div>
         </div>
       </div>
     </div>
 
-    <div class="card" id="stCard">
+    <div class="card hidden" id="stCard">
       <div class="addon-head">
-        <label class="check"><input type="checkbox" id="stOn" /> <span data-t="stTitle">Virtually stage empty rooms</span></label>
-        <span class="pill" data-t="demoPill">Demo mode</span>
+        <b data-t="stTitle">Virtually stage empty rooms</b>
+        <span class="pill demopill" data-t="demoPill">Demo mode</span>
       </div>
       <p class="hint" data-t="stHint">Add digital furniture to photos of empty rooms. Turn it on per photo.</p>
+      <p class="hint" id="stPriceHint"></p>
       <div id="stBody" class="hidden">
         <div class="box">
           <b data-t="stWhatTitle">What virtual staging does and doesn’t do</b>
@@ -275,26 +328,13 @@
       <p class="hint" id="slateHint" data-t="slateHint">Ends the video with your headshot, logo, colors, phone, and website from the My brand tab.</p>
     </div>
 
-    <div class="card hidden" id="priceCard">
-      <div class="addon-head"><b data-t="priceTitle">Prices</b></div>
-      <p class="hint" id="priceCarte"></p>
-      <div id="packList"></div>
-      <div id="packUse" class="hidden" style="margin-top:10px">
-        <label class="h" for="packSel" data-t="packUse">Pay with</label>
-        <select id="packSel"></select>
-        <p class="hint" id="packLeft"></p>
-      </div>
-      <p class="hint" id="packNote"></p>
-      <p class="err" id="packErr"></p>
-    </div>
-
     <div class="card" id="fpCard">
       <div class="addon-head"><b data-t="fpTitle">Floor-plan walkthrough</b> <span class="pill" data-t="soon">Coming soon</span></div>
       <p class="hint" data-t="fpHint">A short walkthrough made from a floor plan. This slot isn’t active yet: nothing you choose here is uploaded or saved.</p>
       <input type="file" id="fpFile" accept="image/png,image/jpeg,image/webp" disabled />
     </div>
 
-    <div class="card">
+    <div class="card" id="peopleCard">
       <label class="check"><input type="checkbox" id="people" /> <span data-t="people">A real person appears in this clip (for example an agent or the sellers).</span></label>
       <label class="check hidden" id="consentRow"><input type="checkbox" id="consent" /> <span data-t="consent">I have that person’s written consent to create an AI likeness of them (required under Illinois law), and the clip keeps them exactly as they appear.</span></label>
       <label class="check"><input type="checkbox" id="noChanges" /> <span data-t="noChanges">The clip must not add, remove, or change any feature of the property. I will review it for changes before using it.</span></label>
@@ -302,8 +342,9 @@
     </div>
 
     <div class="card">
-      <div class="cost"><span data-t="estimate">Credits</span><b id="cost">5.5</b></div>
-      <p class="hint" id="costHint" data-t="costHint">Credits are based on the video length — longer clips use more credits.</p>
+      <div class="cost"><span data-t="total">Total</span><b id="cost">…</b></div>
+      <p class="hint" id="costHint" data-t="costHint">Charged only for what you ticked above. The video is charged when it starts and refunded if it fails.</p>
+      <p class="hint hidden" id="noVideoNote" data-t="noVideoNote"></p>
       <p class="hint" id="blockers" style="color:var(--amberDeep)"></p>
       <button class="go" id="go" type="button" disabled data-t="generate">Make the video</button>
       <p class="err" id="err"></p>
@@ -325,15 +366,16 @@
 
   <section class="pane hidden" id="pane-captions">
     <div class="card">
-      <div class="addon-head"><b data-t="capTitle">Social captions</b> <span class="pill" data-t="demoPill">Demo mode</span></div>
+      <div class="addon-head"><b data-t="capTitle">Social captions</b> <span class="pill demopill" data-t="demoPill">Demo mode</span></div>
       <p class="hint" data-t="capHint">One caption per platform, written only from your listing facts. Edit any caption; every edit is checked for fair-housing wording and facts that aren’t in your listing.</p>
       <div class="row" style="margin-top:10px">
         <div><label class="h" for="capLang" data-t="voLang">Narration language</label><select id="capLang"></select></div>
       </div>
       <div class="actions">
         <button type="button" class="sec main" id="capWrite" data-t="capWrite">Write captions from my facts</button>
-        <button type="button" class="sec" id="capAi" data-t="capAi">Draft with AI (demo)</button>
+        <button type="button" class="sec" id="capAi" data-t="capAi" disabled>Draft with AI</button>
       </div>
+      <p class="hint" id="capAiHint"></p>
       <p class="err" id="capErr"></p>
       <div id="capList"></div>
     </div>
@@ -406,7 +448,14 @@
   "use strict";
   var API_START = "/api/video", API_JOB = "/api/video-job", APP_CLIENT = "closeassist-web";
   var DURATIONS = [4, 5, 6, 8, 10, 15], DEFAULT_DURATION = 8, MAX_FILES = 6, PACK_MAX_FILES = 10;
-  function creditsFor(d) { var T = { 4: 3, 5: 3.5, 6: 4, 8: 5.5, 10: 7, 15: 10.5 }; return T[d] != null ? T[d] : Math.max(0.5, Math.round(d * 0.7 * 2) / 2); }
+  // Every price comes from the server (VIDEO_PRICES in lib/video-pricing.js, via /api/video-studio "options"). None is written here.
+  var PRICES = null;
+  function fmtCr(n) { return String(Math.round(Number(n) * 10) / 10); }
+  function cru(n) { return fmtCr(n) + " " + (Number(n) === 1 ? t("credit") : t("credits")); }
+  function vprice(d) { return PRICES ? (PRICES.video.short[d] != null ? PRICES.video.short[d] : PRICES.video.long[d]) : null; }
+  function isLong(d) { return !!(PRICES && PRICES.video.long[d] != null); }
+  function videoSecs() { return Number($("duration").value) || 0; }
+  function chargesNow() { return !!(studioOpts && studioOpts.live && !studioOpts.owner); }
   var MAX_BYTES = 10 * 1024 * 1024, MAX_EDGE = 1600, POLL_MS = 8000, MAX_PAYLOAD = 4 * 1024 * 1024;
   var T = {
     en: {
@@ -418,7 +467,7 @@
       fpTitle:"Floor-plan walkthrough", soon:"Coming soon", fpHint:"A short walkthrough made from a floor plan. This slot isn’t active yet: nothing you choose here is uploaded or saved.",
       cam:"Camera move", mAuto:"Auto", mPush:"Push-in", mPan:"Pan", mOrbit:"Orbit", fxBright:"Brightness", fxExp:"Exposure", fxStr:"Straighten", fxSky:"Sky color (off by default)", fxReset:"Reset fixes", fxSkyBlock:"Confirm the Sky color note.",
       capTitle:"Social captions", capHint:"One caption per platform, written only from your listing facts. Edit any caption; every edit is checked for fair-housing wording and facts that aren’t in your listing.",
-      capWrite:"Write captions from my facts", capAi:"Draft with AI (demo)", copy:"Copy", copied:"Copied", srcAi:"AI draft", srcTemplate:"From your facts", chars:"characters", capNeed:"Fill in the Listing tab first (address and price).",
+      capWrite:"Write captions from my facts", capAi:"Draft with AI", copy:"Copy", copied:"Copied", srcAi:"AI draft", srcTemplate:"From your facts", chars:"characters", capNeed:"Fill in the Listing tab first (address and price).",
       cardsTitle:"Story cards (9:16)", cardsHint:"Branded cards for Stories and Reels covers, drawn in your browser and saved as PNG. They use your listing facts and your My brand profile.", cardPhoto:"Background photo", cardNone:"No photo (brand color)",
       cardStagedNote:"This card uses a virtually staged photo, so it carries the “Virtually staged” label.", cardsAll:"Download all four (ZIP of PNGs)", cardDl:"Download PNG", cardNeedOh:"Add the open house date in the Listing tab.",
       slateCardTitle:"Video end slate", slateCardHint:"The closing frame added after your video. Preview it here.", slateDl:"Download end slate (PNG)",
@@ -429,13 +478,13 @@
       expBuild:"Build export pack (ZIP)", expBuilding:"Building…", expDone:"Pack downloaded.", expInc:"Included:", expNoVideo:"video (make it first, and staged clips are held until labeled)", expPhotos:"photo(s)", expCaps:"captions", expCardsN:"story cards", expSlate:"end slate", expVo:"voiceover + script", expInfo:"export info",
       shareTitle:"Client share page", shareHint:"A public link for your client with the cover photo, listing facts, your contact card, and the video once it can be shared. It expires in 30 days and shows the AI and staging disclosures.",
       shareMake:"Create share link", shareMaking:"Creating…", shareReady:"Share link (expires in 30 days):", shareHeld:"The video isn’t included yet: a staged clip is held until it carries the “Virtually staged” label.", needListing:"Fill in the Listing tab first (address and price).",
-      demoPill:"Demo mode", voTitle:"Add an AI voiceover", voHint:"An AI voice reads a short script about the home. The script is built only from the facts you type below, and you can edit every word before anything is made.",
+      demoPill:"Demo mode", voTitle:"AI voiceover", voHint:"An AI voice reads a short script about the home. The script is built only from the facts you type below, and you can edit every word before anything is made.",
       voFactsTitle:"Listing facts the narration may use", fAddress:"Street address", fCity:"City", fState:"State", fPrice:"List price", fBeds:"Bedrooms", fBaths:"Baths", fSqft:"Square feet", fFeatures:"Features (one per line)",
       fHint:"The narration reads your features exactly as typed. Type them in the narration language for the best sound.", useSample:"Use the sample listing", sampleLabel:"SAMPLE LISTING – not a real property",
-      voVoice:"Voice", voLang:"Narration language", voVoiceHint:"Preset voices only. No voice is cloned or copied from anyone.", voWrite:"Write the script from my facts", voAi:"Draft with AI (demo)",
+      voVoice:"Voice", voLang:"Narration language", voVoiceHint:"Preset voices only. No voice is cloned or copied from anyone.", voWrite:"Write the script from my facts", voAi:"Draft with AI",
       voScript:"Script (edit freely)", voMake:"Create the voiceover", voDone:"Voiceover ready", voLabel:"AI-generated narration", voDownload:"Download audio",
       voWords:"words", voFits:"fits a clip of this length", voNeedFacts:"Add the address and price first.", voChecking:"Checking the script…", voClean:"Passed the fair-housing and no-invented-facts checks.",
-      voFlagged:"Fix the flagged wording to continue.", voMade:"Creating…", voBlock:"Create the voiceover before making the video, or turn the voiceover off.",
+      voFlagged:"Fix the flagged wording to continue.", voMade:"Creating…", voBlock:"Create the voiceover before making the video, or untick AI voiceover in your order.",
       stTitle:"Virtually stage empty rooms", stHint:"Add digital furniture to photos of empty rooms. Turn it on per photo.", stWhatTitle:"What virtual staging does and doesn’t do",
       st1:"It adds only movable furniture and decor: sofas, beds, tables, rugs, lamps, plants.", st2:"It never changes walls, floors, windows, doors, fixtures, views, or the size or shape of the room.", st3:"It never hides or removes a defect.",
       st4:"Every staged photo and any video that uses one carries a visible “Virtually staged” label, and the export info records it.", st5:"Your original photo is always kept. You can switch any photo back to it, or download it.",
@@ -445,7 +494,7 @@
       heldNote:"This clip uses a virtually staged photo. The file you download must carry the “Virtually staged” label, and that finishing step isn’t connected yet, so the download is held. The label is shown on this preview and recorded in the export info.", exportInfo:"Download export info (JSON)",
       rRoom:"Room", rLiving:"Living room", rDining:"Dining room", rKitchen:"Kitchen", rPrimary:"Primary bedroom", rBedroom:"Bedroom", rOffice:"Home office", rPatio:"Patio / deck",
       back:"← Back to CloseAssist", title:"Listing Video", badge:"Private demo", sub:"Turn listing photos and a short direction into an AI video clip.",
-      photos:"Listing photos (up to 6)", drop:"Tap to add photos, or drop them here. JPEG, PNG, or WebP, under 10 MB each.",
+      photos:"Listing photos (up to 6 for a short clip, 10 for a full-length video)", drop:"Tap to add photos, or drop them here. JPEG, PNG, or WebP, under 10 MB each.",
       photoHint:"Photos are resized in your browser before upload (no edits to what they show). Refer to them as Photo 1, Photo 2… in your direction.",
       direction:"Direction", promptPh:"Example: Slow camera glide along the kitchen island toward the window in Photo 1, then pan to the dining area in Photo 2.",
       length:"Length", ratio:"Shape", landscape:"Landscape 16:9", portrait:"Portrait 9:16 (Reels / TikTok)", res:"Quality: 720p. The render itself has no voice or music; add an AI voiceover below if you want narration.",
@@ -453,15 +502,15 @@
       consent:"I have that person’s written consent to create an AI likeness of them (required under Illinois law), and the clip keeps them exactly as they appear.",
       noChanges:"The clip must not add, remove, or change any feature of the property. I will review it for changes before using it.",
       disclose:"I will label this clip as AI-generated wherever I share it (NAR recommends disclosure).",
-      estimate:"Credits", costHint:"Credits are based on the video length — longer clips use more credits.",
-      generate:"Make the video", working:"Sending…", download:"Download MP4", again:"Make another", sec:"seconds", credits:"credits",
+      estimate:"Credits", costHint:"Charged only for what you ticked above. The video is charged when it starts and refunded if it fails.",
+      generate:"Make the video", working:"Sending…", download:"Download MP4", again:"Make another", sec:"seconds", credit:"credit", credits:"credits",
       rendering:"Rendering your clip… this usually takes a few minutes. You can leave this page open.",
       done:"Done. Review it for any changes to the property before sharing, and label it as AI-generated.",
       failed:"The clip failed: ", ownCost:"Your cost: ~", refunded:" (the daily budget was refunded)", expired:"The render took too long and was stopped.",
       howTitle:"How Listing Video works",
       how1:"Add photos — up to 6 listing photos. The clip is built from these exact photos; nothing about the property is added, removed, or changed.",
       how2:"Write the direction — tell the camera what to do: where to start, how it should move, and which photo to end on. Refer to your photos as Photo 1, Photo 2…",
-      how3:"Pick a length — 4 to 15 seconds, landscape or portrait (9:16 for Reels / TikTok). The price is in credits and follows the length: 4s = 3 credits, 8s = 5.5, 15s = 10.5.",
+      how3:"Build your order: pick a video (a short clip, or a full-length 30 / 45 / 60 second video) and tick only the extras you want. Every item shows its own price in credits, and the total is live.",
       how4:"Render and download — the AI renders a 720p MP4, usually in a few minutes. The render has no voice or music; add an AI voiceover below or your own. Review the clip before sharing, and label it as AI-generated.",
       previewTitle:"Member preview", previewBadge:"Member preview",
       previewBody:"Listing Video is in owner preview while credit purchases finish opening. When it opens for members, you will render from this page and each clip will debit your credit balance by its length. Your balance today: {bal} credits. The steps above show exactly how it will work.",
@@ -477,7 +526,7 @@
       fpTitle:"Recorrido desde un plano", soon:"Próximamente", fpHint:"Un recorrido corto hecho a partir de un plano. Este espacio aún no está activo: nada de lo que elijas aquí se sube ni se guarda.",
       cam:"Movimiento de cámara", mAuto:"Automático", mPush:"Acercamiento", mPan:"Paneo", mOrbit:"Órbita", fxBright:"Brillo", fxExp:"Exposición", fxStr:"Enderezar", fxSky:"Color del cielo (apagado)", fxReset:"Restablecer", fxSkyBlock:"Confirma la nota del color del cielo.",
       capTitle:"Textos para redes", capHint:"Un texto por plataforma, escrito solo con los datos de tu listado. Edita cualquiera; cada cambio se revisa por lenguaje de vivienda justa y datos que no estén en tu listado.",
-      capWrite:"Escribir textos con mis datos", capAi:"Borrador con IA (demo)", copy:"Copiar", copied:"Copiado", srcAi:"Borrador de IA", srcTemplate:"De tus datos", chars:"caracteres", capNeed:"Primero llena la pestaña Listado (dirección y precio).",
+      capWrite:"Escribir textos con mis datos", capAi:"Borrador con IA", copy:"Copiar", copied:"Copiado", srcAi:"Borrador de IA", srcTemplate:"De tus datos", chars:"caracteres", capNeed:"Primero llena la pestaña Listado (dirección y precio).",
       cardsTitle:"Tarjetas para historias (9:16)", cardsHint:"Tarjetas con tu marca para Historias y portadas de Reels, dibujadas en tu navegador y guardadas como PNG. Usan los datos de tu listado y tu perfil de Mi marca.", cardPhoto:"Foto de fondo", cardNone:"Sin foto (color de marca)",
       cardStagedNote:"Esta tarjeta usa una foto amueblada virtualmente, por eso lleva la etiqueta “Amueblado virtualmente”.", cardsAll:"Descargar las cuatro (ZIP de PNG)", cardDl:"Descargar PNG", cardNeedOh:"Agrega la fecha de casa abierta en la pestaña Listado.",
       slateCardTitle:"Cierre del video", slateCardHint:"El cuadro final que se agrega después de tu video. Míralo aquí.", slateDl:"Descargar cierre (PNG)",
@@ -491,10 +540,10 @@
       demoPill:"Modo demo", voTitle:"Agregar una voz en off con IA", voHint:"Una voz de IA lee un guion corto sobre la casa. El guion se crea solo con los datos que escribas abajo, y puedes editar cada palabra antes de que se cree nada.",
       voFactsTitle:"Datos del listado que la narración puede usar", fAddress:"Dirección", fCity:"Ciudad", fState:"Estado", fPrice:"Precio de lista", fBeds:"Recámaras", fBaths:"Baños", fSqft:"Pies cuadrados", fFeatures:"Características (una por línea)",
       fHint:"La narración lee tus características tal como las escribas. Escríbelas en el idioma de la narración para que suene mejor.", useSample:"Usar el listado de muestra", sampleLabel:"LISTADO DE MUESTRA – no es una propiedad real",
-      voVoice:"Voz", voLang:"Idioma de la narración", voVoiceHint:"Solo voces predefinidas. No se clona ni se copia la voz de nadie.", voWrite:"Escribir el guion con mis datos", voAi:"Borrador con IA (demo)",
+      voVoice:"Voz", voLang:"Idioma de la narración", voVoiceHint:"Solo voces predefinidas. No se clona ni se copia la voz de nadie.", voWrite:"Escribir el guion con mis datos", voAi:"Borrador con IA",
       voScript:"Guion (edítalo libremente)", voMake:"Crear la voz en off", voDone:"Voz en off lista", voLabel:"Narración generada con IA", voDownload:"Descargar audio",
       voWords:"palabras", voFits:"cabe en un clip de esta duración", voNeedFacts:"Agrega primero la dirección y el precio.", voChecking:"Revisando el guion…", voClean:"Pasó las revisiones de vivienda justa y de datos no inventados.",
-      voFlagged:"Corrige el texto marcado para continuar.", voMade:"Creando…", voBlock:"Crea la voz en off antes de hacer el video, o desactívala.",
+      voFlagged:"Corrige el texto marcado para continuar.", voMade:"Creando…", voBlock:"Crea la voz en off antes de hacer el video, o desmarca la voz en tu pedido.",
       stTitle:"Amueblar virtualmente cuartos vacíos", stHint:"Agrega muebles digitales a fotos de cuartos vacíos. Actívalo foto por foto.", stWhatTitle:"Lo que el amueblado virtual hace y no hace",
       st1:"Solo agrega muebles y decoración movibles: sofás, camas, mesas, alfombras, lámparas, plantas.", st2:"Nunca cambia paredes, pisos, ventanas, puertas, instalaciones, vistas, ni el tamaño o la forma del cuarto.", st3:"Nunca oculta ni quita un defecto.",
       st4:"Cada foto amueblada y todo video que use una lleva la etiqueta visible “Amueblado virtualmente”, y la información de exportación lo registra.", st5:"Siempre se conserva tu foto original. Puedes volver a ella en cualquier foto o descargarla.",
@@ -504,7 +553,7 @@
       heldNote:"Este clip usa una foto amueblada virtualmente. El archivo que descargues debe llevar la etiqueta “Amueblado virtualmente”, y ese paso final aún no está conectado, por eso la descarga está retenida. La etiqueta se muestra en esta vista previa y queda registrada en la información de exportación.", exportInfo:"Descargar información de exportación (JSON)",
       rRoom:"Cuarto", rLiving:"Sala", rDining:"Comedor", rKitchen:"Cocina", rPrimary:"Recámara principal", rBedroom:"Recámara", rOffice:"Oficina en casa", rPatio:"Patio / terraza",
       back:"← Volver a CloseAssist", title:"Video del listado", badge:"Demo privada", sub:"Convierte fotos del listado y una breve indicación en un video con IA.",
-      photos:"Fotos del listado (hasta 6)", drop:"Toca para agregar fotos o arrástralas aquí. JPEG, PNG o WebP, menos de 10 MB cada una.",
+      photos:"Fotos del listado (hasta 6 para un clip corto, 10 para un video largo)", drop:"Toca para agregar fotos o arrástralas aquí. JPEG, PNG o WebP, menos de 10 MB cada una.",
       photoHint:"Las fotos se reducen en tu navegador antes de subirlas (sin cambiar lo que muestran). Refiérete a ellas como Foto 1, Foto 2… en tu indicación.",
       direction:"Indicación", promptPh:"Ejemplo: La cámara avanza despacio junto a la isla de la cocina hacia la ventana de la Foto 1 y luego gira hacia el comedor de la Foto 2.",
       length:"Duración", ratio:"Formato", landscape:"Horizontal 16:9", portrait:"Vertical 9:16 (Reels / TikTok)", res:"Calidad: 720p. El video en sí no tiene voz ni música; agrega una voz en off con IA abajo si quieres narración.",
@@ -512,15 +561,15 @@
       consent:"Tengo el consentimiento por escrito de esa persona para crear una imagen suya con IA (requerido por la ley de Illinois), y el video la mantiene tal como aparece.",
       noChanges:"El video no debe agregar, quitar ni cambiar ninguna característica de la propiedad. Lo revisaré antes de usarlo.",
       disclose:"Indicaré que este video fue generado con IA dondequiera que lo comparta (NAR recomienda divulgarlo).",
-      estimate:"Créditos", costHint:"Los créditos dependen de la duración del video: los clips más largos usan más créditos.",
-      generate:"Crear el video", working:"Enviando…", download:"Descargar MP4", again:"Crear otro", sec:"segundos", credits:"créditos",
+      estimate:"Créditos", costHint:"Solo se cobra lo que marcaste arriba. El video se cobra al empezar y se reembolsa si falla.",
+      generate:"Crear el video", working:"Enviando…", download:"Descargar MP4", again:"Crear otro", sec:"segundos", credit:"crédito", credits:"créditos",
       rendering:"Creando tu video… normalmente tarda unos minutos. Puedes dejar esta página abierta.",
       done:"Listo. Revisa que no haya cambios en la propiedad antes de compartirlo e indica que fue generado con IA.",
       failed:"El video falló: ", ownCost:"Tu costo: ~", refunded:" (se devolvió el presupuesto diario)", expired:"El video tardó demasiado y se detuvo.",
       howTitle:"Cómo funciona Video del listado",
       how1:"Agrega fotos: hasta 6 fotos del listado. El video se crea con estas fotos exactas; no se agrega, quita ni cambia nada de la propiedad.",
       how2:"Escribe la indicación: dile a la cámara qué hacer: dónde empezar, cómo moverse y con qué foto terminar. Refiérete a tus fotos como Foto 1, Foto 2…",
-      how3:"Elige la duración: de 4 a 15 segundos, horizontal o vertical (9:16 para Reels / TikTok). El precio es en créditos según la duración: 4 s = 3 créditos, 8 s = 5,5, 15 s = 10,5.",
+      how3:"Arma tu pedido: elige un video (un clip corto o un video largo de 30 / 45 / 60 segundos) y marca solo los extras que quieras. Cada artículo muestra su propio precio en créditos y el total se actualiza en vivo.",
       how4:"Crea y descarga: la IA genera un MP4 en 720p, normalmente en unos minutos. El video no trae voz ni música; agrega una voz en off con IA abajo o la tuya. Revisa el video antes de compartirlo e indica que fue generado con IA.",
       previewTitle:"Vista previa para miembros", previewBadge:"Vista previa",
       previewBody:"Video del listado está en vista previa del propietario mientras se termina de activar la compra de créditos. Cuando se abra para miembros, crearás videos desde esta página y cada clip se descontará de tu saldo según su duración. Tu saldo hoy: {bal} créditos. Los pasos de arriba muestran exactamente cómo funcionará.",
@@ -532,22 +581,56 @@
   function lsSet(k, v) { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch (e) {} }
   var lang = ls("ca-lang") === "es" ? "es" : "en";
   Object.assign(T.en, {
-    priceTitle:"Prices", packUse:"Pay with", packCredits:"credits", packBuy:"Buy this pack", packNone:"Credits, item by item",
-    priceCarte:"One by one: AI voiceover {vo} credit, each staged photo {st}, AI captions {cp}. Video length uses the credits shown above. Story cards, the ZIP, and the share page are free.",
-    packLine:"{sec}-second pack: {cr} credits. ONE finished {sec}-second video ({clips} shots joined with short crossfades, one narration, your end slate), up to {ph} staged photos, captions, story cards.",
-    packVideo:"one finished video, from your pack", packVideoHint:"Your pack makes one finished video of this length. If any part fails, the whole pack is refunded.", shotOf:"Rendering shot {n} of {t}… a full-length video takes several minutes. You can leave this page open.", joining:"Joining the shots, laying the narration, and finishing your video…", packFailed:"The video failed: ",
-    packLeft:"Left in this pack: {sec} seconds of video, {vo} voiceovers, {ph} staged photos, {cp} captions.",
-    packDemo:"Packs open when the real AI is switched on. Today the voiceover and staging are demos and cost nothing.",
-    packBought:"Pack bought. It is selected below.", packWait:"Buying…"
+    orderTitle:"Build your order", orderHint:"Pick only what you want. Every item has its own price, and you only pay for what you tick.",
+    presetBtn:"Full listing: {sec} s video + voiceover + {ph} staged photos + AI captions — {cr} credits",
+    presetHint:"This only ticks the boxes below. The price is exactly the sum of its parts: no discount and no extra charge. Untick anything you don’t need.",
+    optVideo:"Video", noVideo:"No video — just the extras below", optLong:"Full-length: ONE finished video (video only)", oneVideo:"one stitched video",
+    durHintNone:"No video. Pick any extras below; each one is made and charged on its own.",
+    durHintShort:"A short clip, no voice or music. Add any extras below if you want them.",
+    durHintLong:"One finished video made from several shots joined with short crossfades. The video only: voiceover, staged photos and captions are separate.",
+    optVo:"AI voiceover", optVoSub:"One free redo is included. Works on any video, or on its own.",
+    optSt:"Staged photos", optStSub:"Digital furniture in photos of empty rooms. You pick how many. Every one carries the “Virtually staged” label.", stCountL:"How many photos will you stage?",
+    optCap:"AI captions", optCapSub:"An AI draft for all six platforms. Template captions are free.",
+    freeLine:"Always free: story cards, the ZIP download, the share page, template captions and script drafts.",
+    orderYours:"Your order", total:"Total", each:"each", nothingPicked:"Nothing picked yet.",
+    lnShort:"short clip", lnLong:"full-length video", lnVo:"AI voiceover", lnSt:"Staged photos", lnCap:"AI captions",
+    ownerNote:"Owner account: nothing is charged.", demoNote:"Demo mode: nothing is charged today. These are the prices once the real AI is switched on.",
+    balLine:"Your balance: {bal} credits.", overBal:"This order is more than your balance. Buy credits or take something off.",
+    noVideoNote:"No video is selected. Make your voiceover, staged photos and captions with the buttons in their sections. Each is charged only when it is made, and refunded if it fails.",
+    voLenL:"About how long should the narration be?", voLenOpt:"{n} seconds",
+    voPriceHint:"{cr} credits when the voiceover is made, refunded if it fails. One free redo is included.",
+    voRedoLeft:"One free redo left: change the script or voice and press “Redo for free”. It costs nothing.", voRedoUsed:"Free redo used.", voMakeRedo:"Redo for free",
+    stPriceHint:"{cr} credits per staged photo, charged when each is made and refunded if it fails. Staging the same photo again is charged again.",
+    stCountBlock:"You marked {m} photos to stage but picked {n}. Raise the count or untick one.",
+    capAiHint:"AI captions cost {cr} credits each time you draft one. Template captions are always free.", capAiNeed:"Tick “AI captions” in your order (Listing tab) to draft with AI. Template captions are free.",
+    tooManyShort:"A short clip takes up to 6 photos. Remove some, or pick a full-length video.",
+    shotOf:"Rendering shot {n} of {t}… a full-length video takes several minutes. You can leave this page open.", joining:"Joining the shots, laying the narration, and finishing your video…", longFailed:"The video failed: "
   });
   Object.assign(T.es, {
-    priceTitle:"Precios", packUse:"Pagar con", packCredits:"créditos", packBuy:"Comprar este paquete", packNone:"Créditos, artículo por artículo",
-    priceCarte:"Uno por uno: voz con IA {vo} crédito, cada foto amueblada {st}, captions con IA {cp}. El video usa los créditos que se muestran arriba. Las tarjetas, el ZIP y la página para compartir son gratis.",
-    packLine:"Paquete de {sec} segundos: {cr} créditos. UN video terminado de {sec} segundos ({clips} tomas unidas con transiciones suaves, una sola narración, tu cierre), hasta {ph} fotos amuebladas, captions, tarjetas.",
-    packVideo:"un video terminado, de tu paquete", packVideoHint:"Tu paquete crea un video terminado de esta duración. Si algo falla, se reembolsa todo el paquete.", shotOf:"Creando la toma {n} de {t}… un video completo tarda varios minutos. Puedes dejar esta página abierta.", joining:"Uniendo las tomas, agregando la narración y terminando tu video…", packFailed:"El video falló: ",
-    packLeft:"Quedan en este paquete: {sec} segundos de video, {vo} voces, {ph} fotos amuebladas, {cp} captions.",
-    packDemo:"Los paquetes abren cuando se enciende la IA real. Hoy la voz y el amueblado son demos y no cuestan nada.",
-    packBought:"Paquete comprado. Quedó seleccionado abajo.", packWait:"Comprando…"
+    orderTitle:"Arma tu pedido", orderHint:"Elige solo lo que quieras. Cada artículo tiene su propio precio y solo pagas lo que marques.",
+    presetBtn:"Listado completo: video de {sec} s + voz + {ph} fotos amuebladas + captions con IA — {cr} créditos",
+    presetHint:"Esto solo marca las casillas de abajo. El precio es exactamente la suma de sus partes: sin descuento y sin cargos extra. Desmarca lo que no necesites.",
+    optVideo:"Video", noVideo:"Sin video — solo los extras de abajo", optLong:"Largo: UN video terminado (solo el video)", oneVideo:"un video unido",
+    durHintNone:"Sin video. Elige los extras de abajo; cada uno se crea y se cobra por separado.",
+    durHintShort:"Un clip corto, sin voz ni música. Agrega los extras de abajo si los quieres.",
+    durHintLong:"Un video terminado hecho de varias tomas unidas con transiciones suaves. Solo el video: la voz, las fotos amuebladas y los captions van aparte.",
+    optVo:"Voz en off con IA", optVoSub:"Incluye una repetición gratis. Sirve con cualquier video o sola.",
+    optSt:"Fotos amuebladas", optStSub:"Muebles digitales en fotos de cuartos vacíos. Tú eliges cuántas. Cada una lleva la etiqueta “Virtually staged”.", stCountL:"¿Cuántas fotos vas a amueblar?",
+    optCap:"Captions con IA", optCapSub:"Un borrador de IA para las seis plataformas. Los textos de plantilla son gratis.",
+    freeLine:"Siempre gratis: tarjetas para Stories, descarga ZIP, página para compartir, textos de plantilla y borradores de guion.",
+    orderYours:"Tu pedido", total:"Total", each:"c/u", nothingPicked:"Todavía no eliges nada.",
+    lnShort:"clip corto", lnLong:"video largo", lnVo:"Voz en off con IA", lnSt:"Fotos amuebladas", lnCap:"Captions con IA",
+    ownerNote:"Cuenta del dueño: no se cobra nada.", demoNote:"Modo demo: hoy no se cobra nada. Estos son los precios cuando se encienda la IA real.",
+    balLine:"Tu saldo: {bal} créditos.", overBal:"Este pedido supera tu saldo. Compra créditos o quita algo.",
+    noVideoNote:"No hay video seleccionado. Crea tu voz, tus fotos amuebladas y tus captions con los botones de cada sección. Cada uno se cobra solo cuando se crea y se reembolsa si falla.",
+    voLenL:"¿Cuánto debe durar la narración?", voLenOpt:"{n} segundos",
+    voPriceHint:"{cr} créditos cuando se crea la voz; se reembolsa si falla. Incluye una repetición gratis.",
+    voRedoLeft:"Te queda una repetición gratis: cambia el guion o la voz y pulsa “Repetir gratis”. No cuesta nada.", voRedoUsed:"Repetición gratis usada.", voMakeRedo:"Repetir gratis",
+    stPriceHint:"{cr} créditos por foto amueblada, se cobra cuando se crea y se reembolsa si falla. Amueblar la misma foto otra vez se cobra otra vez.",
+    stCountBlock:"Marcaste {m} fotos para amueblar pero elegiste {n}. Sube la cantidad o desmarca una.",
+    capAiHint:"Los captions con IA cuestan {cr} créditos cada vez que pides un borrador. Los textos de plantilla siempre son gratis.", capAiNeed:"Marca “Captions con IA” en tu pedido (pestaña Listado) para usar la IA. Los textos de plantilla son gratis.",
+    tooManyShort:"Un clip corto admite hasta 6 fotos. Quita algunas o elige un video largo.",
+    shotOf:"Creando la toma {n} de {t}… un video completo tarda varios minutos. Puedes dejar esta página abierta.", joining:"Uniendo las tomas, agregando la narración y terminando tu video…", longFailed:"El video falló: "
   });
   function fmt(k, o) { return t(k).replace(/\{(\w+)\}/g, function (m, n) { return o[n] != null ? o[n] : m; }); }
   function t(k) { return (T[lang] && T[lang][k]) || T.en[k] || k; }
@@ -579,22 +662,23 @@
     refresh();
     renderPreview();
   }
-  // A pack with its video still unused makes ONE finished video of the pack's length: the length list then
-  // shows just that length. Otherwise the usual 4-15 second ladder is paid in credits.
-  function packSeconds() {
-    var p = ((studioOpts && studioOpts.packs) || []).filter(function (x) { return x.id === activePack && !x.expired && !x.void; })[0];
-    return p && p.remaining && p.remaining.video_seconds >= p.seconds ? p.seconds : 0;
-  }
-  function maxFiles() { return packSeconds() ? PACK_MAX_FILES : MAX_FILES; }
+  function maxFiles() { return isLong(videoSecs()) ? PACK_MAX_FILES : MAX_FILES; }
+  // The video choice: none, a short clip (4-15 s), or a full-length 30 / 45 / 60 s video (ONE stitched video, video only).
   function fillDurations() {
-    var sel = $("duration"), cur = sel.value || String(DEFAULT_DURATION), ps = packSeconds();
+    var sel = $("duration"), cur = sel.value !== "" ? sel.value : String(DEFAULT_DURATION);
     sel.innerHTML = "";
-    if (ps) {
-      var o = document.createElement("option"); o.value = ps; o.textContent = ps + " " + t("sec") + " — " + t("packVideo"); sel.appendChild(o); sel.value = String(ps);
-    } else {
-      DURATIONS.forEach(function (d) { var o = document.createElement("option"); o.value = d; o.textContent = d + " " + t("sec") + " — " + creditsFor(d) + " " + t("credits"); sel.appendChild(o); });
-      sel.value = DURATIONS.indexOf(Number(cur)) >= 0 ? cur : String(DEFAULT_DURATION);
+    function add(parent, d, text) { var o = document.createElement("option"); o.value = d; o.textContent = text; parent.appendChild(o); }
+    var shorts = PRICES ? Object.keys(PRICES.video.short).map(Number) : DURATIONS, longs = PRICES ? Object.keys(PRICES.video.long).map(Number) : [];
+    add(sel, 0, t("noVideo"));
+    shorts.forEach(function (d) { add(sel, d, d + " " + t("sec") + (PRICES ? " — " + fmtCr(vprice(d)) + " " + t("credits") : "")); });
+    if (longs.length) {
+      var g = document.createElement("optgroup"); g.label = t("optLong");
+      longs.forEach(function (d) { add(g, d, d + " " + t("sec") + " — " + fmtCr(vprice(d)) + " " + t("credits") + " — " + t("oneVideo")); });
+      sel.appendChild(g);
     }
+    sel.value = Array.prototype.some.call(sel.options, function (o) { return o.value === cur; }) ? cur : String(DEFAULT_DURATION);
+    var vl = $("voLen"), curL = vl.value || "15"; vl.innerHTML = "";
+    [8, 15, 30, 45, 60].forEach(function (n) { add(vl, n, fmt("voLenOpt", { n: n })); }); vl.value = curL;
   }
   $("lang").onclick = function () { lang = lang === "es" ? "en" : "es"; lsSet("ca-lang", lang); applyLang(); };
 
@@ -606,29 +690,86 @@
   }
 
   function stagedList() { return photos.filter(function (p) { return p.staged && p.useStaged; }); }
+  // ---- the order: what is ticked, what it costs ----
+  function stN() { return $("stOn").checked ? Math.max(1, Math.min(10, parseInt($("stCount").value, 10) || 1)) : 0; }
+  function markedCount() { return photos.filter(function (p) { return p.stage; }).length; }
+  function orderLines() {
+    var L = []; if (!PRICES) return L;
+    var vs = videoSecs();
+    if (vs > 0) L.push({ label: vs + " " + t("sec") + " — " + t(isLong(vs) ? "lnLong" : "lnShort"), credits: vprice(vs) });
+    if ($("voOn").checked) L.push({ label: t("lnVo"), credits: PRICES.voiceover });
+    if ($("stOn").checked) L.push({ label: t("lnSt") + " × " + stN() + " (" + fmtCr(PRICES.staged_photo) + " " + t("each") + ")", credits: stN() * PRICES.staged_photo });
+    if ($("capOn").checked) L.push({ label: t("lnCap"), credits: PRICES.captions });
+    return L;
+  }
+  function orderTotal() { return Math.round(orderLines().reduce(function (n, l) { return n + l.credits; }, 0) * 10) / 10; }
+  function renderOrder() {
+    var box = $("orderLines"); box.innerHTML = "";
+    if (!PRICES) { $("orderTotal").textContent = "…"; $("cost").textContent = "…"; return; }
+    var L = orderLines();
+    if (!L.length) { var n0 = document.createElement("div"); n0.className = "none"; n0.textContent = t("nothingPicked"); box.appendChild(n0); }
+    L.forEach(function (l) {
+      var row = document.createElement("div"); row.className = "ln";
+      var a = document.createElement("span"); a.textContent = l.label; var b = document.createElement("span"); b.textContent = cru(l.credits);
+      row.appendChild(a); row.appendChild(b); box.appendChild(row);
+    });
+    var tot = orderTotal();
+    $("orderTotal").textContent = cru(tot); $("cost").textContent = cru(tot);
+    $("pVo").textContent = cru(PRICES.voiceover); $("pSt").textContent = fmtCr(PRICES.staged_photo) + " " + t("each"); $("pCap").textContent = cru(PRICES.captions);
+    var note = [];
+    if (studioOpts && studioOpts.owner) note.push(t("ownerNote")); else if (studioOpts && !studioOpts.live) note.push(t("demoNote"));
+    if (studioOpts && studioOpts.live && !studioOpts.owner && studioOpts.balance_credits != null) note.push(fmt("balLine", { bal: fmtCr(studioOpts.balance_credits) }));
+    $("orderNote").textContent = note.join(" ");
+    var over = chargesNow() && studioOpts.balance_credits != null && tot > studioOpts.balance_credits;
+    $("orderWarn").textContent = over ? t("overBal") : ""; $("orderWarn").classList.toggle("hidden", !over);
+    var pre = PRICES.preset, pb = $("presetFull");
+    pb.textContent = fmt("presetBtn", { sec: pre.video, ph: pre.staged_photos, cr: fmtCr(pre.total) }); pb.classList.remove("hidden"); $("presetHint").classList.remove("hidden");
+    var vs = videoSecs(); $("durHint").textContent = vs === 0 ? t("durHintNone") : isLong(vs) ? t("durHintLong") : t("durHintShort");
+    var cp = fmtCr(PRICES.captions), sp = fmtCr(PRICES.staged_photo), vp = fmtCr(PRICES.voiceover);
+    $("voPriceHint").textContent = chargesNow() ? fmt("voPriceHint", { cr: vp }) : "";
+    $("stPriceHint").textContent = chargesNow() ? fmt("stPriceHint", { cr: sp }) : "";
+    $("capAiHint").textContent = $("capOn").checked ? (chargesNow() ? fmt("capAiHint", { cr: cp }) : "") : t("capAiNeed");
+  }
+  var voBusy = false;
+  function voMakeLabel() {
+    if (voRedoReceipt) return t("voMakeRedo");
+    return t("voMake") + (chargesNow() && PRICES ? " — " + fmtCr(PRICES.voiceover) + " " + t("credits") : "");
+  }
   function refresh() {
-    var d = Number($("duration").value || DEFAULT_DURATION);
-    $("cost").textContent = packSeconds() ? "0" : creditsFor(d);
-    $("costHint").textContent = packSeconds() ? t("packVideoHint") : t("costHint");
+    var vs = videoSecs(), hasVideo = vs > 0;
+    renderOrder();
+    ["dirCard", "peopleCard", "slateCard"].forEach(function (id) { $(id).classList.toggle("hidden", !hasVideo); });
+    $("go").classList.toggle("hidden", !hasVideo); $("blockers").classList.toggle("hidden", !hasVideo);
+    $("noVideoNote").classList.toggle("hidden", hasVideo); $("costHint").classList.toggle("hidden", !hasVideo);
+    $("voCard").classList.toggle("hidden", !$("voOn").checked); $("stCard").classList.toggle("hidden", !$("stOn").checked);
+    $("voLenRow").classList.toggle("hidden", hasVideo); $("stCountRow").classList.toggle("hidden", !$("stOn").checked);
+    $("capAi").disabled = !$("capOn").checked;
+    document.querySelectorAll(".demopill").forEach(function (el) { el.classList.toggle("hidden", !!(studioOpts && studioOpts.live)); }); // "Demo mode" only while the real AI is off
+    if (!voBusy) $("voMake").textContent = voMakeLabel();
     $("consentRow").classList.toggle("hidden", !$("people").checked);
     $("voBody").classList.toggle("hidden", !$("voOn").checked);
     $("stBody").classList.toggle("hidden", !$("stOn").checked);
     var ok = photos.length > 0 && $("prompt").value.trim().length > 0 && $("noChanges").checked && $("disclose").checked && (!$("people").checked || $("consent").checked);
     var why = [];
-    if ($("voOn").checked && !voReceipt) why.push(t("voBlock"));
-    if ($("stOn").checked && photos.some(function (p) { return p.stage && !p.staged; })) why.push(t("stBlock"));
+    if (hasVideo && photos.length > maxFiles()) why.push(t("tooManyShort"));
+    if (hasVideo && $("voOn").checked && !voReceipt) why.push(t("voBlock"));
+    if ($("stOn").checked && markedCount() > stN()) why.push(fmt("stCountBlock", { m: markedCount(), n: stN() }));
+    if (hasVideo && $("stOn").checked && photos.some(function (p) { return p.stage && !p.staged; })) why.push(t("stBlock"));
     if ($("stOn").checked && stagedList().length && !$("stAck").checked) why.push(t("stAckBlock"));
     var anySky = $("fxOn").checked && photos.some(function (p) { return p.fix && p.fix.sky_color; });
     $("skyAckRow").classList.toggle("hidden", !anySky);
-    if (anySky && !$("skyAck").checked) why.push(t("fxSkyBlock"));
+    if (hasVideo && anySky && !$("skyAck").checked) why.push(t("fxSkyBlock"));
     $("fxBody").classList.toggle("hidden", !$("fxOn").checked);
     $("slateOn").disabled = !brandOnServer; if (!brandOnServer) $("slateOn").checked = false;
     $("slateHint").textContent = brandOnServer ? t("slateHint") : t("slateNeed");
     $("blockers").textContent = why.join(" ");
-    $("go").disabled = !ok || why.length > 0;
+    $("go").disabled = !hasVideo || !PRICES || !ok || why.length > 0;
   }
-  ["duration", "people", "consent", "noChanges", "disclose", "voOn", "stOn", "stAck", "fxOn", "skyAck", "slateOn"].forEach(function (id) { $(id).addEventListener("change", refresh); });
+  ["duration", "people", "consent", "noChanges", "disclose", "voOn", "stOn", "capOn", "stAck", "fxOn", "skyAck", "slateOn"].forEach(function (id) { $(id).addEventListener("change", refresh); });
   $("stOn").addEventListener("change", renderThumbs); $("stAck").addEventListener("change", renderThumbs);
+  $("stCount").addEventListener("input", function () { renderThumbs(); refresh(); });
+  $("voLen").addEventListener("change", function () { voiceChanged(); });
+  $("duration").addEventListener("change", function () { renderThumbs(); });
   $("fxOn").addEventListener("change", function () { photos.forEach(function (p) { if (p.fixedUrl) p.staged = null; }); renderThumbs(); });
   $("duration").addEventListener("change", function () { voiceChanged(); });
   $("prompt").addEventListener("input", refresh);
@@ -711,6 +852,7 @@
       }
       if (stagingOn) {
         var lab = document.createElement("label"), cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = !!p.stage; cb.setAttribute("data-stage", i);
+        cb.disabled = !p.stage && markedCount() >= stN(); // you can only mark as many photos as you picked (and pay for)
         cb.onchange = function () { p.stage = cb.checked; renderThumbs(); refresh(); };
         lab.appendChild(cb); lab.appendChild(document.createTextNode(t("stageThis"))); ctl.appendChild(lab);
         if (p.stage) {
@@ -718,8 +860,9 @@
           ROOMS.forEach(function (r) { var o = document.createElement("option"); o.value = r[0]; o.textContent = t(r[1]); sel.appendChild(o); });
           sel.value = p.room; sel.onchange = function () { p.room = sel.value; p.staged = null; renderThumbs(); refresh(); };
           ctl.appendChild(sel);
-          var go = document.createElement("button"); go.type = "button"; go.textContent = p.staged ? "↻ " + t("stageNow") : t("stageNow"); go.setAttribute("data-stage-btn", i);
-          go.disabled = !$("stAck").checked;
+          var go = document.createElement("button"); go.type = "button"; go.textContent = (p.staged ? "↻ " : "") + t("stageNow") + (chargesNow() && PRICES ? " — " + fmtCr(PRICES.staged_photo) : ""); go.setAttribute("data-stage-btn", i);
+          go.disabled = !$("stAck").checked || markedCount() > stN();
+          if (chargesNow() && PRICES) go.title = fmtCr(PRICES.staged_photo) + " " + t("credits");
           go.onclick = function () { stagePhoto(i, go); };
           ctl.appendChild(go);
           if (p.staged) {
@@ -798,7 +941,7 @@
       return;
     }
     lsSet("lv-last-job", "");
-    if (job.pack_video) loadOptions(); // the pack may now be used up (or refunded and void)
+    loadOptions(); // the balance changed (charged, or refunded after a failure)
     $("again").classList.remove("hidden");
     if (job.status === "succeeded" && job.video_url) {
       showStatus("done", t("done"));
@@ -815,7 +958,7 @@
     } else if (job.status === "expired") {
       showStatus("err", t("expired"));
     } else {
-      showStatus("err", job.pack_video ? t("packFailed") + (job.error || "") : t("failed") + (job.error || "") + (job.refunded ? t("refunded") : ""));
+      showStatus("err", job.pack_video ? t("longFailed") + (job.error || "") : t("failed") + (job.error || "") + (job.refunded ? t("refunded") : ""));
     }
   }
 
@@ -833,9 +976,10 @@
 
   $("go").onclick = function () {
     $("err").textContent = "";
+    if (!videoSecs()) return;
     var body = {
       prompt: $("prompt").value.trim(),
-      duration: Number($("duration").value || DEFAULT_DURATION),
+      duration: videoSecs(),
       aspect_ratio: $("ratio").value, resolution: "720p",
       images: photos.map(function (p) { return { data: shownUrl(p) }; }),
       motions: photos.map(function (p) { return p.motion || "auto"; }),
@@ -843,7 +987,6 @@
       acknowledgements: { no_property_changes: $("noChanges").checked, ai_disclosure: $("disclose").checked, people_consent: $("people").checked && $("consent").checked }
     };
     var st = studioPayload(); if (st) body.studio = st;
-    if (activePack && packSeconds() && body.duration === packSeconds()) body.pack_id = activePack; // a pack pays for its one full-length video only
     var json = JSON.stringify(body);
     if (json.length > MAX_PAYLOAD) { $("err").textContent = t("payload"); return; }
     $("go").disabled = true; $("go").textContent = t("working");
@@ -874,9 +1017,9 @@
 
   // ---------- Add-ons: voiceover + staging ----------
   var API_STUDIO = "/api/video-studio", voReceipt = null, voAudioUrl = "", lastMeta = null, studioOpts = null, checkTimer = null, voLangPicked = false;
-  var activePack = "";
+  var voRedoReceipt = null; // the paid voiceover's receipt, handed back once for its free redo
+  function voDuration() { var d = videoSecs(); return d > 0 ? d : (Number($("voLen").value) || 15); }
   function studio(body) {
-    if (activePack && /^(voiceover|stage|captions)$/.test(body.action)) body.pack_id = activePack;
     return fetch(API_STUDIO, { method: "POST", headers: headers(), body: JSON.stringify(body) })
       .then(function (res) { return res.json().catch(function () { return {}; }).then(function (b) { return { res: res, b: b }; }); });
   }
@@ -929,7 +1072,7 @@
     var script = $("voScript").value;
     if (!script.trim()) { $("voFlags").innerHTML = ""; $("voMeta").textContent = ""; $("voMake").disabled = true; return; }
     $("voMeta").textContent = t("voChecking");
-    studio({ action: "check", listing: listingObj(isSample), script: script, lang: $("voLang").value, duration: Number($("duration").value || DEFAULT_DURATION) })
+    studio({ action: "check", listing: listingObj(isSample), script: script, lang: $("voLang").value, duration: voDuration() })
       .then(function (r) { if (r.res.ok) renderFlags(r.b); else { $("voMeta").textContent = ""; $("voFlags").innerHTML = ""; $("voErr").textContent = (r.b && r.b.error) || ""; } })
       .catch(function () { $("voErr").textContent = t("network"); });
   }
@@ -947,7 +1090,7 @@
   };
   function draft(ai) {
     $("voErr").textContent = "";
-    studio({ action: "script", ai: ai, listing: listingObj(isSample), lang: $("voLang").value, duration: Number($("duration").value || DEFAULT_DURATION) })
+    studio({ action: "script", ai: ai, listing: listingObj(isSample), lang: $("voLang").value, duration: voDuration() })
       .then(function (r) {
         if (handleAuth(r.res, r.b)) return;
         if (!r.res.ok) { $("voErr").textContent = (r.b && r.b.error) || ("Error " + r.res.status); return; }
@@ -957,19 +1100,24 @@
   $("voWrite").onclick = function () { draft(false); };
   $("voAi").onclick = function () { draft(true); };
   $("voMake").onclick = function () {
-    $("voErr").textContent = ""; $("voMake").disabled = true; $("voMake").textContent = t("voMade");
-    studio({ action: "voiceover", listing: listingObj(isSample), lang: $("voLang").value, duration: Number($("duration").value || DEFAULT_DURATION), voice: $("voVoice").value, script: $("voScript").value })
+    $("voErr").textContent = ""; $("voMake").disabled = true; voBusy = true; $("voMake").textContent = t("voMade");
+    var vb = { action: "voiceover", listing: listingObj(isSample), lang: $("voLang").value, duration: voDuration(), voice: $("voVoice").value, script: $("voScript").value };
+    if (voRedoReceipt) vb.redo_of = voRedoReceipt;
+    studio(vb)
       .then(function (r) {
-        $("voMake").textContent = t("voMake");
+        voBusy = false; $("voMake").textContent = voMakeLabel();
         if (handleAuth(r.res, r.b)) return;
         if (!r.res.ok) { $("voErr").textContent = (r.b && r.b.error) || ("Error " + r.res.status); if (r.b && r.b.flags) renderFlags({ flags: r.b.flags, words: 0, word_budget: 0 }); else $("voMake").disabled = false; return; }
         voReceipt = r.b.receipt;
+        var fr = r.b.free_redo || {};
+        voRedoReceipt = fr.available ? fr.redo_of : null; // one free redo with a paid voiceover; a redo carries no new one
+        $("voRedoNote").textContent = fr.available ? t("voRedoLeft") : (fr.used ? t("voRedoUsed") : "");
         var bin = atob(r.b.audio.base64), arr = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
         if (voAudioUrl) URL.revokeObjectURL(voAudioUrl);
         voAudioBytes = arr; voAudioUrl = URL.createObjectURL(new Blob([arr], { type: r.b.audio.mime }));
         $("voAudio").src = voAudioUrl; $("voDownload").href = voAudioUrl;
-        $("voNotice").textContent = r.b.notice || ""; $("voResult").classList.remove("hidden"); $("voMake").disabled = false; refresh();
-      }).catch(function () { $("voMake").textContent = t("voMake"); $("voMake").disabled = false; $("voErr").textContent = t("network"); });
+        $("voNotice").textContent = r.b.notice || ""; $("voResult").classList.remove("hidden"); $("voMake").disabled = false; refresh(); loadOptions(); // the balance changed
+      }).catch(function () { voBusy = false; $("voMake").textContent = voMakeLabel(); $("voMake").disabled = false; $("voErr").textContent = t("network"); });
   };
 
   function stagePhoto(i, btn) {
@@ -980,7 +1128,7 @@
         if (handleAuth(r.res, r.b)) return;
         if (!r.res.ok) { $("err").textContent = (r.b && r.b.error) || ("Error " + r.res.status); renderThumbs(); refresh(); return; }
         p.staged = { dataUrl: toDataUrl(r.b.staged.mime, r.b.staged.base64), receipt: r.b.receipt, stub: !!r.b.staged.stub }; p.useStaged = true;
-        renderThumbs(); refresh();
+        renderThumbs(); refresh(); loadOptions();
       }).catch(function () { $("err").textContent = t("network"); renderThumbs(); refresh(); });
   }
 
@@ -997,52 +1145,16 @@
     if (!lastMeta) return;
     var a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(lastMeta, null, 2)], { type: "application/json" })); a.download = "listing-video-export-info.json"; document.body.appendChild(a); a.click(); a.remove();
   };
-  // ---- prices and listing packs ----
-  function renderPricing() {
-    var pr = studioOpts && studioOpts.pricing; if (!pr) return;
-    $("priceCard").classList.remove("hidden");
-    $("priceCarte").textContent = fmt("priceCarte", { vo: pr.a_la_carte.voiceover, st: pr.a_la_carte.staged_photo, cp: pr.a_la_carte.captions });
-    var list = $("packList"); list.innerHTML = "";
-    var packs = (studioOpts.packs || []);
-    var canBuy = studioOpts.live && studioOpts.packs; // owner has no packs; stubs cost nothing
-    pr.packs.forEach(function (k) {
-      var row = document.createElement("div"); row.className = "actions"; row.style.alignItems = "center";
-      var txt = document.createElement("span"); txt.textContent = fmt("packLine", { sec: k.seconds, cr: k.credits, clips: k.clips, vo: k.includes.voiceovers, ph: k.includes.staged_photos });
-      row.appendChild(txt);
-      if (canBuy) {
-        var b = document.createElement("button"); b.type = "button"; b.className = "sec"; b.textContent = t("packBuy");
-        b.onclick = function () { buyPackTier(k.id, b); };
-        row.appendChild(b);
-      }
-      list.appendChild(row);
-    });
-    $("packNote").textContent = studioOpts.live ? "" : t("packDemo");
-    var sel = $("packSel"), cur = activePack; sel.innerHTML = "";
-    var o0 = document.createElement("option"); o0.value = ""; o0.textContent = t("packNone"); sel.appendChild(o0);
-    packs.filter(function (p) { return !p.expired && !p.void; }).forEach(function (p) {
-      var o = document.createElement("option"); o.value = p.id; o.textContent = p.seconds + " s — " + (p.remaining.video_seconds >= p.seconds ? t("packVideo") : "0 s"); sel.appendChild(o);
-    });
-    sel.value = packs.some(function (p) { return p.id === cur && !p.expired && !p.void; }) ? cur : ""; activePack = sel.value;
-    fillDurations(); refresh();
-    $("packUse").classList.toggle("hidden", !packs.length);
-    showPackLeft();
-  }
-  function showPackLeft() {
-    var p = ((studioOpts && studioOpts.packs) || []).filter(function (x) { return x.id === activePack; })[0];
-    $("packLeft").textContent = p ? fmt("packLeft", { sec: p.remaining.video_seconds, vo: p.remaining.voiceover, ph: p.remaining.staging, cp: p.remaining.captions }) : "";
-  }
-  $("packSel").onchange = function () { activePack = $("packSel").value; showPackLeft(); fillDurations(); refresh(); voiceChanged(); };
-  function buyPackTier(tier, btn) {
-    $("packErr").textContent = ""; btn.disabled = true; var old = btn.textContent; btn.textContent = t("packWait");
-    studio({ action: "pack_buy", tier: tier }).then(function (r) {
-      btn.disabled = false; btn.textContent = old;
-      if (handleAuth(r.res, r.b)) return;
-      if (!r.res.ok) { $("packErr").textContent = (r.b && r.b.error) || ("Error " + r.res.status); return; }
-      activePack = r.b.pack.id; loadOptions().then(function () { $("packNote").textContent = t("packBought"); });
-    }).catch(function () { btn.disabled = false; btn.textContent = old; $("packErr").textContent = t("network"); });
-  }
+  // ---- prices: all read from the server's options (VIDEO_PRICES) ----
+  $("presetFull").onclick = function () {
+    if (!PRICES) return;
+    var pre = PRICES.preset, was = $("duration").value;
+    $("duration").value = String(pre.video); $("voOn").checked = !!pre.voiceover; $("stOn").checked = pre.staged_photos > 0; $("stCount").value = pre.staged_photos; $("capOn").checked = !!pre.captions;
+    if (was !== $("duration").value) voiceChanged();
+    renderThumbs(); refresh();
+  };
   function loadOptions() {
-    return studio({ action: "options" }).then(function (r) { if (r.res.ok) { studioOpts = r.b; fillOptions(); renderPricing(); } }).catch(function () {});
+    return studio({ action: "options" }).then(function (r) { if (r.res.ok) { studioOpts = r.b; PRICES = r.b.pricing || null; fillDurations(); fillOptions(); renderThumbs(); refresh(); } }).catch(function () {});
   }
 
 
@@ -1110,7 +1222,7 @@
       if (handleAuth(r.res, r.b)) return;
       if (!r.res.ok) { $("capErr").textContent = (r.b && r.b.error) || ("Error " + r.res.status); return; }
       PLATS.forEach(function (pl) { caps[pl[0]] = r.b.captions[pl[0]]; capSrc[pl[0]] = r.b.sources ? r.b.sources[pl[0]] : "template"; });
-      renderCaps();
+      renderCaps(); if (ai) loadOptions();
     }).catch(function () { $("capErr").textContent = t("network"); });
   }
   $("capWrite").onclick = function () { genCaps(false); };
