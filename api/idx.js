@@ -1,0 +1,117 @@
+// Public MLS listing search for one agent, with CRM leads.
+//   GET  /homes/<slug>             -> HTML (vercel.json rewrite to ?view=page)
+//   GET  /homes/<slug>/<MLS #>     -> HTML, listing detail
+//   GET  /api/idx?agent=<slug>&where=&min=&max=&beds=&baths=&type=&status=&sort=&page=   -> JSON results
+//   GET  /api/idx?agent=<slug>&listing=<MLS #>                                          -> JSON listing
+//   POST /api/idx { action: "ask"|"showing", agent, listing, name, email, phone, ... }   -> CRM lead
+// OFF unless IDX_PUBLIC_ENABLED is set: every route answers 404 until then.
+// Reads only our local MRED replica + our Blob photo copies. No MLS Grid
+// request, no AI call happens on a visitor's request.
+import { idxEnabled, displayableCached, syncInfo, isStale, search, facets, findListing, toCard, toDetail, notices, publicAgent, readRateLimit } from "../lib/idx-public.js";
+import { idxAgent } from "../lib/idx-agents.js";
+import { renderPage, notFoundHtml } from "../lib/idx-page.js";
+import { recordIdxLead } from "../lib/idx-leads.js";
+import { looksLikeSpam, rateLimit, clientIp } from "../lib/crm-intake.js";
+import { CrmError } from "../lib/crm-core.js";
+import { CONSENT_TEXT } from "./crm.js";
+import { readBody, defaultDeps, chicagoDay } from "../lib/present-http.js";
+
+export const config = { maxDuration: 20 };
+
+function notFound(req, res, html) {
+  res.setHeader("Cache-Control", "no-store");
+  if (html) { res.setHeader("Content-Type", "text/html; charset=utf-8"); return res.status(404).send(notFoundHtml()); }
+  return res.status(404).json({ error: "Not found.", code: "not_found" });
+}
+
+export function createIdxHandler(deps) {
+  return async function handler(req, res) {
+    const env = deps.env || process.env;
+    const q = req.query || {};
+    const isPage = q.view === "page";
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    if (!idxEnabled(env)) return notFound(req, res, isPage);
+    const agent = idxAgent(q.agent || (req.method === "POST" ? (readBody(req) || {}).agent : ""), deps.agents);
+    if (!agent) return notFound(req, res, isPage);
+    if (req.method !== "GET" && req.method !== "POST") return res.status(405).json({ error: "Method not allowed." });
+    const cfg = deps.storageConfig();
+    const m = deps.mlsConfig();
+    if (!cfg.ok) return res.status(503).json({ error: "Listings are unavailable right now.", code: "storage_not_configured" });
+    const redis = deps.makeRedis(cfg);
+    const nowMs = deps.now();
+    const ip = clientIp(req);
+    const zips = m.zips || [];
+
+    // ── leads ──
+    if (req.method === "POST") {
+      res.setHeader("Cache-Control", "no-store");
+      const body = readBody(req) || {};
+      if (looksLikeSpam(body, nowMs)) return res.status(200).json({ ok: true });   // honeypot / too fast: silently drop
+      if (await rateLimit(redis, { ip, formId: `idx:${agent.slug}`, nowMs })) return res.status(429).json({ error: "Too many requests. Please wait a few minutes.", code: "rate_limited" });
+      const info = await syncInfo(redis);
+      const recs = await displayableCached(redis, zips, { stamp: info.updatedAt, nowMs });
+      const hit = findListing(recs, body.listing);
+      if (!hit) return res.status(404).json({ error: "That home isn't available on this site anymore.", code: "not_found" });
+      try {
+        const lang = body.lang === "es" ? "es" : "en";
+        await recordIdxLead(redis, { agent, card: toCard(hit.c, hit.photos), body, kind: String(body.action || ""), consentText: CONSENT_TEXT[lang], nowMs, today: chicagoDay(nowMs) });
+        return res.status(200).json({ ok: true });
+      } catch (e) {
+        if (e instanceof CrmError) return res.status(e.status === 409 ? 400 : e.status).json({ error: e.status === 409 ? "We couldn't save that. Please email us instead." : e.message, code: e.code });
+        console.error("idx lead error", e && e.message);
+        return res.status(500).json({ error: "Something went wrong.", code: "error" });
+      }
+    }
+
+    // ── reads ── (anti-scraping budget per IP; heavy hitters are logged for review)
+    if (await readRateLimit(redis, ip, nowMs)) {
+      console.warn("idx rate limited", JSON.stringify({ agent: agent.slug, ip: String(ip).slice(0, 64) }));
+      res.setHeader("Retry-After", "60");
+      return isPage ? res.status(429).send("Too many requests. Please wait a minute.") : res.status(429).json({ error: "Too many requests.", code: "rate_limited" });
+    }
+    const info = await syncInfo(redis);
+    const stale = isStale(info.updatedAt, nowMs);
+    const recs = stale ? [] : await displayableCached(redis, zips, { stamp: info.updatedAt, nowMs });
+    res.setHeader("Cache-Control", "public, max-age=0, s-maxage=60, stale-while-revalidate=120");
+
+    if (isPage) {
+      const boot = {
+        agent: publicAgent(agent),
+        notices: notices({ agent, updatedAt: info.updatedAt, zips }),
+        consentText: CONSENT_TEXT.en,
+        stale,
+        facets: facets(recs),
+      };
+      if (q.listing) {
+        const hit = findListing(recs, q.listing);
+        boot.view = "detail";
+        boot.detail = hit ? toDetail(hit.c, hit.photos) : null;
+        boot.query = { status: "all", sort: "new" };
+        if (!hit) res.status(404);
+      } else {
+        const out = search(recs, q);
+        boot.view = "list";
+        boot.search = { results: out.results, total: out.total, page: out.page };
+        boot.query = out.query;
+      }
+      res.setHeader("Content-Type", "text/html; charset=utf-8");
+      return res.send(renderPage(boot));
+    }
+    if (q.listing) {
+      const hit = findListing(recs, q.listing);
+      if (!hit) return res.status(404).json({ error: "Not found.", code: "not_found", stale });
+      return res.status(200).json({ listing: toDetail(hit.c, hit.photos), stale, updatedAt: info.updatedAt });
+    }
+    const out = search(recs, q);
+    return res.status(200).json({ results: out.results, total: out.total, page: out.page, pageSize: out.pageSize, capped: out.capped, stale, updatedAt: info.updatedAt });
+  };
+}
+
+export default async function handler(req, res) {
+  try {
+    return await createIdxHandler(defaultDeps())(req, res);
+  } catch (err) {
+    console.error("idx fatal", err && err.message);
+    if (!res.headersSent) res.status(500).json({ error: "Something went wrong.", code: "error" });
+  }
+}

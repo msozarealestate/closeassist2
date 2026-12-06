@@ -2,7 +2,7 @@
   "crons": [
     {
       "path": "/api/mls-sync",
-      "schedule": "0 12 * * *"
+      "schedule": "0 0,12 * * *"
     }
   ],
   "functions": {
@@ -21,6 +21,19 @@
     "api/video-job.js": {
       "maxDuration": 300,
       "includeFiles": "lib/assets/**"
+    },
+    "api/idx.js": {
+      "maxDuration": 20
     }
-  }
+  },
+  "rewrites": [
+    {
+      "source": "/homes/:agent",
+      "destination": "/api/idx?view=page&agent=:agent"
+    },
+    {
+      "source": "/homes/:agent/:listing",
+      "destination": "/api/idx?view=page&agent=:agent&listing=:listing"
+    }
+  ]
 }
