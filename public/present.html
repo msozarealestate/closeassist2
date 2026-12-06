@@ -534,7 +534,7 @@
   };
   $("mlsSync").onclick = function () {
     $("srcErr").textContent = t("running");
-    api("/api/mls-sync", { action: "run" }).then(function (j) { $("srcErr").textContent = "Fetched " + j.fetched + ", kept " + j.kept + ", removed " + j.removed + (j.more ? " — run again to continue." : " — up to date."); })
+    api("/api/mls-sync", { action: "run" }).then(function (j) { $("srcErr").textContent = "Fetched " + j.fetched + ", kept " + j.kept + ", removed " + j.removed + (j.more ? " — run again to continue." : " — up to date.") + (j.through ? " Through " + String(j.through).slice(0, 10) + "." : "") + (j.summary ? " (" + j.summary + ")" : ""); })
       .catch(function (e) { $("srcErr").textContent = e.message; });
   };
 
