@@ -143,6 +143,19 @@
       </div>
     </div>
 
+
+    <div class="card">
+      <h2 data-t="secReview">Check against the contract</h2>
+      <p class="hint" data-t="reviewHint" style="margin:-4px 0 10px">Paste text from the signed contract. CloseAssist reads the dates and compares them to this deal's timeline. Nothing is changed until you apply a suggestion and save. This is not legal advice.</p>
+      <textarea id="reviewText" data-tp="reviewPh"></textarea>
+      <div class="row" style="margin-top:10px">
+        <button class="btn moss" id="reviewBtn" data-t="reviewBtn">Review dates</button>
+        <button class="btn hidden" id="reviewApply" data-t="reviewApply">Apply suggestions</button>
+        <span class="hint" id="reviewNote" style="margin:0"></span>
+      </div>
+      <div id="reviewOut" style="margin-top:10px"></div>
+    </div>
+
     <div class="card">
       <div class="row spread"><h2 data-t="secTl">Deadline timeline</h2></div>
       <p class="hint" data-t="tlHint" style="margin:-4px 0 10px"></p>
@@ -230,6 +243,7 @@
       sampleBar: "SAMPLE DEAL – made-up data for demos, not a real transaction",
       secDeal: "Deal", side: "We represent", sideListing: "Seller (listing side)", sideBuyer: "Buyer", sideBoth: "Both sides",
       address: "Property address", city: "City", zip: "ZIP", mls: "MLS #", price: "Contract price", earnest: "Earnest money", contractDate: "Contract (acceptance) date", closingDate: "Closing date",
+      secReview: "Check against the contract", reviewHint: "Paste text from the signed contract. CloseAssist reads the dates and compares them to this deal's timeline. Nothing is changed until you apply a suggestion and save. This is not legal advice.", reviewPh: "Paste the contract text here", reviewBtn: "Review dates", reviewApply: "Apply suggestions", reviewNeedText: "Paste the contract text first.", rv_ai_not_configured: "AI isn't set up, so dates weren't extracted.", rv_daily_cap: "You've reached today's AI limit, so dates weren't extracted.", rv_ai_error: "AI didn't answer, so dates weren't extracted.", rv_ai_bad_output: "AI answer couldn't be read, so dates weren't extracted.", rv_no_text: "Paste the contract text first.", reviewNone: "The contract dates match this deal, or no dates were found.", reviewDiffN: "{n} date(s) differ from this deal. Apply them to the form, then save if they look right.", reviewMatch: "Matches", reviewDiff: "Differs", reviewNew: "New",
       secTl: "Deadline timeline", tlHint: "Calculated from the contract date. Business days skip weekends and federal holidays. Change the days, switch business/calendar days, or set a date by hand to match your contract.",
       thDone: "Done", thMilestone: "Milestone", thDate: "Date", thRule: "Default / your edit", thOverride: "Set date", thNa: "N/A",
       m_earnest: "Earnest money due", m_attorney: "Attorney review ends", m_inspection: "Inspection notice due", m_appraisal: "Appraisal expected", m_mortgage: "Mortgage commitment due", m_walkthrough: "Final walkthrough",
@@ -259,6 +273,7 @@
       sampleBar: "TRATO DE MUESTRA – datos inventados para demos, no es una transacción real",
       secDeal: "Trato", side: "Representamos a", sideListing: "Vendedor (listado)", sideBuyer: "Comprador", sideBoth: "Ambos lados",
       address: "Dirección de la propiedad", city: "Ciudad", zip: "Código postal", mls: "N.º MLS", price: "Precio del contrato", earnest: "Depósito de garantía", contractDate: "Fecha del contrato (aceptación)", closingDate: "Fecha de cierre",
+      secReview: "Revisar con el contrato", reviewHint: "Pega el texto del contrato firmado. CloseAssist lee las fechas y las compara con los plazos de este trato. No se cambia nada hasta que apliques una sugerencia y guardes. Esto no es asesoría legal.", reviewPh: "Pega aquí el texto del contrato", reviewBtn: "Revisar fechas", reviewApply: "Aplicar sugerencias", reviewNeedText: "Primero pega el texto del contrato.", rv_ai_not_configured: "La IA no está configurada; no se extrajeron fechas.", rv_daily_cap: "Llegaste al límite diario de IA; no se extrajeron fechas.", rv_ai_error: "La IA no respondió; no se extrajeron fechas.", rv_ai_bad_output: "No se pudo leer la respuesta de la IA; no se extrajeron fechas.", rv_no_text: "Primero pega el texto del contrato.", reviewNone: "Las fechas del contrato coinciden con este trato, o no se encontró ninguna.", reviewDiffN: "{n} fecha(s) no coinciden con este trato. Aplícalas al formulario y guarda si te parecen correctas.", reviewMatch: "Coincide", reviewDiff: "Difiere", reviewNew: "Nueva",
       secTl: "Plazos", tlHint: "Calculados desde la fecha del contrato. Los días hábiles excluyen fines de semana y feriados federales. Cambia los días, el tipo (hábiles/naturales) o fija una fecha a mano según tu contrato.",
       thDone: "Hecho", thMilestone: "Hito", thDate: "Fecha", thRule: "Predeterminado / tu cambio", thOverride: "Fijar fecha", thNa: "N/A",
       m_earnest: "Depósito de garantía (earnest money)", m_attorney: "Fin de la revisión de abogados", m_inspection: "Aviso de inspección", m_appraisal: "Avalúo esperado", m_mortgage: "Compromiso hipotecario", m_walkthrough: "Recorrido final",
@@ -338,6 +353,7 @@
     TASKTAB = D.side === "buyer" ? "buyer" : "listing";
     document.querySelectorAll("#detail [data-p]").forEach(function (el) { var v = getPath(D, el.getAttribute("data-p")); el.value = v == null ? "" : v; });
     $("emOut").classList.add("hidden"); $("emLang").value = D.lang || lang; $("shareLang").value = lang;
+    $("reviewText").value = ""; $("reviewOut").innerHTML = ""; $("reviewNote").textContent = ""; $("reviewApply").classList.add("hidden");
     setDirty(false); $("dErr").textContent = "";
     renderHead(); renderTl(); renderTasks(); renderDocs(); renderContacts(); renderShares();
     if (!D.id && D.contractDate) preview();
@@ -477,6 +493,55 @@
     api("/api/c2c", { action: "revoke", id: D.id, shareId: r.getAttribute("data-revoke") }).then(function () { SHARES = SHARES.filter(function (s) { return s.id !== r.getAttribute("data-revoke"); }); renderShares(); }).catch(function (e) { $("dErr").textContent = e.message; });
   };
 
+
+  // ---------- contract / deadline review ----------
+  var REVIEW = null;
+  function reviewLabel(key) {
+    if (key === "contractDate") return t("contractDate");
+    if (key === "closingDate") return t("closingDate");
+    return t("m_" + key) || key;
+  }
+  function renderReview(j) {
+    REVIEW = j;
+    $("reviewApply").classList.add("hidden");
+    if (!j || !j.ok) {
+      $("reviewOut").innerHTML = "";
+      $("reviewNote").textContent = t("rv_" + ((j && j.reason) || "ai_error"));
+      return;
+    }
+    var rows = (j.comparisons || []);
+    var diffs = rows.filter(function (c) { return c.status !== "match"; });
+    $("reviewNote").textContent = diffs.length ? t("reviewDiffN", { n: diffs.length }) : t("reviewNone");
+    $("reviewOut").innerHTML = rows.map(function (c) {
+      var tag = c.status === "match" ? "reviewMatch" : c.status === "new" ? "reviewNew" : "reviewDiff";
+      var cur = c.current ? fmtDay(c.current, true) : "—";
+      var sug = c.suggested ? fmtDay(c.suggested, true) : "—";
+      return "<div class='item'><div><b>" + esc(reviewLabel(c.key)) + "</b> <span class='badge " + (c.status === "match" ? "b-on_track" : "b-due_week") + "'>" + esc(t(tag)) + "</span><div class='hint' style='margin:4px 0 0'>" + esc(cur) + " → " + esc(sug) + "</div></div></div>";
+    }).join("");
+    if (j.suggestions && (j.suggestions.contractDate || j.suggestions.closingDate || j.suggestions.milestones)) $("reviewApply").classList.remove("hidden");
+  }
+  $("reviewBtn").onclick = function () {
+    var text = $("reviewText").value.trim();
+    if (!text) { $("reviewNote").textContent = t("reviewNeedText"); return; }
+    var b = this, old = b.textContent; b.textContent = t("working"); b.disabled = true; $("reviewNote").textContent = ""; $("dErr").textContent = "";
+    var body = { action: "review", text: text, deal: { contractDate: D.contractDate, closingDate: D.closingDate, milestones: D.milestones, property: D.property } };
+    if (D.id) body.id = D.id;
+    api("/api/c2c", body).then(function (j) { renderReview(j); }).catch(function (e) { $("dErr").textContent = e.message; }).then(function () { b.textContent = old; b.disabled = false; });
+  };
+  $("reviewApply").onclick = function () {
+    if (!REVIEW || !REVIEW.suggestions) return;
+    var s = REVIEW.suggestions;
+    if (s.contractDate) { D.contractDate = s.contractDate; var el = document.querySelector("#detail [data-p='contractDate']"); if (el) el.value = s.contractDate; }
+    if (s.closingDate) { D.closingDate = s.closingDate; var el2 = document.querySelector("#detail [data-p='closingDate']"); if (el2) el2.value = s.closingDate; }
+    if (s.milestones) Object.keys(s.milestones).forEach(function (k) {
+      if (k === "closing") return;
+      D.milestones[k] = D.milestones[k] || {};
+      if (s.milestones[k] && s.milestones[k].date) D.milestones[k].date = s.milestones[k].date;
+    });
+    setDirty(true); preview();
+    $("reviewNote").textContent = t("unsaved");
+  };
+
   // ---------- status email ----------
   function draft(ai, btn) {
     if (!D.id) { $("dErr").textContent = t("saveFirst"); return; }
@@ -501,7 +566,7 @@
     document.querySelectorAll("[data-tp]").forEach(function (el) { el.placeholder = t(el.getAttribute("data-tp")); });
     $("legal").textContent = t("legal");
     if (!$("pipe").classList.contains("hidden")) renderPipe();
-    if (D && !$("detail").classList.contains("hidden")) { renderHead(); renderTl(); renderTasks(); renderDocs(); renderContacts(); renderShares(); }
+    if (D && !$("detail").classList.contains("hidden")) { renderHead(); renderTl(); renderTasks(); renderDocs(); renderContacts(); renderShares(); if (REVIEW) renderReview(REVIEW); }
   }
   $("lang").onclick = function () { lang = lang === "es" ? "en" : "es"; lsSet("ca-lang", lang); applyLang(); };
 

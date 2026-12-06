@@ -10,12 +10,16 @@
 //     revoke { id, shareId }   -> turns a client link off
 //     draft { id, audience, lang, agent } -> status email (template; AI optional,
 //                                 fact-checked, C2C_DAILY_CAP per agent per day, owner uncapped)
+//     review { id?, deal?, text } -> extract dates from pasted contract text and
+//                                 compare them to the deal timeline (Opus; suggestions
+//                                 only; same daily cap; owner uncapped)
 //   GET /api/c2c?t=<token>     -> { status }   (public, read-only, milestones only)
 // Only the deal's agent (creator) and the owner can see a deal.
 import { createDeal, getDeal, getDealUnchecked, updateDeal, deleteDeal, listDeals, normalizeDeal, DealError, canSee } from "../lib/c2c-store.js";
 import { computeTimeline, dealSummary, DISCLAIMER } from "../lib/c2c-deadlines.js";
 import { buildIcs } from "../lib/c2c-ics.js";
 import { draftEmail } from "../lib/c2c-email.js";
+import { reviewContract, REVIEW_TEXT_MAX } from "../lib/c2c-review.js";
 import { publicStatus } from "../lib/c2c-public.js";
 import { createShare, readShare, revokeShare, verifyShareToken } from "../lib/share-store.js";
 import { PRESENT_NOT_CONFIGURED } from "../lib/present-redis.js";
@@ -138,12 +142,22 @@ export function createC2cHandler(deps) {
         const timeline = tl(d);
         if (!deps.hasAiKey() || body.ai === false) return res.status(200).json(await draftEmail(d, timeline, { audience, lang, today, agent }));
         if (account !== "owner") {
-          const key = `c2c:ai:${account}:${today}`;
-          const used = await redis.incrBy(key, 1);
-          if (used === 1) await redis.expire(key, 2 * 86400);
+          const used = await bumpAiCap(redis, account, today);
           if (used > deps.c2cCap()) return res.status(200).json({ ...(await draftEmail(d, timeline, { audience, lang, today, agent })), reason: "daily_cap" });
         }
         return res.status(200).json(await draftEmail(d, timeline, { audience, lang, today, agent, generate: deps.generate }));
+      }
+      if (action === "review") {
+        const text = str(body.text, REVIEW_TEXT_MAX);
+        if (!text) return res.status(400).json({ error: "Paste the contract text first.", code: "no_text" });
+        const d = id ? await getDeal(redis, id, account) : dealFromBody(body);
+        const timeline = tl(d);
+        if (!deps.hasAiKey()) return res.status(200).json({ ok: false, reason: "ai_not_configured", disclaimer: DISCLAIMER });
+        if (account !== "owner") {
+          const used = await bumpAiCap(redis, account, today);
+          if (used > deps.c2cCap()) return res.status(200).json({ ok: false, reason: "daily_cap", disclaimer: DISCLAIMER });
+        }
+        return res.status(200).json(await reviewContract({ text, deal: d, timeline, today, generateReview: deps.review }));
       }
       return res.status(400).json({ error: "Unknown action.", code: "bad_action" });
     } catch (err) {
@@ -151,6 +165,26 @@ export function createC2cHandler(deps) {
       console.error("c2c error", err && err.message);
       return res.status(500).json({ error: "Something went wrong.", code: "error" });
     }
+  };
+}
+
+
+async function bumpAiCap(redis, account, today) {
+  const key = `c2c:ai:${account}:${today}`;
+  const used = await redis.incrBy(key, 1);
+  if (used === 1) await redis.expire(key, 2 * 86400);
+  return used;
+}
+
+function dealFromBody(body) {
+  const raw = body.deal && typeof body.deal === "object" ? body.deal : {};
+  let milestones = {};
+  try { milestones = normalizeDeal({ property: { address: "x" }, contractDate: raw.contractDate || "2000-01-01", milestones: raw.milestones }).milestones; } catch { milestones = raw.milestones && typeof raw.milestones === "object" ? raw.milestones : {}; }
+  return {
+    property: { address: str(raw.property && raw.property.address, 200) },
+    contractDate: str(raw.contractDate, 10),
+    closingDate: str(raw.closingDate, 10),
+    milestones,
   };
 }
 
