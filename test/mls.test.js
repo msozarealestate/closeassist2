@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildPropertyUrl, createMlsClient, toComp, applyRecords, syncRun, searchComps, mlsConfig, prefixedListingId, isResidentialListing, API_BASE, LIMITS, MlsError } from "../lib/mls-grid.js";
+import { buildPropertyUrl, createMlsClient, toComp, applyRecords, syncRun, searchComps, mlsConfig, prefixedListingId, describeRequest, QUERY_VARIANTS, isResidentialListing, API_BASE, LIMITS, MlsError } from "../lib/mls-grid.js";
 import { PresentRedis } from "./present-helpers.js";
 
 const filterOf = (url) => decodeURIComponent(new URL(url).searchParams.get("$filter"));
@@ -110,7 +110,10 @@ test("400 'Invalid select field' retries once without $select", async () => {
   const out = await client.get(buildPropertyUrl({ mode: "initial", since: "2026-01-01T00:00:00.000Z" }));
   assert.equal(out.value.length, 1);
   assert.equal(f.calls.length, 2);
-  assert.ok(new URL(f.calls[0].url).searchParams.has("$select"));
+  const sel = new URL(f.calls[0].url).searchParams.get("$select");
+  for (const field of ["ListOfficeName", "PublicRemarks", "MlgCanUse", "InternetEntireListingDisplayYN", "InternetAddressDisplayYN", "PhotosCount", "PhotosChangeTimestamp"]) {
+    assert.ok(sel.includes(field), field);
+  }
   assert.ok(!new URL(f.calls[1].url).searchParams.has("$select"));
 });
 
@@ -191,4 +194,118 @@ test("applyRecords uses the same residential filter as the initial sync; non-res
   const filter = decodeURIComponent(new URL(url).searchParams.get("$filter"));
   assert.ok(!/PropertyType/.test(filter), filter);
   assert.match(decodeURIComponent(url), /\$select=.*PropertyType/); // still selected so applyRecords can filter
+});
+
+// ---- HTTP 400 "Value out of range" (live 2026-12-06) -----------------------
+const oor = { status: 400, body: JSON.stringify({ error: { message: "Value out of range" } }) };
+
+test("buildPropertyUrl: tsMs sends the timestamp with milliseconds like MLS Grid's own docs", () => {
+  const u = buildPropertyUrl({ mode: "initial", since: "2026-01-01T00:00:00Z", tsMs: true });
+  assert.match(filterOf(u), /ModificationTimestamp gt 2026-01-01T00:00:00\.000Z$/);
+  assert.match(filterOf(buildPropertyUrl({ mode: "replicate", since: "2026-01-01T00:00:05.174Z", tsMs: true })), /gt 2026-01-01T00:00:05\.174Z$/);
+  // default shape is unchanged
+  assert.match(filterOf(buildPropertyUrl({ mode: "initial", since: "2026-01-01T00:00:05.174Z" })), /gt 2026-01-01T00:00:05Z$/);
+});
+
+test("a 400 error keeps MLS Grid's detail and a secret-free copy of the request", async () => {
+  const f = fakeFetch([oor]);
+  const client = createMlsClient({ token: "SECRET-TOKEN", fetchImpl: f, sleep: noSleep });
+  const orig = console.error; console.error = () => {};
+  let err;
+  try { await client.get(buildPropertyUrl({ mode: "initial", since: "2026-01-01T00:00:00Z" })); } catch (e) { err = e; } finally { console.error = orig; }
+  assert.equal(err.code, "mls_http");
+  assert.equal(err.detail, "Value out of range");
+  assert.match(err.request, /\$filter=OriginatingSystemName eq 'mred' and MlgCanView eq true and ModificationTimestamp gt 2026-01-01T00:00:00Z&\$top=1000&\$select=\d+ fields/);
+  assert.ok(!/SECRET-TOKEN/.test(err.request + err.message));
+});
+
+test("syncRun: 'Value out of range' on the first query walks the variants and remembers the one that works", async () => {
+  const r = new PresentRedis();
+  // Server rejects whole-second timestamps and $top=1000; accepts ms timestamp with $top=500.
+  const f = fakeFetch((url) => {
+    const p = new URL(url).searchParams;
+    return (/Z$/.test(decodeURIComponent(p.get("$filter"))) && !/\.\d{3}Z$/.test(decodeURIComponent(p.get("$filter")))) || p.get("$top") === "1000" ? oor : { value: [rec("1")] };
+  });
+  const client = createMlsClient({ token: "tok", fetchImpl: f, sleep: noSleep });
+  const orig = console.error; console.error = () => {};
+  let out;
+  try { out = await syncRun({ client, redis: r, zips: ["60098"], now: () => Date.parse("2026-12-06T13:32:00Z") }); } finally { console.error = orig; }
+  assert.equal(f.calls.length, 3);
+  assert.deepEqual(f.calls.map((c) => new URL(c.url).searchParams.get("$top")), ["1000", "1000", "500"]);
+  assert.equal(out.state.qv, "top500");
+  assert.equal(out.kept, 1);
+  // The next pass starts at the variant that worked (replication uses the cursor).
+  f.calls.length = 0;
+  const orig2 = console.error; console.error = () => {};
+  try { await syncRun({ client, redis: r, zips: ["60098"] }); } finally { console.error = orig2; }
+  assert.equal(f.calls.length, 1);
+  assert.equal(new URL(f.calls[0].url).searchParams.get("$top"), "500");
+});
+
+test("syncRun: only the documented no-timestamp initial import works -> uses it and says so in state", async () => {
+  const r = new PresentRedis();
+  const f = fakeFetch((url) => (/ModificationTimestamp/.test(decodeURIComponent(new URL(url).searchParams.get("$filter"))) ? oor : { value: [rec("1")] }));
+  const client = createMlsClient({ token: "tok", fetchImpl: f, sleep: noSleep });
+  const orig = console.error; console.error = () => {};
+  let out;
+  try { out = await syncRun({ client, redis: r, zips: ["60098"] }); } finally { console.error = orig; }
+  assert.equal(out.state.qv, "no_since");
+  assert.equal(filterOf(f.calls[f.calls.length - 1].url), "OriginatingSystemName eq 'mred' and MlgCanView eq true");
+});
+
+test("syncRun: every variant rejected -> one error listing each request MLS Grid refused; replication never drops its cursor", async () => {
+  const r = new PresentRedis();
+  const f = fakeFetch(() => oor);
+  const client = createMlsClient({ token: "tok", fetchImpl: f, sleep: noSleep });
+  const orig = console.error; console.error = () => {};
+  try {
+    await assert.rejects(syncRun({ client, redis: r, zips: ["60098"] }), (e) => {
+      assert.equal(e.code, "mls_http");
+      assert.match(e.message, /Value out of range/);
+      for (const v of QUERY_VARIANTS) assert.ok(e.message.includes(`[${v.name}]`), v.name);
+      return true;
+    });
+    assert.equal(f.calls.length, QUERY_VARIANTS.length);
+    // replication phase: no variant may omit the timestamp
+    await r.set("mls:state", JSON.stringify({ phase: "replicate", next: null, cursor: "2026-11-02T00:00:00.000Z", count: 5 }));
+    f.calls.length = 0;
+    await assert.rejects(syncRun({ client, redis: r, zips: ["60098"] }));
+    assert.equal(f.calls.length, QUERY_VARIANTS.length - 1);
+    assert.ok(f.calls.every((c) => /ModificationTimestamp gt/.test(decodeURIComponent(new URL(c.url).searchParams.get("$filter")))));
+  } finally { console.error = orig; }
+});
+
+test("syncRun: other 400s (not 'out of range') are not retried across variants", async () => {
+  const r = new PresentRedis();
+  const f = fakeFetch(() => ({ status: 400, body: JSON.stringify({ error: { message: "Invalid filter" } }) }));
+  const client = createMlsClient({ token: "tok", fetchImpl: f, sleep: noSleep });
+  const orig = console.error; console.error = () => {};
+  try { await assert.rejects(syncRun({ client, redis: r, zips: ["60098"] }), (e) => /Invalid filter/.test(e.message)); } finally { console.error = orig; }
+  assert.equal(f.calls.length, 1);
+});
+
+test("syncRun: Invalid select fallback still runs on each ladder step (IDX $select fields included)", async () => {
+  // $select (now including IDX display fields) is rejected; after the client
+  // drops it, "Value out of range" walks the variants until $top=500 works.
+  const r = new PresentRedis();
+  const f = fakeFetch((url) => {
+    const p = new URL(url).searchParams;
+    if (p.has("$select")) return { status: 400, body: JSON.stringify({ error: { message: "Invalid select field" } }) };
+    return p.get("$top") === "1000" ? oor : { value: [rec("1")] };
+  });
+  const client = createMlsClient({ token: "tok", fetchImpl: f, sleep: noSleep });
+  const orig = console.error; console.error = () => {};
+  let out;
+  try { out = await syncRun({ client, redis: r, zips: ["60098"] }); } finally { console.error = orig; }
+  assert.equal(out.kept, 1);
+  assert.equal(out.state.qv, "top500");
+  const firstSel = new URL(f.calls[0].url).searchParams.get("$select");
+  assert.ok(firstSel.includes("ListOfficeName") && firstSel.includes("MlgCanUse"));
+  // each of the first three shapes: one attempt with $select, one without
+  assert.equal(f.calls.length, 6);
+  assert.deepEqual(f.calls.map((c) => [new URL(c.url).searchParams.has("$select"), new URL(c.url).searchParams.get("$top")]), [
+    [true, "1000"], [false, "1000"],
+    [true, "1000"], [false, "1000"],
+    [true, "500"], [false, "500"],
+  ]);
 });
