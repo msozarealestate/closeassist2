@@ -68,11 +68,15 @@ describe("model IDs", () => {
     const files = [
       ...fs.readdirSync("api").filter((f) => f.endsWith(".js")).map((f) => `api/${f}`),
       ...fs.readdirSync("lib").filter((f) => f.endsWith(".js")).map((f) => `lib/${f}`),
-      "v10-work.html", "app.html", "public/app.html", "README.md", ".env.example",
+      "v10-work.html", "app.html", "public/app.html", "public/video.html", "README.md", ".env.example", "vercel.json",
     ];
+    // Retired IDs that would fail or be silently rerouted if used as defaults or fallbacks.
+    // Sonnet 4.6 is still active (until 2027-02-17) and may appear as a comparison in docs; it is
+    // not matched here. Override fixtures in this test file are also out of scope.
+    const retired = /claude-sonnet-4-5|claude-sonnet-4-2025|claude-haiku-4|claude-opus-4|claude-3-(?:opus|sonnet|haiku)|gemini-omni-1\.1/;
     for (const f of files) {
       const text = fs.readFileSync(f, "utf8");
-      assert.doesNotMatch(text, /claude-sonnet-4|claude-haiku-4|claude-opus-4/, `${f} still names an old Claude model`);
+      assert.doesNotMatch(text, retired, `${f} still names a retired Claude or Omni 1.1 model`);
     }
     assert.ok(fs.readFileSync("v10-work.html", "utf8").includes("claude-sonnet-5-5"));
     assert.ok(fs.readFileSync("app.html", "utf8").includes("claude-sonnet-5-5"), "run: node build/build.js and copy to app.html");
