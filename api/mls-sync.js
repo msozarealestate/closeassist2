@@ -5,7 +5,7 @@
 // a GET carrying Authorization: Bearer <redacted> — that path skips the app
 // session gate and pulls more pages per run, so the initial import finishes
 // in days instead of months of manual clicks.
-import { MLS_NOT_CONFIGURED, MlsError, syncRun, getSyncState } from "../lib/mls-grid.js";
+import { MLS_NOT_CONFIGURED, MlsError, syncRun, getSyncState, describeDrops } from "../lib/mls-grid.js";
 import { PRESENT_NOT_CONFIGURED } from "../lib/present-redis.js";
 import { setCors, gate, readBody, defaultDeps } from "../lib/present-http.js";
 import { idxPhotoSyncEnabled } from "../lib/idx-public.js";
@@ -14,7 +14,7 @@ import { mirrorPhotos, createIdxBlob } from "../lib/idx-photos.js";
 export const config = { maxDuration: 300 };
 
 // Pages per scheduled run (manual owner runs keep the mls-grid default of 3).
-export const CRON_PAGES = 12;
+export const CRON_PAGES = 40;
 // Listings whose photos get copied to Blob per run (public IDX page only;
 // runs only when IDX_PHOTO_SYNC or IDX_PUBLIC_ENABLED is on).
 export const CRON_PHOTO_LISTINGS = 15;
@@ -72,9 +72,9 @@ export function createMlsSyncHandler(deps) {
         const photos = await runPhotos(deps, { client, redis, zips: m.zips, maxListings: MANUAL_PHOTO_LISTINGS });
         return res.status(200).json({ photos: photos || { skipped: "idx_photo_sync_off" } });
       }
-      const out = await syncRun({ client, redis, zips: m.zips, now: deps.now, ...(isCron ? { pages: CRON_PAGES } : {}) });
+      const out = await syncRun({ client, redis, zips: m.zips, now: deps.now, ...(isCron ? { pages: CRON_PAGES, budgetMs: 240000 } : {}) });
       const photos = isCron ? await runPhotos(deps, { client, redis, zips: m.zips, maxListings: CRON_PHOTO_LISTINGS }) : null;
-      return res.status(200).json({ fetched: out.fetched, kept: out.kept, removed: out.removed, phase: out.state.phase, more: !!out.state.next, total: out.state.count, ...(photos ? { photos } : {}) });
+      return res.status(200).json({ fetched: out.fetched, kept: out.kept, removed: out.removed, phase: out.state.phase, more: !!out.state.next, total: out.state.count, dropped: out.dropped, zipHits: out.zipHits, noIdx: out.noIdx, seen: out.seen, through: out.state.cursor, summary: describeDrops(out), ...(photos ? { photos } : {}) });
     } catch (err) {
       if (err instanceof MlsError) return res.status(err.status).json({ error: err.message, code: err.code });
       throw err;

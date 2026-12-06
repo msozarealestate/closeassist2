@@ -208,6 +208,8 @@ test("mls-sync: owner only; 503 without token; runs a bounded sync with a token"
   assert.equal(res.statusCode, 200);
   assert.equal(res.body.kept, 1);
   assert.equal(res.body.phase, "replicate");
+  assert.equal(res.body.through, "2026-11-01T00:00:00Z");
+  assert.match(res.body.summary, /^dropped: zip 0, type 0, status 0, hidden 0; records in your ZIPs: 1/);
   assert.ok(API_BASE.startsWith("https://api.mlsgrid.com/v2"));
 });
 

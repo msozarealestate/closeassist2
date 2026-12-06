@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildPropertyUrl, createMlsClient, toComp, applyRecords, syncRun, searchComps, mlsConfig, prefixedListingId, describeRequest, QUERY_VARIANTS, isResidentialListing, API_BASE, LIMITS, MlsError } from "../lib/mls-grid.js";
+import { buildPropertyUrl, createMlsClient, toComp, applyRecords, syncRun, searchComps, mlsConfig, prefixedListingId, describeRequest, QUERY_VARIANTS, describeDrops, zip5, statusOf, emptyDrops, isResidentialListing, API_BASE, LIMITS, MlsError } from "../lib/mls-grid.js";
 import { PresentRedis } from "./present-helpers.js";
 
 const filterOf = (url) => decodeURIComponent(new URL(url).searchParams.get("$filter"));
@@ -368,4 +368,78 @@ test("syncRun: Invalid select fallback still runs on each ladder step (IDX $sele
     [true, "1000"], [false, "1000"],
     [true, "500"], [false, "500"],
   ]);
+});
+
+// ---- "Fetched 3000, kept 0" diagnostics (live 2026-12-06) ----
+const quiet2 = async (fn) => { const o = console.log; console.log = () => {}; try { return await fn(); } finally { console.log = o; } };
+
+test("zip5 / type / status matching tolerate real-world formatting", async () => {
+  assert.equal(zip5("60098-1234"), "60098");
+  assert.equal(zip5(" 60098 "), "60098");
+  assert.equal(zip5(60098), "60098");
+  assert.equal(zip5(null), "");
+  assert.equal(statusOf("Active Under Contract"), "pending");
+  assert.equal(statusOf("ActiveUnderContract"), "pending");
+  assert.equal(statusOf("Coming Soon"), "active");
+  assert.equal(statusOf("Hold"), null);
+  const r = new PresentRedis();
+  const a = await applyRecords(r, [
+    rec("1", { PostalCode: "60098-1234" }),
+    rec("2", { PostalCode: " 60098 " }),
+    rec("3", { PropertyType: "Residential " }),
+    rec("4", { StandardStatus: "Active Under Contract" }),
+  ], ["60098"]);
+  assert.equal(a.kept, 4);
+});
+
+test("applyRecords counts why records are skipped, and what the feed contains", async () => {
+  const r = new PresentRedis();
+  const a = await applyRecords(r, [
+    rec("1"),                                              // kept
+    rec("2", { PostalCode: "60614" }),                      // zip
+    rec("3", { PostalCode: "60614" }),                      // zip
+    rec("4", { PropertyType: "ResidentialLease" }),         // type (in our zip)
+    rec("5", { StandardStatus: "Hold" }),                   // status
+    rec("6", { MlgCanView: false }),                        // hidden
+    { ModificationTimestamp: "2026-11-09T00:00:00Z" },      // no key
+    rec("7", { MlgCanUse: ["BO"] }),                        // kept, but no IDX flag
+  ], ["60098"]);
+  assert.equal(a.kept, 2);
+  assert.deepEqual(a.dropped, { hidden: 1, type: 1, zip: 2, status: 1, nokey: 1 });
+  assert.equal(a.zipHits, 5); // records 1,4,5,6,7 carry our ZIP
+  assert.equal(a.noIdx, 1);
+  assert.equal(a.seen.types.Residential, 6);
+  assert.equal(a.seen.types.ResidentialLease, 1);
+  assert.equal(a.seen.statuses.Hold, 1);
+  assert.equal(a.seen.zips["60614"], 2);
+});
+
+test("a 'kept 0' run still advances and explains itself (state totals, summary text, log line)", async () => {
+  const r = new PresentRedis();
+  const lines = [];
+  const f = fakeFetch((url, n) => ({ value: [rec("1", { PostalCode: "60614", ModificationTimestamp: `2026-11-0${n}T00:00:00.000Z` })], "@odata.nextLink": API_BASE + "/Property?p=" + (n + 1) }));
+  const client = createMlsClient({ token: "tok", fetchImpl: f, sleep: noSleep });
+  const o = console.log; console.log = (...a) => lines.push(a.join(" "));
+  let out1, out2;
+  try {
+    out1 = await syncRun({ client, redis: r, zips: ["60098"], pages: 2 });
+    out2 = await syncRun({ client, redis: r, zips: ["60098"], pages: 1 });
+  } finally { console.log = o; }
+  assert.equal(out1.kept, 0);
+  assert.equal(out1.dropped.zip, 2);
+  assert.equal(out1.state.cursor, "2026-11-02T00:00:00.000Z");
+  assert.equal(out2.state.cursor, "2026-11-03T00:00:00.000Z"); // moved on, not re-fetching the same window
+  assert.equal(f.calls[2].url, API_BASE + "/Property?p=3");
+  assert.equal(out2.state.drops.zip, 3);
+  assert.match(describeDrops(out1), /^dropped: zip 2, type 0, status 0, hidden 0; records in your ZIPs: 0; types seen: Residential×2; statuses seen: Closed×2; other ZIPs seen: 60614×2$/);
+  assert.ok(lines.some((l) => l.startsWith("mls-sync run ") && /"zip":2/.test(l) && /"otherZips":\{"60614":2\}/.test(l)));
+});
+
+test("syncRun stops at the time budget and saves where it stopped", async () => {
+  const r = new PresentRedis();
+  const f = fakeFetch((url, n) => ({ value: [rec(String(n))], "@odata.nextLink": API_BASE + "/Property?p=" + (n + 1) }));
+  const client = createMlsClient({ token: "tok", fetchImpl: f, sleep: noSleep });
+  const out = await quiet2(() => syncRun({ client, redis: r, zips: ["60098"], pages: 50, budgetMs: -1 }));
+  assert.equal(f.calls.length, 1);
+  assert.equal(out.state.next, API_BASE + "/Property?p=2");
 });
