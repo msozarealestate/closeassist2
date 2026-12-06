@@ -280,3 +280,63 @@ test("syncRun: other 400s (not 'out of range') are not retried across variants",
   try { await assert.rejects(syncRun({ client, redis: r, zips: ["60098"] }), (e) => /Invalid filter/.test(e.message)); } finally { console.error = orig; }
   assert.equal(f.calls.length, 1);
 });
+
+// ---- deep $skip (live 2026-12-06: POST /api/mls-sync died on ...&$skip=57000) ----
+const deepNext = (skip) => `${API_BASE}/Property?$filter=${encodeURIComponent("OriginatingSystemName eq 'mred' and MlgCanView eq true and ModificationTimestamp gt 2025-10-31T23:55:50Z")}&$top=1000&$skip=${skip}`;
+const stateWith = (r, over) => r.set("mls:state", JSON.stringify({ phase: "initial", next: null, cursor: null, count: 0, ...over }));
+const quiet = async (fn) => { const o = console.error; console.error = () => {}; try { return await fn(); } finally { console.error = o; } };
+
+test("every failing 400 puts the decoded request (never the token) in the on-screen error", async () => {
+  const client = createMlsClient({ token: "SECRET-TOKEN", fetchImpl: fakeFetch([oor]), sleep: noSleep });
+  const err = await quiet(() => client.get(deepNext(57000)).catch((e) => e));
+  assert.match(err.message, /^MLS Grid returned HTTP 400\. Value out of range \[request: Property\?\$filter=OriginatingSystemName eq 'mred' and MlgCanView eq true and ModificationTimestamp gt 2025-10-31T23:55:50Z&\$top=1000&\$select=\(none\)&\$skip=57000\]$/);
+  assert.ok(!/SECRET-TOKEN/.test(err.message));
+});
+
+test("syncRun: nextLink refused with 'Value out of range' at a deep $skip -> restarts from the cursor, no $skip", async () => {
+  const r = new PresentRedis();
+  await stateWith(r, { next: deepNext(57000), cursor: "2026-11-05T10:00:00.250Z", count: 40 });
+  const f = fakeFetch((url) => (new URL(url).searchParams.has("$skip") ? oor : { value: [rec("1")] }));
+  const client = createMlsClient({ token: "tok", fetchImpl: f, sleep: noSleep });
+  const out = await quiet(() => syncRun({ client, redis: r, zips: ["60098"], pages: 1 }));
+  assert.equal(f.calls.length, 2);
+  assert.equal(f.calls[0].url, deepNext(57000));
+  const u2 = new URL(f.calls[1].url);
+  assert.ok(!u2.searchParams.has("$skip"));
+  assert.match(filterOf(f.calls[1].url), /MlgCanView eq true and ModificationTimestamp gt 2026-11-05T10:00:00Z$/);
+  assert.equal(out.kept, 1);
+  assert.equal(out.state.restarts, 1);
+  assert.equal(out.state.count, 41);
+});
+
+test("syncRun never follows a deep $skip: it restarts from the cursor on the next pass", async () => {
+  const r = new PresentRedis();
+  await stateWith(r, { cursor: "2026-11-01T00:00:00.000Z" });
+  const f = fakeFetch((url, n) => (n === 1 ? { value: [rec("2")], "@odata.nextLink": deepNext(LIMITS.maxSkip) } : { value: [rec("3")] }));
+  const client = createMlsClient({ token: "tok", fetchImpl: f, sleep: noSleep });
+  const out = await syncRun({ client, redis: r, zips: ["60098"], pages: 2 });
+  assert.equal(f.calls.length, 2);
+  assert.ok(f.calls.every((c) => !new URL(c.url).searchParams.has("$skip")));
+  assert.match(filterOf(f.calls[1].url), /ModificationTimestamp gt 2026-11-02T00:00:00Z$/); // rec("2")'s timestamp is the new cursor
+  assert.equal(out.state.phase, "replicate");
+});
+
+test("syncRun keeps the progress of earlier pages when a later page fails", async () => {
+  const r = new PresentRedis();
+  const f = fakeFetch((url, n) => (n === 1 ? { value: [rec("1")], "@odata.nextLink": API_BASE + "/Property?p=2" } : { status: 500 }));
+  const client = createMlsClient({ token: "tok", fetchImpl: f, sleep: noSleep });
+  await quiet(() => assert.rejects(syncRun({ client, redis: r, zips: ["60098"], pages: 3 }), (e) => e.code === "mls_http"));
+  const saved = JSON.parse(await r.get("mls:state"));
+  assert.equal(saved.next, API_BASE + "/Property?p=2");
+  assert.equal(saved.cursor, "2026-11-01T00:00:00.000Z");
+  assert.equal(saved.count, 1);
+});
+
+test("a non-skip 'out of range' on a nextLink is not retried blindly", async () => {
+  const r = new PresentRedis();
+  await stateWith(r, { next: API_BASE + "/Property?p=2", cursor: "2026-11-01T00:00:00.000Z" });
+  const f = fakeFetch(() => oor);
+  const client = createMlsClient({ token: "tok", fetchImpl: f, sleep: noSleep });
+  await quiet(() => assert.rejects(syncRun({ client, redis: r, zips: ["60098"] }), (e) => /request: /.test(e.message)));
+  assert.equal(f.calls.length, 1);
+});
