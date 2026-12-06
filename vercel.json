@@ -1,5 +1,14 @@
 {
+  "crons": [
+    {
+      "path": "/api/mls-sync",
+      "schedule": "0 12 * * *"
+    }
+  ],
   "functions": {
+    "api/mls-sync.js": {
+      "maxDuration": 300
+    },
     "api/analyze.js": {
       "maxDuration": 60
     },

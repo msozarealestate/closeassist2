@@ -22,10 +22,10 @@ export async function addAgent(redis, id, status = "active") {
   await redis.set(`accounts:rec:${id}`, JSON.stringify({ id, email: `${id}@example.com`, name: "Agent", status }));
 }
 
-export function presentDeps({ redis = new PresentRedis(), storageOk = true, mls = { ok: false, token: "", zips: [] }, aiKey = true, generate, mlsClient, cap = 20, now = 1_796_400_000_000 } = {}) {
+export function presentDeps({ redis = new PresentRedis(), storageOk = true, mls = { ok: false, token: "", zips: [] }, aiKey = true, generate, mlsClient, cap = 20, now = 1_796_400_000_000, env = {} } = {}) {
   const calls = { generate: 0 };
   const deps = {
-    env: { APP_SECRET: SECRET },
+    env: { APP_SECRET: SECRET, ...env },
     storageConfig: () => (storageOk ? { ok: true, missing: [], redisUrl: "x", redisToken: "x" } : { ok: false, missing: ["KV_REST_API_URL"] }),
     makeRedis: () => redis,
     mlsConfig: () => mls,

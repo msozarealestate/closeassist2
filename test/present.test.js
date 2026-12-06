@@ -211,3 +211,18 @@ test("mls-sync: owner only; 503 without token; runs a bounded sync with a token"
   assert.ok(API_BASE.startsWith("https://api.mlsgrid.com/v2"));
 });
 
+test("mls-sync cron: CRON_SECRET bearer (Vercel Cron GET) syncs without an app session; wrong secret does not", async () => {
+  const client = { get: async () => ({ value: [{ ListingKey: "9", StandardStatus: "Closed", PropertyType: "Residential", ClosePrice: 1, PostalCode: "60098", ModificationTimestamp: "2026-11-01T00:00:00Z", MlgCanView: true }] }) };
+  const { deps } = presentDeps({ mls: { ok: true, token: "t", zips: ["60098"] }, mlsClient: client, env: { CRON_SECRET: "s3cr3t-value" } });
+  const h = createMlsSyncHandler(deps);
+  const bearer = (v) => "Bearer " + v;
+  const okRes = await call(h, { method: "GET", token: null, client: null, headers: { authorization: bearer("s3cr3t-value") } });
+  assert.equal(okRes.statusCode, 200);
+  assert.equal(okRes.body.kept, 1);
+  const bad = await call(h, { method: "GET", token: null, client: null, headers: { authorization: bearer("wrong-value") } });
+  assert.equal(bad.statusCode, 405);
+  const noSecret = createMlsSyncHandler(presentDeps({ mls: { ok: true, token: "t", zips: ["60098"] }, mlsClient: client }).deps);
+  const unset = await call(noSecret, { method: "GET", token: null, client: null, headers: { authorization: bearer("s3cr3t-value") } });
+  assert.equal(unset.statusCode, 405);
+});
+
