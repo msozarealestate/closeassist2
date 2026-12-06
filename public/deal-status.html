@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Closing status</title>
+<meta name="robots" content="noindex, nofollow" />
+<meta name="referrer" content="no-referrer" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=DM+Sans:opsz,wght@9..40,400;9..40,600;9..40,700&display=swap" rel="stylesheet" />
+<!-- Read-only client update page for the Contract-to-Close Tracker (phase 3).
+     Data: GET /api/c2c?t=<signed token> — milestones only. See docs/CONTRACT_TO_CLOSE.md. -->
+<style>
+  :root { --ink:#2b2622; --paper:#faf6ef; --brand:#2b2622; --accent:#e0703c; --moss:#0e7c66; --line:#e9dfd0; --faint:#9c8d7c; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--paper); color:var(--ink); font-family:'DM Sans',system-ui,sans-serif; }
+  .brandbar { background:var(--brand); color:#fff; padding:14px 18px; }
+  .brandbar .in { max-width:680px; margin:0 auto; display:flex; align-items:center; gap:12px; justify-content:space-between; }
+  .brandbar img { max-height:40px; max-width:160px; background:#fff; border-radius:6px; padding:3px; }
+  .brandbar .name { font-weight:700; font-size:16px; }
+  .lang { font:inherit; font-size:13px; font-weight:700; border:1.5px solid rgba(255,255,255,.5); background:transparent; color:#fff; border-radius:999px; padding:4px 12px; cursor:pointer; }
+  .wrap { max-width:680px; margin:0 auto; padding:20px 18px 60px; }
+  .kicker { color:var(--faint); font-size:13px; font-weight:700; text-transform:uppercase; letter-spacing:.05em; }
+  h1 { font-family:'Fraunces',serif; font-size:28px; margin:4px 0 2px; line-height:1.2; }
+  .city { color:var(--faint); margin:0 0 16px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:16px; padding:18px; margin-bottom:14px; }
+  .big { display:flex; justify-content:space-between; align-items:flex-end; gap:12px; flex-wrap:wrap; }
+  .big .n { font-family:'Fraunces',serif; font-size:24px; }
+  .bar { height:10px; background:#efe7da; border-radius:10px; overflow:hidden; margin-top:12px; }
+  .bar > i { display:block; height:100%; background:var(--accent); border-radius:10px; }
+  ol.steps { list-style:none; margin:0; padding:0; }
+  ol.steps li { display:grid; grid-template-columns:30px 1fr auto; gap:10px; align-items:center; padding:11px 0; border-bottom:1px solid #f1ebe1; }
+  ol.steps li:last-child { border-bottom:0; }
+  .dot { width:26px; height:26px; border-radius:50%; border:2px solid var(--line); display:flex; align-items:center; justify-content:center; font-size:14px; font-weight:800; color:#fff; }
+  li.done .dot { background:var(--moss); border-color:var(--moss); }
+  li.next .dot { border-color:var(--accent); box-shadow:0 0 0 4px rgba(224,112,60,.15); }
+  li.done .lbl { color:var(--faint); }
+  li.next .lbl { font-weight:700; }
+  .when { font-size:13.5px; color:var(--faint); text-align:right; white-space:nowrap; }
+  li.next .when { color:var(--ink); font-weight:700; }
+  .tag { display:inline-block; font-size:11px; font-weight:800; text-transform:uppercase; letter-spacing:.04em; border-radius:999px; padding:2px 8px; margin-left:6px; background:#fff1e8; color:#b34d24; }
+  .agent b { display:block; font-size:16px; }
+  .agent a { color:var(--ink); }
+  .legal { color:var(--faint); font-size:12.5px; line-height:1.5; }
+  .sample { background:#fff1c9; border:2px solid #e3b23c; color:#6b4b00; font-weight:800; text-align:center; border-radius:12px; padding:8px 10px; margin:0 0 14px; font-size:13px; letter-spacing:.03em; }
+  @media (max-width:520px) { ol.steps li { grid-template-columns:30px 1fr; gap:2px 10px; } .when { grid-column:2; text-align:left; } }
+  .msg { text-align:center; padding:40px 10px; color:var(--faint); }
+</style>
+</head>
+<body>
+<div class="brandbar"><div class="in"><div style="display:flex;align-items:center;gap:12px"><img id="logo" class="hidden" alt="" style="display:none" /><span class="name" id="brk"></span></div><button class="lang" id="lang">ES</button></div></div>
+<div class="wrap" id="root"><p class="msg">…</p></div>
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  var T = {
+    en: { kicker: "Closing status", progress: "{d} of {n} milestones complete", closing: "Closing", daysLeft: "{n} days to closing", closingToday: "Closing is today", closed: "Closing date passed", next: "Next", done: "Done", upcoming: "Upcoming", tbd: "Date to be set", questions: "Questions? Contact your agent", updated: "Last updated {d}", expires: "This link expires {d}.", sample: "SAMPLE – made-up deal for a demo, not a real transaction", bad: "This link isn't valid.", expired: "This link has expired. Ask your agent for a new one.", off: "This link was turned off or has expired. Ask your agent for a new one.", err: "Couldn't load the status. Try again later." },
+    es: { kicker: "Estado del cierre", progress: "{d} de {n} hitos completados", closing: "Cierre", daysLeft: "Faltan {n} días para el cierre", closingToday: "El cierre es hoy", closed: "La fecha de cierre ya pasó", next: "Siguiente", done: "Hecho", upcoming: "Próximo", tbd: "Fecha por definir", questions: "¿Preguntas? Contacta a tu agente", updated: "Actualizado {d}", expires: "Este enlace vence el {d}.", sample: "MUESTRA – trato inventado para una demo, no es una transacción real", bad: "Este enlace no es válido.", expired: "Este enlace venció. Pide uno nuevo a tu agente.", off: "Este enlace fue desactivado o venció. Pide uno nuevo a tu agente.", err: "No se pudo cargar el estado. Intenta más tarde." }
+  };
+  var lang = "en", S = null, EXP = 0;
+  function t(k, v) { var s = T[lang][k] || T.en[k]; if (v) Object.keys(v).forEach(function (x) { s = s.replace("{" + x + "}", v[x]); }); return s; }
+  function L(o) { return o ? (o[lang] || o.en) : ""; }
+  function fmt(iso) { return new Date(iso + "T12:00:00Z").toLocaleDateString(lang === "es" ? "es-US" : "en-US", { timeZone: "UTC", weekday: "short", month: "long", day: "numeric", year: "numeric" }); }
+  function todayChicago() { return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago" }).format(new Date()); }
+  function render() {
+    document.documentElement.lang = lang;
+    $("lang").textContent = lang === "es" ? "EN" : "ES";
+    if (!S) return;
+    var b = S.branding || {};
+    if (b.primary) document.documentElement.style.setProperty("--brand", b.primary);
+    if (b.color) document.documentElement.style.setProperty("--accent", b.color);
+    $("brk").textContent = b.brokerage || "";
+    if (b.logo) { $("logo").src = b.logo; $("logo").style.display = ""; }
+    document.title = t("kicker") + " — " + S.property.address;
+    var nextIdx = -1;
+    S.milestones.forEach(function (m, i) { if (nextIdx < 0 && !m.done) nextIdx = i; });
+    var today = todayChicago(), close = "";
+    if (S.closingDate) {
+      var n = Math.round((Date.parse(S.closingDate + "T00:00:00Z") - Date.parse(today + "T00:00:00Z")) / 86400000);
+      close = n > 0 ? t("daysLeft", { n: n }) : n === 0 ? t("closingToday") : t("closed");
+    }
+    var pct = S.progress.total ? Math.round(100 * S.progress.done / S.progress.total) : 0;
+    var h = "";
+    if (S.sample) h += "<div class='sample'>" + esc(t("sample")) + "</div>";
+    h += "<div class='kicker'>" + esc(t("kicker")) + "</div><h1>" + esc(S.property.address) + "</h1><p class='city'>" + esc(S.property.city || "") + "</p>";
+    h += "<div class='card'><div class='big'><div><div class='kicker'>" + esc(t("closing")) + "</div><div class='n'>" + esc(S.closingDate ? fmt(S.closingDate) : t("tbd")) + "</div></div><div style='font-weight:700'>" + esc(close) + "</div></div>" +
+      "<div class='bar'><i style='width:" + pct + "%'></i></div><div class='legal' style='margin-top:6px'>" + esc(t("progress", { d: S.progress.done, n: S.progress.total })) + "</div></div>";
+    h += "<div class='card'><ol class='steps'>" + S.milestones.map(function (m, i) {
+      var cls = m.done ? "done" : i === nextIdx ? "next" : "";
+      return "<li class='" + cls + "'><span class='dot'>" + (m.done ? "✓" : "") + "</span><span class='lbl'>" + esc(L(m.label)) + (i === nextIdx ? "<span class='tag'>" + esc(t("next")) + "</span>" : "") + "</span><span class='when'>" + esc(m.date ? fmt(m.date) : t("tbd")) + "</span></li>";
+    }).join("") + "</ol></div>";
+    if (b.agentName || b.agentPhone || b.agentEmail) {
+      h += "<div class='card agent'><div class='kicker' style='margin-bottom:6px'>" + esc(t("questions")) + "</div><b>" + esc(b.agentName) + "</b>" + (b.brokerage ? "<div>" + esc(b.brokerage) + "</div>" : "") +
+        (b.agentPhone ? "<div><a href='tel:" + esc(b.agentPhone.replace(/[^\d+]/g, "")) + "'>" + esc(b.agentPhone) + "</a></div>" : "") +
+        (b.agentEmail ? "<div><a href='mailto:" + esc(b.agentEmail) + "'>" + esc(b.agentEmail) + "</a></div>" : "") + "</div>";
+    }
+    h += "<p class='legal'>" + esc(L(S.disclaimer)) + "</p>";
+    h += "<p class='legal'>" + (S.updatedAt ? esc(t("updated", { d: fmt(new Date(S.updatedAt).toISOString().slice(0, 10)) })) + " · " : "") + (EXP ? esc(t("expires", { d: fmt(new Date(EXP * 1000).toISOString().slice(0, 10)) })) : "") + "</p>";
+    $("root").innerHTML = h;
+  }
+  $("lang").onclick = function () { lang = lang === "es" ? "en" : "es"; if (S) render(); else showErr(LAST); };
+  var LAST = "err";
+  function showErr(k) { LAST = k; render(); $("root").innerHTML = "<p class='msg'>" + esc(t(k)) + "</p>"; }
+  var tok = new URLSearchParams(location.search).get("t") || "";
+  if (/^es/i.test(navigator.language || "")) lang = "es";
+  if (!tok) return showErr("bad");
+  fetch("/api/c2c?t=" + encodeURIComponent(tok), { cache: "no-store" }).then(function (r) {
+    return r.json().catch(function () { return {}; }).then(function (j) {
+      if (!r.ok) return showErr(r.status === 410 ? "expired" : j.code === "not_found" ? "off" : r.status === 404 ? "bad" : "err");
+      S = j.status; EXP = j.exp; lang = S.lang || lang; render();
+    });
+  }).catch(function () { showErr("err"); });
+})();
+</script>
+</body>
+</html>

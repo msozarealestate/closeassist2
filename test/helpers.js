@@ -72,10 +72,11 @@ export function validBody(over = {}) {
   };
 }
 
-export function mockReq({ method = "POST", token = ownerToken(), client = "closeassist-web", body, query } = {}) {
+export function mockReq({ method = "POST", token = ownerToken(), client = "closeassist-web", body, query, headers: extraHeaders } = {}) {
   const headers = { host: "closeassist.app" };
   if (client) headers["x-app-client"] = client;
   if (token) headers["x-app-token"] = token;
+  if (extraHeaders) Object.assign(headers, extraHeaders);
   return { method, headers, body, query: query || {} };
 }
 

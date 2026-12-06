@@ -1,0 +1,521 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Contract-to-Close — CloseAssist™</title>
+<meta name="robots" content="noindex" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=DM+Sans:opsz,wght@9..40,400;9..40,600;9..40,700&display=swap" rel="stylesheet" />
+<!--
+  Contract-to-Close Tracker — phase 3. Standalone page (like /present.html and
+  /launch-kit.html). Reuses the app login token ("closeassist-token"), account
+  ("ca-acct"), language ("ca-lang"), Brand profile ("ca-toolstate-v1[-acct]")
+  and brokerage branding (/api/org). Deals live server-side in /api/c2c.
+  See docs/CONTRACT_TO_CLOSE.md.
+-->
+<style>
+  :root { --ink:#2b2622; --paper:#faf6ef; --card:#fff; --amber:#e0703c; --amberDeep:#b34d24; --moss:#0e7c66; --line:#e9dfd0; --faint:#9c8d7c; --red:#b3261e; --gold:#a86b00; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--paper); color:var(--ink); font-family:'DM Sans',system-ui,sans-serif; }
+  .wrap { max-width:980px; margin:0 auto; padding:18px 18px 70px; }
+  header.top { display:flex; justify-content:space-between; align-items:center; }
+  a.back, button.link { color:var(--amberDeep); font-weight:700; text-decoration:none; font-size:14px; background:none; border:0; padding:0; cursor:pointer; font-family:inherit; }
+  h1 { font-family:'Fraunces',serif; font-size:30px; margin:10px 0 4px; }
+  h2 { font-family:'Fraunces',serif; font-size:20px; margin:0 0 10px; }
+  h3 { font-size:14px; margin:14px 0 6px; }
+  .sub { color:var(--faint); margin:0 0 14px; font-size:14.5px; line-height:1.5; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:18px; margin-bottom:14px; box-shadow:0 1px 3px rgba(0,0,0,.04); }
+  .legal { background:#fff8e8; border:1px solid #efd9a6; color:#6b4b00; border-radius:12px; padding:9px 12px; font-size:12.8px; line-height:1.45; margin:0 0 14px; }
+  label.h { display:block; font-weight:700; font-size:12.5px; margin:0 0 4px; }
+  .hint { color:var(--faint); font-size:12.5px; margin:6px 0 0; line-height:1.45; }
+  input[type=text], input[type=number], input[type=date], input[type=url], input[type=email], input[type=tel], textarea, select { width:100%; font:inherit; font-size:14px; border:1.5px solid var(--line); border-radius:10px; padding:7px 9px; background:#fff; color:var(--ink); }
+  textarea { min-height:80px; resize:vertical; line-height:1.45; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:10px; }
+  .grid .wide { grid-column:1/-1; } .grid .half { grid-column:span 2; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .spread { justify-content:space-between; }
+  button.btn, a.btn { font:inherit; font-size:14px; font-weight:700; border-radius:12px; padding:8px 13px; border:1.5px solid var(--line); background:#fff; color:var(--ink); cursor:pointer; text-decoration:none; display:inline-block; }
+  button.primary { background:var(--amber); color:#fff; border-color:var(--amber); }
+  button.moss { background:var(--moss); color:#fff; border-color:var(--moss); }
+  button.danger { color:var(--red); }
+  button.btn:disabled { opacity:.5; cursor:default; }
+  button.sm { font-size:12.5px; padding:4px 9px; border-radius:9px; }
+  .lang { font:inherit; font-size:13px; font-weight:700; border:1.5px solid var(--line); background:#fff; border-radius:999px; padding:5px 12px; cursor:pointer; }
+  .hidden { display:none !important; }
+  .err { color:var(--red); font-size:13.5px; margin:8px 0 0; white-space:pre-wrap; }
+  .ok { color:var(--moss); font-size:13px; font-weight:700; }
+  .badge { font-size:11px; font-weight:800; text-transform:uppercase; letter-spacing:.04em; border-radius:999px; padding:3px 9px; white-space:nowrap; }
+  .b-overdue { background:#fdecea; color:var(--red); }
+  .b-due_week { background:#fff1d6; color:var(--gold); }
+  .b-on_track { background:#e3f2ee; color:var(--moss); }
+  .b-done { background:#ece6dc; color:#6d6052; }
+  .b-no_date { background:#f1ece4; color:#9c8d7c; }
+  .b-sample { background:#fff1c9; color:#6b4b00; border:1.5px solid #e3b23c; }
+  .b-ai { background:#e3f2ee; color:var(--moss); } .b-tpl { background:#f1ece4; color:#6d6052; }
+  .chips { display:flex; gap:8px; flex-wrap:wrap; margin:0 0 12px; }
+  .chip { font:inherit; font-size:13px; font-weight:700; border:1.5px solid var(--line); border-radius:999px; padding:5px 12px; background:#fff; cursor:pointer; color:var(--ink); }
+  .chip.on { border-color:var(--amber); background:#fff6f0; color:var(--amberDeep); }
+  .deal { display:grid; grid-template-columns:1fr auto; gap:6px 14px; align-items:center; cursor:pointer; border-left:5px solid var(--line); }
+  .deal.overdue { border-left-color:var(--red); } .deal.due_week { border-left-color:#e3a32c; } .deal.on_track { border-left-color:var(--moss); }
+  .deal:hover { box-shadow:0 3px 12px rgba(0,0,0,.07); }
+  .deal .addr { font-family:'Fraunces',serif; font-size:18px; }
+  .deal .meta { color:var(--faint); font-size:13px; }
+  .deal .next { font-size:14px; }
+  .deal .next b { font-weight:700; }
+  .bar { height:6px; background:#efe7da; border-radius:6px; overflow:hidden; width:140px; }
+  .bar > i { display:block; height:100%; background:var(--moss); }
+  table.tl { width:100%; border-collapse:collapse; font-size:13.5px; }
+  table.tl th { text-align:left; font-size:11.5px; text-transform:uppercase; letter-spacing:.04em; color:var(--faint); padding:6px 6px; border-bottom:1.5px solid var(--line); }
+  table.tl td { padding:7px 6px; border-bottom:1px solid #f1ebe1; vertical-align:middle; }
+  table.tl td.date { font-weight:700; white-space:nowrap; }
+  table.tl .rule { color:var(--faint); font-size:12px; }
+  table.tl input[type=number] { width:62px; padding:4px 6px; }
+  table.tl select { width:auto; padding:4px 6px; }
+  table.tl input[type=date] { width:140px; padding:4px 6px; }
+  tr.isdone td { color:#9c8d7c; } tr.isdone td.date { text-decoration:line-through; }
+  .flag { font-size:11px; color:var(--gold); font-weight:700; }
+  .tabs { display:flex; gap:6px; margin:0 0 10px; }
+  .list .item { display:grid; grid-template-columns:110px 1fr 140px 140px 30px; gap:6px; align-items:center; margin-bottom:6px; }
+  .list .doc { display:grid; grid-template-columns:120px 1fr 1fr 30px; gap:6px; align-items:center; margin-bottom:6px; }
+  .list .item.done input[type=text] { text-decoration:line-through; color:var(--faint); }
+  .x { background:none; border:0; color:var(--faint); font-size:18px; cursor:pointer; }
+  .contact h4 { margin:6px 0 4px; font-size:13px; }
+  .sharebox { background:#f7f2ea; border-radius:10px; padding:8px 10px; font-size:13px; word-break:break-all; margin-top:6px; }
+  .savebar { position:sticky; top:0; z-index:5; background:var(--paper); padding:8px 0; display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .dirty { color:var(--amberDeep); font-size:13px; font-weight:700; }
+  .samplebar { background:#fff1c9; border:2px solid #e3b23c; color:#6b4b00; font-weight:800; text-align:center; border-radius:12px; padding:7px 10px; margin:0 0 12px; font-size:13px; letter-spacing:.03em; }
+  .empty { text-align:center; color:var(--faint); padding:26px 10px; }
+  @media (max-width:640px) { .list .item, .list .doc { grid-template-columns:1fr 1fr; } .deal { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="back" href="/app.html" data-t="back">← Back to CloseAssist</a>
+    <button class="lang" id="lang">ES</button>
+  </header>
+  <h1 data-t="title">Contract-to-Close</h1>
+  <p class="sub" data-t="sub"></p>
+  <div class="legal" id="legal"></div>
+  <div id="gate" class="card hidden"></div>
+
+  <!-- PIPELINE -->
+  <section id="pipe">
+    <div class="row spread" style="margin-bottom:10px">
+      <div class="row">
+        <button class="btn primary" id="newBtn" data-t="newDeal">+ New deal</button>
+        <button class="btn" id="sampleBtn" data-t="loadSamples">Add sample deals</button>
+      </div>
+      <button class="btn" id="icsAll" data-t="icsAll">Calendar (.ics) — all deals</button>
+    </div>
+    <div class="chips" id="chips"></div>
+    <div id="pipeList"></div>
+    <p class="err" id="pipeErr"></p>
+  </section>
+
+  <!-- DETAIL -->
+  <section id="detail" class="hidden">
+    <div class="savebar">
+      <button class="link" id="toPipe" data-t="toPipe">← All deals</button>
+      <span style="flex:1"></span>
+      <span class="dirty hidden" id="dirty" data-t="unsaved">Unsaved changes</span>
+      <button class="btn primary" id="saveBtn" data-t="save">Save</button>
+      <button class="btn" id="icsOne" data-t="icsOne">Calendar (.ics)</button>
+      <button class="btn danger" id="delBtn" data-t="del">Delete</button>
+    </div>
+    <div id="dSample" class="samplebar hidden" data-t="sampleBar"></div>
+    <div class="row" style="margin:0 0 10px"><h2 id="dTitle" style="margin:0"></h2><span id="dBadge"></span></div>
+    <p class="err" id="dErr"></p>
+
+    <div class="card">
+      <h2 data-t="secDeal">Deal</h2>
+      <div class="grid">
+        <div><label class="h" data-t="side">We represent</label><select data-p="side"><option value="listing" data-t="sideListing">Seller (listing side)</option><option value="buyer" data-t="sideBuyer">Buyer</option><option value="both" data-t="sideBoth">Both sides</option></select></div>
+        <div class="half"><label class="h" data-t="address">Property address</label><input type="text" data-p="property.address" /></div>
+        <div><label class="h" data-t="city">City</label><input type="text" data-p="property.city" /></div>
+        <div><label class="h" data-t="zip">ZIP</label><input type="text" data-p="property.zip" /></div>
+        <div><label class="h" data-t="mls">MLS #</label><input type="text" data-p="property.mls" /></div>
+        <div><label class="h" data-t="price">Contract price</label><input type="text" inputmode="numeric" data-p="price" /></div>
+        <div><label class="h" data-t="earnest">Earnest money</label><input type="text" inputmode="numeric" data-p="earnest" /></div>
+        <div><label class="h" data-t="contractDate">Contract (acceptance) date</label><input type="date" data-p="contractDate" data-tl="1" /></div>
+        <div><label class="h" data-t="closingDate">Closing date</label><input type="date" data-p="closingDate" data-tl="1" /></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="row spread"><h2 data-t="secTl">Deadline timeline</h2></div>
+      <p class="hint" data-t="tlHint" style="margin:-4px 0 10px"></p>
+      <div style="overflow-x:auto"><table class="tl"><thead><tr><th data-t="thDone">Done</th><th data-t="thMilestone">Milestone</th><th data-t="thDate">Date</th><th data-t="thRule">Default / your edit</th><th data-t="thOverride">Set date</th><th data-t="thNa">N/A</th><th></th></tr></thead><tbody id="tlBody"></tbody></table></div>
+    </div>
+
+    <div class="card">
+      <h2 data-t="secTasks">Checklist</h2>
+      <div class="tabs" id="taskTabs"></div>
+      <div class="list" id="taskList"></div>
+      <button class="btn sm" id="addTask" data-t="addTask">+ Add task</button>
+    </div>
+
+    <div class="card">
+      <h2 data-t="secDocs">Documents</h2>
+      <p class="hint" data-t="docsHint" style="margin:-4px 0 10px"></p>
+      <div class="list" id="docList"></div>
+      <button class="btn sm" id="addDoc" data-t="addDoc">+ Add document</button>
+    </div>
+
+    <div class="card">
+      <h2 data-t="secContacts">Contacts</h2>
+      <div class="grid" id="contacts"></div>
+    </div>
+
+    <div class="card">
+      <h2 data-t="secNotes">Private notes</h2>
+      <textarea data-p="notes" data-tp="notesPh"></textarea>
+      <p class="hint" data-t="notesHint"></p>
+    </div>
+
+    <div class="card" id="shareCard">
+      <h2 data-t="secShare">Client update link</h2>
+      <p class="hint" data-t="shareHint" style="margin:-4px 0 10px"></p>
+      <div class="row">
+        <select id="shareLang" style="width:auto"><option value="en">English</option><option value="es">Español</option></select>
+        <select id="shareDays" style="width:auto"><option value="14">14</option><option value="30" selected>30</option><option value="60">60</option><option value="90">90</option></select>
+        <span class="hint" style="margin:0" data-t="days">days</span>
+        <button class="btn moss" id="shareBtn" data-t="shareBtn">Create link</button>
+      </div>
+      <div id="shareList"></div>
+    </div>
+
+    <div class="card" id="emailCard">
+      <h2 data-t="secEmail">Status update email</h2>
+      <p class="hint" data-t="emailHint" style="margin:-4px 0 10px"></p>
+      <div class="row">
+        <select id="emAud" style="width:auto"><option value="client" data-t="audClient">To my client</option><option value="agent" data-t="audAgent">To the other agent</option></select>
+        <select id="emLang" style="width:auto"><option value="en">English</option><option value="es">Español</option></select>
+        <button class="btn primary" id="emAi" data-t="emAi">Draft with AI</button>
+        <button class="btn" id="emTpl" data-t="emTpl">Use template</button>
+      </div>
+      <div id="emOut" class="hidden" style="margin-top:12px">
+        <div class="row spread"><span id="emSrc"></span><button class="btn sm" id="emCopy" data-t="copy">Copy</button></div>
+        <p class="hint" id="emNote"></p>
+        <label class="h" style="margin-top:8px" data-t="subject">Subject</label><input type="text" id="emSubj" />
+        <label class="h" style="margin-top:8px" data-t="body">Email</label><textarea id="emBody" style="min-height:220px"></textarea>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  function ls(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  var lang = ls("ca-lang") === "es" ? "es" : "en";
+  var TOKEN = ls("closeassist-token");
+  var ACCT = ls("ca-acct") || "owner";
+  var IS_OWNER = !(ACCT === "guest" || ACCT.indexOf("u_") === 0);
+
+  var T = {
+    en: {
+      back: "← Back to CloseAssist", title: "Contract-to-Close",
+      sub: "Track every accepted offer from contract to closing: a deadline timeline, a checklist for each side, documents, contacts, a calendar file, and a read-only update page for your client.",
+      legal: "Default deadlines are examples based on common Illinois practice. Your signed contract and any amendments govern — confirm every date with the contract and the attorneys. This is not legal advice.",
+      newDeal: "+ New deal", loadSamples: "Add sample deals", icsAll: "Calendar (.ics) — all deals", icsOne: "Calendar (.ics)",
+      f_all: "All", f_overdue: "Overdue", f_due_week: "Due this week", f_on_track: "On track", f_done: "Done",
+      b_overdue: "Overdue", b_due_week: "Due this week", b_on_track: "On track", b_done: "Done", b_no_date: "No date", sample: "Sample",
+      next: "Next:", today: "today", inDays: "in {n} days", tomorrow: "tomorrow", yesterday: "yesterday", agoDays: "{n} days ago", closing: "Closing", noDeals: "No deals yet. Add one from an accepted offer, or add the sample deals to look around.",
+      toPipe: "← All deals", unsaved: "Unsaved changes", save: "Save", saved: "Saved", del: "Delete", confirmDel: "Delete this deal and turn off its client links?",
+      sampleBar: "SAMPLE DEAL – made-up data for demos, not a real transaction",
+      secDeal: "Deal", side: "We represent", sideListing: "Seller (listing side)", sideBuyer: "Buyer", sideBoth: "Both sides",
+      address: "Property address", city: "City", zip: "ZIP", mls: "MLS #", price: "Contract price", earnest: "Earnest money", contractDate: "Contract (acceptance) date", closingDate: "Closing date",
+      secTl: "Deadline timeline", tlHint: "Calculated from the contract date. Business days skip weekends and federal holidays. Change the days, switch business/calendar days, or set a date by hand to match your contract.",
+      thDone: "Done", thMilestone: "Milestone", thDate: "Date", thRule: "Default / your edit", thOverride: "Set date", thNa: "N/A",
+      m_earnest: "Earnest money due", m_attorney: "Attorney review ends", m_inspection: "Inspection notice due", m_appraisal: "Appraisal expected", m_mortgage: "Mortgage commitment due", m_walkthrough: "Final walkthrough",
+      biz: "business", cal: "calendar", reset: "Reset", weekend: "weekend", holiday: "holiday", needDates: "Add the contract date to see the timeline.",
+      secTasks: "Checklist", tabListing: "Listing side", tabBuyer: "Buyer side", addTask: "+ Add task", taskPh: "Task", ownerPh: "Who", st_todo: "To do", st_doing: "In progress", st_done: "Done",
+      secDocs: "Documents", docsHint: "Mark what you have. Links only — files stay where they are (your drive, transaction system, or email).", addDoc: "+ Add document", docPh: "Document", linkPh: "https:// link (optional)", received: "Received", missing: "Missing",
+      secContacts: "Contacts", c_seller: "Seller", c_buyer: "Buyer", c_otherAgent: "Other agent", c_lender: "Lender", c_title: "Title company", c_attyL: "Seller's attorney", c_attyB: "Buyer's attorney",
+      name: "Name", company: "Company", phone: "Phone", email: "Email",
+      secNotes: "Private notes", notesPh: "Only you (and the account owner) can see these.", notesHint: "Never shown on the client page or used in email drafts.",
+      secShare: "Client update link", shareHint: "A read-only page with milestone progress and dates, in your brokerage branding. No prices, notes, documents, or other contacts. Links expire and you can turn them off any time.",
+      days: "days", shareBtn: "Create link", copy: "Copy", copied: "Copied", open: "Open", revoke: "Turn off", expires: "expires {d}", saveFirst: "Save the deal first.",
+      secEmail: "Status update email", emailHint: "Drafts a short update from this deal's milestones. Nothing is sent — copy it into your email. AI drafts that mention any date, amount, phone, or status not in the deal are replaced with the template.",
+      audClient: "To my client", audAgent: "To the other agent", emAi: "Draft with AI", emTpl: "Use template", subject: "Subject", body: "Email",
+      srcAi: "AI draft — checked", srcTpl: "Template", r_ai_rejected: "The AI draft mentioned something that isn't in the deal ({m}), so the template was used.", r_daily_cap: "You've reached today's AI limit, so the template was used.", r_ai_not_configured: "AI isn't set up, so the template was used.", r_ai_error: "AI didn't answer, so the template was used.", r_ai_bad_output: "AI answer couldn't be read, so the template was used.",
+      review: "Review before sending. You send it yourself.",
+      needLogin: "Log in to CloseAssist first, then come back here.", guest: "The Contract-to-Close Tracker needs an agent or owner login (guest sessions can't store deals).", openApp: "Open CloseAssist", working: "Working…"
+    },
+    es: {
+      back: "← Volver a CloseAssist", title: "Del contrato al cierre",
+      sub: "Da seguimiento a cada oferta aceptada desde el contrato hasta el cierre: plazos, una lista de tareas por lado, documentos, contactos, un archivo de calendario y una página de solo lectura para tu cliente.",
+      legal: "Los plazos predeterminados son ejemplos basados en la práctica común en Illinois. El contrato firmado y sus enmiendas son los que rigen: confirma cada fecha con el contrato y los abogados. Esto no es asesoría legal.",
+      newDeal: "+ Nuevo trato", loadSamples: "Agregar tratos de muestra", icsAll: "Calendario (.ics) — todos", icsOne: "Calendario (.ics)",
+      f_all: "Todos", f_overdue: "Vencidos", f_due_week: "Esta semana", f_on_track: "Al día", f_done: "Terminados",
+      b_overdue: "Vencido", b_due_week: "Esta semana", b_on_track: "Al día", b_done: "Terminado", b_no_date: "Sin fecha", sample: "Muestra",
+      next: "Próximo:", today: "hoy", inDays: "en {n} días", tomorrow: "mañana", yesterday: "ayer", agoDays: "hace {n} días", closing: "Cierre", noDeals: "Aún no hay tratos. Agrega uno a partir de una oferta aceptada, o agrega los de muestra para explorar.",
+      toPipe: "← Todos los tratos", unsaved: "Cambios sin guardar", save: "Guardar", saved: "Guardado", del: "Eliminar", confirmDel: "¿Eliminar este trato y desactivar sus enlaces para el cliente?",
+      sampleBar: "TRATO DE MUESTRA – datos inventados para demos, no es una transacción real",
+      secDeal: "Trato", side: "Representamos a", sideListing: "Vendedor (listado)", sideBuyer: "Comprador", sideBoth: "Ambos lados",
+      address: "Dirección de la propiedad", city: "Ciudad", zip: "Código postal", mls: "N.º MLS", price: "Precio del contrato", earnest: "Depósito de garantía", contractDate: "Fecha del contrato (aceptación)", closingDate: "Fecha de cierre",
+      secTl: "Plazos", tlHint: "Calculados desde la fecha del contrato. Los días hábiles excluyen fines de semana y feriados federales. Cambia los días, el tipo (hábiles/naturales) o fija una fecha a mano según tu contrato.",
+      thDone: "Hecho", thMilestone: "Hito", thDate: "Fecha", thRule: "Predeterminado / tu cambio", thOverride: "Fijar fecha", thNa: "N/A",
+      m_earnest: "Depósito de garantía (earnest money)", m_attorney: "Fin de la revisión de abogados", m_inspection: "Aviso de inspección", m_appraisal: "Avalúo esperado", m_mortgage: "Compromiso hipotecario", m_walkthrough: "Recorrido final",
+      biz: "hábiles", cal: "naturales", reset: "Restablecer", weekend: "fin de semana", holiday: "feriado", needDates: "Agrega la fecha del contrato para ver los plazos.",
+      secTasks: "Lista de tareas", tabListing: "Lado vendedor", tabBuyer: "Lado comprador", addTask: "+ Agregar tarea", taskPh: "Tarea", ownerPh: "Quién", st_todo: "Pendiente", st_doing: "En curso", st_done: "Hecho",
+      secDocs: "Documentos", docsHint: "Marca lo que ya tienes. Solo enlaces: los archivos se quedan donde están (tu drive, sistema de transacciones o correo).", addDoc: "+ Agregar documento", docPh: "Documento", linkPh: "Enlace https:// (opcional)", received: "Recibido", missing: "Falta",
+      secContacts: "Contactos", c_seller: "Vendedor", c_buyer: "Comprador", c_otherAgent: "Otro agente", c_lender: "Prestamista", c_title: "Compañía de título", c_attyL: "Abogado del vendedor", c_attyB: "Abogado del comprador",
+      name: "Nombre", company: "Compañía", phone: "Teléfono", email: "Correo",
+      secNotes: "Notas privadas", notesPh: "Solo tú (y el dueño de la cuenta) las ven.", notesHint: "Nunca aparecen en la página del cliente ni en los borradores de correo.",
+      secShare: "Enlace de actualización para el cliente", shareHint: "Una página de solo lectura con el avance y las fechas de los hitos, con la marca de tu correduría. Sin precios, notas, documentos ni otros contactos. Los enlaces vencen y puedes desactivarlos cuando quieras.",
+      days: "días", shareBtn: "Crear enlace", copy: "Copiar", copied: "Copiado", open: "Abrir", revoke: "Desactivar", expires: "vence {d}", saveFirst: "Primero guarda el trato.",
+      secEmail: "Correo de actualización", emailHint: "Redacta una actualización breve con los hitos de este trato. No se envía nada: cópialo a tu correo. Si un borrador de IA menciona una fecha, monto, teléfono o estado que no está en el trato, se usa la plantilla.",
+      audClient: "Para mi cliente", audAgent: "Para el otro agente", emAi: "Redactar con IA", emTpl: "Usar plantilla", subject: "Asunto", body: "Correo",
+      srcAi: "Borrador de IA — revisado", srcTpl: "Plantilla", r_ai_rejected: "El borrador de IA mencionó algo que no está en el trato ({m}); se usó la plantilla.", r_daily_cap: "Llegaste al límite diario de IA; se usó la plantilla.", r_ai_not_configured: "La IA no está configurada; se usó la plantilla.", r_ai_error: "La IA no respondió; se usó la plantilla.", r_ai_bad_output: "No se pudo leer la respuesta de la IA; se usó la plantilla.",
+      review: "Revísalo antes de enviarlo. Tú lo envías.",
+      needLogin: "Primero inicia sesión en CloseAssist y vuelve aquí.", guest: "El seguimiento del contrato al cierre requiere iniciar sesión como agente o dueño (las sesiones de invitado no guardan tratos).", openApp: "Abrir CloseAssist", working: "Trabajando…"
+    }
+  };
+  function t(k, vars) { var s = (T[lang] && T[lang][k]) || T.en[k] || k; if (vars) Object.keys(vars).forEach(function (v) { s = s.replace("{" + v + "}", vars[v]); }); return s; }
+  function L(o) { return o ? (o[lang] || o.en || "") : ""; }
+
+  var ORG = {};
+  function profile() { try { var d = JSON.parse(ls("ca-toolstate-v1" + (IS_OWNER ? "" : "-" + ACCT)) || "{}"); return d["app.profile"] || {}; } catch (e) { return {}; } }
+  function agent() { var p = profile(); return { name: p.name || "", phone: p.phone || "", email: p.email || "", brokerage: ORG.name || p.brokerage || "" }; }
+  function branding() { var p = profile(); return { brokerage: ORG.name || p.brokerage || "", logo: ORG.logo || "", primary: ORG.primary || "", color: ORG.accent || "", agentName: p.name || "", agentPhone: p.phone || "", agentEmail: p.email || "" }; }
+  function headers() { return { "Content-Type": "application/json", "x-app-token": TOKEN || "", "x-app-client": "closeassist-web" }; }
+  function api(path, body) {
+    return fetch(path, { method: "POST", headers: headers(), body: JSON.stringify(body), cache: "no-store" }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) { var e = new Error(j.error || ("HTTP " + r.status)); e.code = j.code; throw e; } return j; });
+    });
+  }
+  function fmtDay(iso, long) { if (!iso) return "—"; return new Date(iso + "T12:00:00Z").toLocaleDateString(lang === "es" ? "es-US" : "en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric", year: long ? "numeric" : undefined }); }
+  function rel(n) { return n === 0 ? t("today") : n === 1 ? t("tomorrow") : n === -1 ? t("yesterday") : n > 0 ? t("inDays", { n: n }) : t("agoDays", { n: -n }); }
+  function badge(b) { return "<span class='badge b-" + esc(b) + "'>" + esc(t("b_" + b)) + "</span>"; }
+  function download(name, text) { var a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "text/calendar;charset=utf-8" })); a.download = name; document.body.appendChild(a); a.click(); a.remove(); }
+  function copyText(text, btn) { (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).catch(function () { var ta = document.createElement("textarea"); ta.value = text; document.body.appendChild(ta); ta.select(); try { document.execCommand("copy"); } catch (e) {} ta.remove(); }).then(function () { if (btn) { var o = btn.textContent; btn.textContent = t("copied"); setTimeout(function () { btn.textContent = o; }, 1400); } }); }
+
+  // ---------- pipeline ----------
+  var ROWS = [], TODAY = "", FILTER = "all";
+  function loadPipe() {
+    $("pipeErr").textContent = "";
+    return api("/api/c2c", { action: "list" }).then(function (j) { ROWS = j.deals || []; TODAY = j.today; renderPipe(); }).catch(function (e) { $("pipeErr").textContent = e.message; });
+  }
+  function renderPipe() {
+    var counts = { all: ROWS.length, overdue: 0, due_week: 0, on_track: 0, done: 0 };
+    ROWS.forEach(function (r) { counts[r.summary.badge] = (counts[r.summary.badge] || 0) + 1; });
+    $("chips").innerHTML = ["all", "overdue", "due_week", "on_track", "done"].filter(function (k) { return k === "all" || counts[k]; }).map(function (k) {
+      return "<button class='chip" + (FILTER === k ? " on" : "") + "' data-f='" + k + "'>" + esc(t("f_" + k)) + " · " + counts[k] + "</button>";
+    }).join("");
+    var rows = ROWS.filter(function (r) { return FILTER === "all" || r.summary.badge === FILTER; });
+    if (!rows.length) { $("pipeList").innerHTML = "<div class='card empty'>" + esc(t("noDeals")) + "</div>"; return; }
+    $("pipeList").innerHTML = rows.map(function (r) {
+      var d = r.deal, s = r.summary, pct = s.total ? Math.round(100 * s.done / s.total) : 0;
+      return "<div class='card deal " + esc(s.badge) + "' data-id='" + esc(d.id) + "'>" +
+        "<div><div class='row'><span class='addr'>" + esc(d.property.address) + "</span>" + (d.sample ? "<span class='badge b-sample'>" + esc(t("sample")) + "</span>" : "") + "</div>" +
+        "<div class='meta'>" + esc([d.property.city, t(d.side === "buyer" ? "sideBuyer" : d.side === "both" ? "sideBoth" : "sideListing"), d.closingDate ? t("closing") + " " + fmtDay(d.closingDate, true) : ""].filter(Boolean).join(" · ")) + "</div>" +
+        (s.next ? "<div class='next'>" + esc(t("next")) + " <b>" + esc(L(s.next.label)) + "</b> — " + esc(fmtDay(s.next.date)) + " (" + esc(rel(s.next.inDays)) + ")</div>" : "") + "</div>" +
+        "<div style='text-align:right'>" + badge(s.badge) + "<div class='bar' style='margin-top:8px'><i style='width:" + pct + "%'></i></div><div class='meta' style='margin-top:3px'>" + s.done + "/" + s.total + "</div></div></div>";
+    }).join("");
+  }
+  $("chips").onclick = function (e) { var b = e.target.closest("[data-f]"); if (b) { FILTER = b.getAttribute("data-f"); renderPipe(); } };
+  $("pipeList").onclick = function (e) { var c = e.target.closest("[data-id]"); if (c) openDeal(c.getAttribute("data-id")); };
+  $("newBtn").onclick = function () { D = { side: "listing", property: {}, buyer: {}, seller: {}, otherAgent: {}, lender: {}, title: {}, attorneys: { listing: {}, buyer: {} }, milestones: {}, tasks: [], documents: [], notes: "" }; TL = []; SHARES = []; showDetail(); };
+  $("sampleBtn").onclick = function () { var b = this; b.disabled = true; api("/api/c2c", { action: "samples" }).then(loadPipe).catch(function (e) { $("pipeErr").textContent = e.message; }).then(function () { b.disabled = false; }); };
+  $("icsAll").onclick = function () { api("/api/c2c", { action: "ics", lang: lang }).then(function (j) { download(j.filename, j.ics); }).catch(function (e) { $("pipeErr").textContent = e.message; }); };
+
+  // ---------- detail ----------
+  var D = null, TL = [], SHARES = [], TASKTAB = "listing", DIRTY = false;
+  function setDirty(v) { DIRTY = v; $("dirty").classList.toggle("hidden", !v); }
+  function getPath(o, p) { return p.split(".").reduce(function (a, k) { return a == null ? a : a[k]; }, o); }
+  function setPath(o, p, v) { var ks = p.split("."), last = ks.pop(); ks.forEach(function (k) { if (!o[k] || typeof o[k] !== "object") o[k] = {}; o = o[k]; }); o[last] = v; }
+  function openDeal(id) {
+    api("/api/c2c", { action: "get", id: id }).then(function (j) { D = j.deal; TL = j.timeline; SHARES = j.shares || []; TODAY = j.today; showDetail(); }).catch(function (e) { $("pipeErr").textContent = e.message; });
+  }
+  function showDetail() {
+    $("pipe").classList.add("hidden"); $("detail").classList.remove("hidden"); window.scrollTo(0, 0);
+    TASKTAB = D.side === "buyer" ? "buyer" : "listing";
+    document.querySelectorAll("#detail [data-p]").forEach(function (el) { var v = getPath(D, el.getAttribute("data-p")); el.value = v == null ? "" : v; });
+    $("emOut").classList.add("hidden"); $("emLang").value = D.lang || lang; $("shareLang").value = lang;
+    setDirty(false); $("dErr").textContent = "";
+    renderHead(); renderTl(); renderTasks(); renderDocs(); renderContacts(); renderShares();
+    if (!D.id && D.contractDate) preview();
+  }
+  function renderHead() {
+    $("dTitle").textContent = D.property && D.property.address ? D.property.address : t("newDeal").replace("+ ", "");
+    $("dSample").classList.toggle("hidden", !D.sample);
+    var open = TL.filter(function (m) { return !m.done && m.date; });
+    var b = open.some(function (m) { return m.date < TODAY; }) ? "overdue" : open.some(function (m) { return daysTo(m.date) <= 7; }) ? "due_week" : TL.length && !open.length ? "done" : "on_track";
+    $("dBadge").innerHTML = D.id ? badge(b) : "";
+    $("delBtn").classList.toggle("hidden", !D.id); $("icsOne").classList.toggle("hidden", !D.id);
+  }
+  function daysTo(iso) { return Math.round((Date.parse(iso + "T00:00:00Z") - Date.parse(TODAY + "T00:00:00Z")) / 86400000); }
+  function mStatus(m) { if (m.done) return "done"; if (!m.date) return "no_date"; var n = daysTo(m.date); return n < 0 ? "overdue" : n <= 7 ? "due_week" : "on_track"; }
+  var KEYS = ["earnest", "attorney", "inspection", "appraisal", "mortgage", "walkthrough", "closing"];
+  function renderTl() {
+    if (!D.contractDate) { $("tlBody").innerHTML = "<tr><td colspan='7' class='rule'>" + esc(t("needDates")) + "</td></tr>"; return; }
+    var shown = {}; TL.forEach(function (m) { shown[m.key] = m; });
+    var rows = TL.slice();
+    KEYS.forEach(function (k) { if (!shown[k] && (D.milestones[k] || {}).na) rows.push({ key: k, na: true, label: null }); });
+    $("tlBody").innerHTML = rows.map(function (m) {
+      var o = D.milestones[m.key] || {};
+      if (m.na) return "<tr class='isdone'><td></td><td><b>" + esc(t("m_" + m.key)) + "</b></td><td>—</td><td></td><td></td><td><input type='checkbox' data-m='" + m.key + ".na' checked /></td><td></td></tr>";
+      var unit = m.unit, days = m.days, isClose = m.key === "closing";
+      var edit = isClose ? "<span class='rule'>" + esc(L(m.rule)) + "</span>" :
+        "<div class='row' style='gap:4px'><input type='number' data-m='" + m.key + ".days' value='" + esc(days) + "' /><select data-m='" + m.key + ".unit'><option value='biz'" + (unit === "biz" ? " selected" : "") + ">" + esc(t("biz")) + "</option><option value='cal'" + (unit === "cal" ? " selected" : "") + ">" + esc(t("cal")) + "</option></select></div><div class='rule'>" + esc(L(m.rule)) + "</div>";
+      var flags = (m.flags || []).map(function (f) { return "<span class='flag'>⚠ " + esc(t(f)) + "</span>"; }).join(" ");
+      return "<tr class='" + (m.done ? "isdone" : "") + "'><td><input type='checkbox' data-m='" + m.key + ".done'" + (m.done ? " checked" : "") + " /></td>" +
+        "<td><b>" + esc(L(m.label)) + "</b></td><td class='date'>" + esc(fmtDay(m.date, true)) + " " + flags + "</td><td>" + edit + "</td>" +
+        "<td>" + (isClose ? "" : "<input type='date' data-m='" + m.key + ".date' value='" + esc(o.date || "") + "' />") + "</td>" +
+        "<td>" + (isClose ? "" : "<input type='checkbox' data-m='" + m.key + ".na' />") + "</td>" +
+        "<td>" + badge(mStatus(m)) + (m.source !== "default" && !isClose ? " <button class='btn sm' data-reset='" + m.key + "'>" + esc(t("reset")) + "</button>" : "") + "</td></tr>";
+    }).join("");
+  }
+  $("tlBody").addEventListener("change", function (e) {
+    var el = e.target, p = el.getAttribute("data-m"); if (!p) return;
+    var k = p.split(".")[0], f = p.split(".")[1];
+    var o = D.milestones[k] = D.milestones[k] || {};
+    if (f === "done" || f === "na") { if (el.checked) o[f] = true; else delete o[f]; }
+    else if (f === "date") { if (el.value) o.date = el.value; else delete o.date; }
+    else if (f === "days") { if (el.value === "") delete o.days; else o.days = Number(el.value); }
+    else if (f === "unit") o.unit = el.value;
+    setDirty(true); preview();
+  });
+  $("tlBody").addEventListener("click", function (e) { var b = e.target.closest("[data-reset]"); if (!b) return; var k = b.getAttribute("data-reset"); var o = D.milestones[k] || {}; D.milestones[k] = o.done ? { done: true } : {}; setDirty(true); preview(); });
+  function preview() {
+    api("/api/c2c", { action: "preview", deal: { contractDate: D.contractDate, closingDate: D.closingDate, milestones: D.milestones } }).then(function (j) { TL = j.timeline; TODAY = j.today; renderTl(); renderHead(); }).catch(function (e) { $("dErr").textContent = e.message; });
+  }
+
+  function renderTasks() {
+    var sides = D.side === "both" ? ["listing", "buyer"] : [D.side === "buyer" ? "buyer" : "listing"];
+    if (sides.indexOf(TASKTAB) < 0) TASKTAB = sides[0];
+    $("taskTabs").innerHTML = ["listing", "buyer"].map(function (s) { var n = D.tasks.filter(function (x) { return x.side === s; }); var done = n.filter(function (x) { return x.status === "done"; }).length; return "<button class='chip" + (TASKTAB === s ? " on" : "") + "' data-tab='" + s + "'>" + esc(t(s === "listing" ? "tabListing" : "tabBuyer")) + " · " + done + "/" + n.length + "</button>"; }).join("");
+    $("taskList").innerHTML = D.tasks.map(function (x, i) {
+      if (x.side !== TASKTAB) return "";
+      var late = x.status !== "done" && x.due && x.due < TODAY;
+      return "<div class='item" + (x.status === "done" ? " done" : "") + "'><select data-task='" + i + ".status'>" + ["todo", "doing", "done"].map(function (s) { return "<option value='" + s + "'" + (x.status === s ? " selected" : "") + ">" + esc(t("st_" + s)) + "</option>"; }).join("") + "</select>" +
+        "<input type='text' data-task='" + i + ".title' value='" + esc(x.title) + "' placeholder='" + esc(t("taskPh")) + "' />" +
+        "<input type='text' data-task='" + i + ".owner' value='" + esc(x.owner) + "' placeholder='" + esc(t("ownerPh")) + "' />" +
+        "<input type='date' data-task='" + i + ".due' value='" + esc(x.due) + "'" + (late ? " style='border-color:#e3a9a3;background:#fdf3f2'" : "") + " />" +
+        "<button class='x' data-deltask='" + i + "' title='×'>×</button></div>";
+    }).join("");
+  }
+  $("taskTabs").onclick = function (e) { var b = e.target.closest("[data-tab]"); if (b) { TASKTAB = b.getAttribute("data-tab"); renderTasks(); } };
+  $("taskList").addEventListener("input", function (e) { var p = e.target.getAttribute("data-task"); if (!p) return; var a = p.split("."); D.tasks[+a[0]][a[1]] = e.target.value; setDirty(true); if (a[1] === "status") renderTasks(); });
+  $("taskList").addEventListener("change", function (e) { var p = e.target.getAttribute("data-task"); if (p && /status|due/.test(p)) renderTasks(); });
+  $("taskList").addEventListener("click", function (e) { var b = e.target.closest("[data-deltask]"); if (b) { D.tasks.splice(+b.getAttribute("data-deltask"), 1); setDirty(true); renderTasks(); } });
+  $("addTask").onclick = function () { D.tasks.push({ side: TASKTAB, title: "", owner: "", due: "", status: "todo" }); setDirty(true); renderTasks(); var ins = $("taskList").querySelectorAll("input[type=text]"); if (ins.length) ins[ins.length - 2].focus(); };
+
+  function renderDocs() {
+    $("docList").innerHTML = D.documents.map(function (x, i) {
+      return "<div class='doc'><select data-doc='" + i + ".status'><option value='missing'" + (x.status !== "received" ? " selected" : "") + ">○ " + esc(t("missing")) + "</option><option value='received'" + (x.status === "received" ? " selected" : "") + ">✓ " + esc(t("received")) + "</option></select>" +
+        "<input type='text' data-doc='" + i + ".name' value='" + esc(x.name) + "' placeholder='" + esc(t("docPh")) + "' />" +
+        "<div class='row' style='gap:4px;flex-wrap:nowrap'><input type='url' data-doc='" + i + ".url' value='" + esc(x.url) + "' placeholder='" + esc(t("linkPh")) + "' />" + (x.url && /^https:\/\//.test(x.url) ? "<a class='btn sm' target='_blank' rel='noopener noreferrer' href='" + esc(x.url) + "'>↗</a>" : "") + "</div>" +
+        "<button class='x' data-deldoc='" + i + "'>×</button></div>";
+    }).join("");
+  }
+  $("docList").addEventListener("input", function (e) { var p = e.target.getAttribute("data-doc"); if (!p) return; var a = p.split("."); D.documents[+a[0]][a[1]] = e.target.value; setDirty(true); });
+  $("docList").addEventListener("click", function (e) { var b = e.target.closest("[data-deldoc]"); if (b) { D.documents.splice(+b.getAttribute("data-deldoc"), 1); setDirty(true); renderDocs(); } });
+  $("addDoc").onclick = function () { D.documents.push({ name: "", status: "missing", url: "" }); setDirty(true); renderDocs(); };
+
+  var CONTACTS = [["seller", "c_seller"], ["buyer", "c_buyer"], ["otherAgent", "c_otherAgent"], ["lender", "c_lender"], ["title", "c_title"], ["attorneys.listing", "c_attyL"], ["attorneys.buyer", "c_attyB"]];
+  function renderContacts() {
+    $("contacts").innerHTML = CONTACTS.map(function (c) {
+      var p = getPath(D, c[0]) || {};
+      return "<div class='contact'><h4>" + esc(t(c[1])) + "</h4>" + ["name", "company", "phone", "email"].map(function (f) {
+        return "<input type='" + (f === "email" ? "email" : f === "phone" ? "tel" : "text") + "' style='margin-bottom:4px' data-p='" + c[0] + "." + f + "' value='" + esc(p[f] || "") + "' placeholder='" + esc(t(f)) + "' />";
+      }).join("") + "</div>";
+    }).join("");
+  }
+  $("detail").addEventListener("input", function (e) {
+    var p = e.target.getAttribute("data-p"); if (!p) return;
+    setPath(D, p, e.target.value); setDirty(true);
+    if (p === "property.address") renderHead();
+  });
+  $("detail").addEventListener("change", function (e) {
+    var el = e.target, p = el.getAttribute("data-p"); if (!p) return;
+    if (el.getAttribute("data-tl")) preview();
+    if (p === "side") { if (!D.id) D.tasks = []; renderTasks(); }
+  });
+
+  function payload() { var d = JSON.parse(JSON.stringify(D)); delete d.id; delete d.agent; delete d.createdAt; delete d.updatedAt; return d; }
+  $("saveBtn").onclick = function () {
+    var b = this; b.disabled = true; $("dErr").textContent = "";
+    var isNew = !D.id;
+    if (isNew && !D.tasks.length) delete D.tasks; // server fills the default checklist
+    if (isNew && !D.documents.length) delete D.documents;
+    api("/api/c2c", isNew ? { action: "create", deal: payload() } : { action: "update", id: D.id, deal: payload() })
+      .then(function (j) { D = j.deal; TL = j.timeline; TODAY = j.today; setDirty(false); renderHead(); renderTl(); renderTasks(); renderDocs(); var o = b.textContent; b.textContent = t("saved"); setTimeout(function () { b.textContent = o; }, 1200); })
+      .catch(function (e) { if (!D.tasks) D.tasks = []; if (!D.documents) D.documents = []; $("dErr").textContent = e.message; })
+      .then(function () { b.disabled = false; });
+  };
+  $("delBtn").onclick = function () { if (!confirm(t("confirmDel"))) return; api("/api/c2c", { action: "delete", id: D.id }).then(backToPipe).catch(function (e) { $("dErr").textContent = e.message; }); };
+  $("icsOne").onclick = function () { api("/api/c2c", { action: "ics", id: D.id, lang: lang }).then(function (j) { download(j.filename, j.ics); }).catch(function (e) { $("dErr").textContent = e.message; }); };
+  function backToPipe() { $("detail").classList.add("hidden"); $("pipe").classList.remove("hidden"); loadPipe(); }
+  $("toPipe").onclick = function () { if (DIRTY && !confirm(lang === "es" ? "¿Salir sin guardar?" : "Leave without saving?")) return; backToPipe(); };
+
+  // ---------- client link ----------
+  function renderShares() {
+    $("shareList").innerHTML = SHARES.map(function (s) {
+      var url = location.origin + s.path;
+      return "<div class='sharebox'><div class='row spread'><span>" + esc(s.lang === "es" ? "Español" : "English") + " · " + esc(t("expires", { d: fmtDay(new Date(s.exp * 1000).toISOString().slice(0, 10), true) })) + "</span>" +
+        "<span class='row'><button class='btn sm' data-copy='" + esc(url) + "'>" + esc(t("copy")) + "</button><a class='btn sm' target='_blank' rel='noopener' href='" + esc(s.path) + "'>" + esc(t("open")) + "</a><button class='btn sm danger' data-revoke='" + esc(s.id) + "'>" + esc(t("revoke")) + "</button></span></div>" +
+        "<div style='margin-top:4px'>" + esc(url) + "</div></div>";
+    }).join("");
+  }
+  $("shareBtn").onclick = function () {
+    if (!D.id) { $("dErr").textContent = t("saveFirst"); return; }
+    var b = this; b.disabled = true;
+    api("/api/c2c", { action: "share", id: D.id, lang: $("shareLang").value, days: Number($("shareDays").value), branding: branding() })
+      .then(function (j) { SHARES.unshift({ id: j.id, exp: j.exp, lang: $("shareLang").value, path: j.path }); renderShares(); })
+      .catch(function (e) { $("dErr").textContent = e.message; }).then(function () { b.disabled = false; });
+  };
+  $("shareList").onclick = function (e) {
+    var c = e.target.closest("[data-copy]"); if (c) return copyText(c.getAttribute("data-copy"), c);
+    var r = e.target.closest("[data-revoke]"); if (!r) return;
+    api("/api/c2c", { action: "revoke", id: D.id, shareId: r.getAttribute("data-revoke") }).then(function () { SHARES = SHARES.filter(function (s) { return s.id !== r.getAttribute("data-revoke"); }); renderShares(); }).catch(function (e) { $("dErr").textContent = e.message; });
+  };
+
+  // ---------- status email ----------
+  function draft(ai, btn) {
+    if (!D.id) { $("dErr").textContent = t("saveFirst"); return; }
+    var old = btn.textContent; btn.textContent = t("working"); btn.disabled = true;
+    api("/api/c2c", { action: "draft", id: D.id, ai: ai, audience: $("emAud").value, lang: $("emLang").value, agent: agent() }).then(function (j) {
+      $("emOut").classList.remove("hidden");
+      $("emSubj").value = j.subject; $("emBody").value = j.body;
+      $("emSrc").innerHTML = "<span class='badge " + (j.source === "ai" ? "b-ai'>" + esc(t("srcAi")) : "b-tpl'>" + esc(t("srcTpl"))) + "</span>";
+      var note = ai && j.reason ? t("r_" + j.reason, { m: (j.rejected || []).slice(0, 3).map(function (x) { return "“" + x.match + "”"; }).join(", ") }) + " " : "";
+      $("emNote").textContent = note + t("review");
+    }).catch(function (e) { $("dErr").textContent = e.message; }).then(function () { btn.textContent = old; btn.disabled = false; });
+  }
+  $("emAi").onclick = function () { draft(true, this); };
+  $("emTpl").onclick = function () { draft(false, this); };
+  $("emCopy").onclick = function () { copyText($("emSubj").value + "\n\n" + $("emBody").value, this); };
+
+  // ---------- language ----------
+  function applyLang() {
+    document.documentElement.lang = lang;
+    $("lang").textContent = lang === "es" ? "EN" : "ES";
+    document.querySelectorAll("[data-t]").forEach(function (el) { el.textContent = t(el.getAttribute("data-t")); });
+    document.querySelectorAll("[data-tp]").forEach(function (el) { el.placeholder = t(el.getAttribute("data-tp")); });
+    $("legal").textContent = t("legal");
+    if (!$("pipe").classList.contains("hidden")) renderPipe();
+    if (D && !$("detail").classList.contains("hidden")) { renderHead(); renderTl(); renderTasks(); renderDocs(); renderContacts(); renderShares(); }
+  }
+  $("lang").onclick = function () { lang = lang === "es" ? "en" : "es"; lsSet("ca-lang", lang); applyLang(); };
+
+  // ---------- boot ----------
+  applyLang();
+  if (!TOKEN || ACCT === "guest") {
+    $("pipe").classList.add("hidden");
+    var g = $("gate"); g.classList.remove("hidden"); g.innerHTML = "<p>" + esc(t(TOKEN ? "guest" : "needLogin")) + "</p><a class='back' href='/app.html'>" + esc(t("openApp")) + "</a>";
+    return;
+  }
+  api("/api/org", { action: "get" }).then(function (j) { ORG = j.branding || {}; }).catch(function () {});
+  var q = new URLSearchParams(location.search);
+  loadPipe().then(function () { if (q.get("deal")) openDeal(q.get("deal")); });
+})();
+</script>
+</body>
+</html>

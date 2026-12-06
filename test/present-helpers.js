@@ -13,6 +13,7 @@ export class PresentRedis extends MemoryRedis {
   async sadd(k, m) { this._s(k).add(m); return 1; }
   async srem(k, m) { return this._s(k).delete(m) ? 1 : 0; }
   async smembers(k) { return [...this._s(k)]; }
+  async del(k) { this.kv.delete(k); if (this._lists) this._lists.delete(k); this.sets.delete(k); return 1; }
 }
 
 export const tokenFor = (account) => sign(SECRET, undefined, account);
@@ -21,10 +22,10 @@ export async function addAgent(redis, id, status = "active") {
   await redis.set(`accounts:rec:${id}`, JSON.stringify({ id, email: `${id}@example.com`, name: "Agent", status }));
 }
 
-export function presentDeps({ redis = new PresentRedis(), storageOk = true, mls = { ok: false, token: "", zips: [] }, aiKey = true, generate, mlsClient, cap = 20, now = 1_796_400_000_000 } = {}) {
+export function presentDeps({ redis = new PresentRedis(), storageOk = true, mls = { ok: false, token: "", zips: [] }, aiKey = true, generate, mlsClient, cap = 20, now = 1_796_400_000_000, env = {} } = {}) {
   const calls = { generate: 0 };
   const deps = {
-    env: { APP_SECRET: SECRET },
+    env: { APP_SECRET: SECRET, ...env },
     storageConfig: () => (storageOk ? { ok: true, missing: [], redisUrl: "x", redisToken: "x" } : { ok: false, missing: ["KV_REST_API_URL"] }),
     makeRedis: () => redis,
     mlsConfig: () => mls,

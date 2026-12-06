@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Open house sign-in</title>
+<meta name="robots" content="noindex, nofollow" />
+<meta name="referrer" content="no-referrer" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=DM+Sans:opsz,wght@9..40,400;9..40,600;9..40,700&display=swap" rel="stylesheet" />
+<!-- Open house QR sign-in (phase 4). Data: GET /api/crm?oh=<signed token>; submit: POST /api/crm {action:"signin"}.
+     Fair-housing-safe: asks only for contact info, timing, agent status, and an optional comment. See docs/CRM.md. -->
+<style>
+  :root { --ink:#2b2622; --paper:#faf6ef; --brand:#2b2622; --accent:#e0703c; --line:#e9dfd0; --faint:#8a7b6b; --moss:#0e7c66; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--paper); color:var(--ink); font-family:'DM Sans',system-ui,sans-serif; }
+  .bar { background:var(--brand); color:#fff; padding:12px 16px; display:flex; align-items:center; justify-content:space-between; gap:10px; }
+  .bar img { max-height:34px; max-width:140px; background:#fff; border-radius:6px; padding:2px; }
+  .bar .b { font-weight:700; font-size:15px; }
+  .lang { font:inherit; font-size:13px; font-weight:700; border:1.5px solid rgba(255,255,255,.55); background:transparent; color:#fff; border-radius:999px; padding:4px 12px; cursor:pointer; }
+  .wrap { max-width:520px; margin:0 auto; padding:18px 16px 40px; }
+  .kicker { color:var(--faint); font-size:12.5px; font-weight:700; text-transform:uppercase; letter-spacing:.06em; }
+  h1 { font-family:'Fraunces',serif; font-size:26px; line-height:1.2; margin:4px 0 2px; }
+  .city { color:var(--faint); margin:0 0 14px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:16px; padding:16px; }
+  label.h { display:block; font-weight:700; font-size:14px; margin:12px 0 5px; }
+  input[type=text], input[type=email], input[type=tel], textarea, select { width:100%; font:inherit; font-size:17px; border:1.5px solid var(--line); border-radius:12px; padding:12px; background:#fff; color:var(--ink); }
+  textarea { min-height:70px; }
+  .seg { display:flex; gap:8px; flex-wrap:wrap; }
+  .seg label { flex:1; min-width:90px; border:1.5px solid var(--line); border-radius:12px; padding:10px; text-align:center; font-size:15px; cursor:pointer; }
+  .seg input { display:none; }
+  .seg input:checked + span { color:var(--accent); font-weight:700; }
+  .seg label:has(input:checked) { border-color:var(--accent); background:#fff6f0; }
+  .consent { display:flex; gap:10px; align-items:flex-start; margin-top:14px; font-size:13px; line-height:1.45; color:#5d5246; }
+  .consent input { width:22px; height:22px; margin-top:1px; flex:none; }
+  button.go { width:100%; margin-top:16px; font:inherit; font-size:17px; font-weight:700; color:#fff; background:var(--accent); border:0; border-radius:14px; padding:15px; cursor:pointer; }
+  button.go:disabled { opacity:.6; }
+  .err { color:#b3261e; font-size:14px; margin-top:10px; }
+  .fine { color:var(--faint); font-size:12px; line-height:1.5; margin-top:12px; }
+  .hp { position:absolute; left:-9999px; top:auto; width:1px; height:1px; overflow:hidden; }
+  .sample { background:#fff1c9; border:2px solid #e3b23c; color:#6b4b00; font-weight:800; text-align:center; border-radius:12px; padding:7px 10px; margin:0 0 12px; font-size:13px; }
+  .done { text-align:center; padding:30px 10px; }
+  .done .big { font-size:46px; }
+  .agent { margin-top:14px; font-size:14px; color:#5d5246; text-align:center; }
+  .msg { text-align:center; padding:40px 10px; color:var(--faint); }
+</style>
+</head>
+<body>
+<div class="bar"><div style="display:flex;align-items:center;gap:10px"><img id="logo" alt="" style="display:none" /><span class="b" id="brk"></span></div><button class="lang" id="lang">ES</button></div>
+<div class="wrap" id="root"><p class="msg">…</p></div>
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  var T = {
+    en: { kicker: "Welcome — please sign in", name: "Your name", email: "Email", phone: "Mobile phone", oneOf: "Email or phone — at least one.", timeframe: "When are you hoping to move?", tf: { "0-3": "0–3 months", "3-6": "3–6 months", "6-12": "6–12 months", "12+": "12+ months", just_looking: "Just looking" }, hasAgent: "Are you working with a real estate agent?", yes: "Yes", no: "No", comments: "Questions or comments (optional)", submit: "Sign in", sending: "Signing in…", thanks: "Thanks for visiting!", thanksB: "You're signed in. Enjoy the home.", thanksNo: "You're signed in. We won't contact you since you didn't check the box.", again: "Sign in another visitor", hosted: "Hosted by", sample: "SAMPLE – demo sign-in page, not a real open house", fine: "Your information goes only to the listing agent and brokerage hosting this open house. It isn't sold.", bad: "This sign-in page isn't valid.", expired: "This sign-in page has expired.", off: "This sign-in page was turned off.", err: "Something went wrong. Please try again." },
+    es: { kicker: "Bienvenido — por favor regístrese", name: "Su nombre", email: "Correo", phone: "Celular", oneOf: "Correo o teléfono — al menos uno.", timeframe: "¿Cuándo espera mudarse?", tf: { "0-3": "0–3 meses", "3-6": "3–6 meses", "6-12": "6–12 meses", "12+": "12+ meses", just_looking: "Solo estoy mirando" }, hasAgent: "¿Trabaja con un agente de bienes raíces?", yes: "Sí", no: "No", comments: "Preguntas o comentarios (opcional)", submit: "Registrarme", sending: "Registrando…", thanks: "¡Gracias por su visita!", thanksB: "Ya está registrado. Disfrute la casa.", thanksNo: "Ya está registrado. No lo contactaremos porque no marcó la casilla.", again: "Registrar a otro visitante", hosted: "Presentado por", sample: "MUESTRA – página de demostración, no es una casa abierta real", fine: "Su información va solo al agente y la correduría de esta casa abierta. No se vende.", bad: "Esta página de registro no es válida.", expired: "Esta página de registro venció.", off: "Esta página de registro fue desactivada.", err: "Algo salió mal. Intente de nuevo." }
+  };
+  var tok = new URLSearchParams(location.search).get("t") || "";
+  var lang = "en", F = null, CONSENT = null, STARTED = Date.now(), STATE = "form", LAST = "";
+  function t(k) { return T[lang][k] || T.en[k]; }
+  function header() {
+    document.documentElement.lang = lang; $("lang").textContent = lang === "es" ? "EN" : "ES";
+    if (!F) return;
+    var b = F.branding || {};
+    if (b.primary) document.documentElement.style.setProperty("--brand", b.primary);
+    if (b.accent) document.documentElement.style.setProperty("--accent", b.accent);
+    $("brk").textContent = b.brokerage || ""; if (b.logo) { $("logo").src = b.logo; $("logo").style.display = ""; }
+    document.title = t("kicker").split(" — ")[0] + " — " + F.address;
+  }
+  function agentLine() { var b = (F && F.branding) || {}; return b.agentName ? "<div class='agent'>" + esc(t("hosted")) + " <b>" + esc(b.agentName) + "</b>" + (b.brokerage ? " · " + esc(b.brokerage) : "") + "</div>" : ""; }
+  function form() {
+    STATE = "form"; header();
+    var tf = T[lang].tf;
+    $("root").innerHTML = (F.sample ? "<div class='sample'>" + esc(t("sample")) + "</div>" : "") +
+      "<div class='kicker'>" + esc(t("kicker")) + "</div><h1>" + esc(F.address) + "</h1><p class='city'>" + esc(F.city || "") + "</p>" +
+      "<form class='card' id='f' novalidate>" +
+      "<label class='h' for='name'>" + esc(t("name")) + "</label><input type='text' id='name' autocomplete='name' required />" +
+      "<label class='h' for='email'>" + esc(t("email")) + "</label><input type='email' id='email' autocomplete='email' inputmode='email' />" +
+      "<label class='h' for='phone'>" + esc(t("phone")) + "</label><input type='tel' id='phone' autocomplete='tel' inputmode='tel' />" +
+      "<div class='fine' style='margin-top:4px'>" + esc(t("oneOf")) + "</div>" +
+      "<label class='h'>" + esc(t("timeframe")) + "</label><select id='timeframe'><option value=''>—</option>" + Object.keys(tf).map(function (k) { return "<option value='" + k + "'>" + esc(tf[k]) + "</option>"; }).join("") + "</select>" +
+      "<label class='h'>" + esc(t("hasAgent")) + "</label><div class='seg'><label><input type='radio' name='ag' value='yes' /><span>" + esc(t("yes")) + "</span></label><label><input type='radio' name='ag' value='no' /><span>" + esc(t("no")) + "</span></label></div>" +
+      "<label class='h' for='comments'>" + esc(t("comments")) + "</label><textarea id='comments' maxlength='500'></textarea>" +
+      "<div class='hp' aria-hidden='true'><label>Website<input type='text' id='website' tabindex='-1' autocomplete='off' /></label></div>" +
+      "<label class='consent'><input type='checkbox' id='consent' /><span>" + esc(CONSENT[lang]) + "</span></label>" +
+      "<div class='err' id='err'></div><button class='go' id='go' type='submit'>" + esc(t("submit")) + "</button>" +
+      "<div class='fine'>" + esc(t("fine")) + "</div></form>" + agentLine();
+    $("f").onsubmit = function (e) { e.preventDefault(); submit(); };
+  }
+  function submit() {
+    var name = $("name").value.trim(), email = $("email").value.trim(), phone = $("phone").value.trim();
+    $("err").textContent = "";
+    if (!name) { $("err").textContent = t("name") + " ✱"; return; }
+    if (!email && !phone) { $("err").textContent = t("oneOf"); return; }
+    var ag = document.querySelector("input[name=ag]:checked");
+    var consent = $("consent").checked;
+    $("go").disabled = true; $("go").textContent = t("sending");
+    fetch("/api/crm", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "signin", t: tok, lang: lang, name: name, email: email, phone: phone, timeframe: $("timeframe").value, hasAgent: ag ? ag.value : "", comments: $("comments").value, consent: consent, website: $("website").value, startedAt: STARTED }) })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, j: j }; }); })
+      .then(function (x) {
+        if (!x.ok) { $("err").textContent = x.j.error || t("err"); $("go").disabled = false; $("go").textContent = t("submit"); return; }
+        STATE = "done";
+        $("root").innerHTML = (F.sample ? "<div class='sample'>" + esc(t("sample")) + "</div>" : "") + "<div class='card done'><div class='big'>🏡</div><h1>" + esc(t("thanks")) + "</h1><p>" + esc(consent ? t("thanksB") : t("thanksNo")) + "</p><button class='go' id='again'>" + esc(t("again")) + "</button></div>" + agentLine();
+        $("again").onclick = function () { STARTED = Date.now(); form(); };
+      }).catch(function () { $("err").textContent = t("err"); $("go").disabled = false; $("go").textContent = t("submit"); });
+  }
+  function fail(k) { LAST = k; header(); $("root").innerHTML = "<p class='msg'>" + esc(t(k)) + "</p>"; }
+  $("lang").onclick = function () { lang = lang === "es" ? "en" : "es"; if (!F) return fail(LAST || "err"); if (STATE === "form") form(); else header(); };
+  if (/^es/i.test(navigator.language || "")) lang = "es";
+  if (!tok) return fail("bad");
+  fetch("/api/crm?oh=" + encodeURIComponent(tok), { cache: "no-store" }).then(function (r) {
+    return r.json().catch(function () { return {}; }).then(function (j) {
+      if (!r.ok) return fail(r.status === 410 ? "expired" : j.code === "not_found" ? "off" : "bad");
+      F = j.form; CONSENT = j.consent; lang = F.lang || lang; form();
+    });
+  }).catch(function () { fail("err"); });
+})();
+</script>
+</body>
+</html>
