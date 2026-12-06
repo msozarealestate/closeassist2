@@ -110,7 +110,10 @@ test("400 'Invalid select field' retries once without $select", async () => {
   const out = await client.get(buildPropertyUrl({ mode: "initial", since: "2026-01-01T00:00:00.000Z" }));
   assert.equal(out.value.length, 1);
   assert.equal(f.calls.length, 2);
-  assert.ok(new URL(f.calls[0].url).searchParams.has("$select"));
+  const sel = new URL(f.calls[0].url).searchParams.get("$select");
+  for (const field of ["ListOfficeName", "PublicRemarks", "MlgCanUse", "InternetEntireListingDisplayYN", "InternetAddressDisplayYN", "PhotosCount", "PhotosChangeTimestamp"]) {
+    assert.ok(sel.includes(field), field);
+  }
   assert.ok(!new URL(f.calls[1].url).searchParams.has("$select"));
 });
 
@@ -339,4 +342,30 @@ test("a non-skip 'out of range' on a nextLink is not retried blindly", async () 
   const client = createMlsClient({ token: "tok", fetchImpl: f, sleep: noSleep });
   await quiet(() => assert.rejects(syncRun({ client, redis: r, zips: ["60098"] }), (e) => /request: /.test(e.message)));
   assert.equal(f.calls.length, 1);
+});
+
+test("syncRun: Invalid select fallback still runs on each ladder step (IDX $select fields included)", async () => {
+  // $select (now including IDX display fields) is rejected; after the client
+  // drops it, "Value out of range" walks the variants until $top=500 works.
+  const r = new PresentRedis();
+  const f = fakeFetch((url) => {
+    const p = new URL(url).searchParams;
+    if (p.has("$select")) return { status: 400, body: JSON.stringify({ error: { message: "Invalid select field" } }) };
+    return p.get("$top") === "1000" ? oor : { value: [rec("1")] };
+  });
+  const client = createMlsClient({ token: "tok", fetchImpl: f, sleep: noSleep });
+  const orig = console.error; console.error = () => {};
+  let out;
+  try { out = await syncRun({ client, redis: r, zips: ["60098"] }); } finally { console.error = orig; }
+  assert.equal(out.kept, 1);
+  assert.equal(out.state.qv, "top500");
+  const firstSel = new URL(f.calls[0].url).searchParams.get("$select");
+  assert.ok(firstSel.includes("ListOfficeName") && firstSel.includes("MlgCanUse"));
+  // each of the first three shapes: one attempt with $select, one without
+  assert.equal(f.calls.length, 6);
+  assert.deepEqual(f.calls.map((c) => [new URL(c.url).searchParams.has("$select"), new URL(c.url).searchParams.get("$top")]), [
+    [true, "1000"], [false, "1000"],
+    [true, "1000"], [false, "1000"],
+    [true, "500"], [false, "500"],
+  ]);
 });
