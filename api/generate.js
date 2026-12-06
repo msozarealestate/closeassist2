@@ -4,10 +4,11 @@
 // and returns the text. Same shape as analyze.js, just general-purpose.
 
 import Anthropic from "@anthropic-ai/sdk";
+import { textModel, claudeExtras, claudeClientOptions } from "../lib/ai-models.js";
 
 export const config = { maxDuration: 60 };
 
-const MODEL = process.env.MODEL || "claude-sonnet-4-6";
+const MODEL = textModel();
 
 
 // ── abuse floor (open tester rollout — no user-facing auth by design) ──
@@ -92,10 +93,11 @@ export default async function handler(req, res) {
       return res.status(429).json({ error: BUSY });
     }
 
-    const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
+    const anthropic = new Anthropic(claudeClientOptions(process.env.ANTHROPIC_API_KEY));
     const msg = await anthropic.messages.create({
       model: MODEL,
       max_tokens: maxTokens,
+      ...claudeExtras(MODEL),
       system: system || undefined,
       messages: [{ role: "user", content: user }],
     });

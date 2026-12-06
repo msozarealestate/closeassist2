@@ -17,7 +17,10 @@
 // VIDEO_ALLOW_AGENTS=1. Daily caps: VIDEO_VOICEOVER_DAILY_CAP / VIDEO_STAGING_DAILY_CAP (default 10, owner uncapped).
 import { normalizeListing, ListingError } from "../lib/listing-facts.js";
 import { SAMPLE_LISTING, SAMPLE_LABEL } from "../lib/launch-kit.js";
-import { DURATIONS, DEFAULT_DURATION } from "../lib/video-config.js";
+import { DURATIONS, DEFAULT_DURATION, addonEstimateCents, guardLimits } from "../lib/video-config.js";
+import { createGuard, GuardError } from "../lib/video-guard.js";
+import { pricingSummary, buyPack, listPacks, PackError, tierById } from "../lib/video-pricing.js";
+import { billingStorageConfig } from "../lib/billing-store.js";
 import { setCors } from "../lib/video-http.js";
 import { STORAGE_NOT_CONFIGURED } from "../lib/video-store.js";
 import { accountStatus } from "../lib/accounts-store.js";
@@ -34,9 +37,10 @@ import { PLATFORMS, PLATFORM_IDS, templateCaptions, writeCaptions, checkCaption 
 import { normalizeBranding, getBranding, setBranding, publicBranding, BrandError, DEFAULT_COLORS } from "../lib/video-branding.js";
 import { createShare, MAX_SHARE_BYTES } from "../lib/share-store.js";
 import { loadJob } from "../lib/video-store.js";
+import { isPackSeconds, narrationTarget, mainSeconds } from "../lib/video-pack-config.js";
 import { MOTIONS, DEFAULT_MOTION, FIX_LIMITS, FIX_POLICY } from "../lib/video-studio-config.js";
 
-export const config = { maxDuration: 60 };
+export const config = { maxDuration: 120 }; // a 60-second pack narration takes the voice service a while
 
 const MAX_STAGE_BYTES = 3 * 1024 * 1024; // the staged copy travels back in the JSON response
 
@@ -44,7 +48,10 @@ const str = (v, n) => String(v ?? "").trim().slice(0, n);
 function readBody(req) {
   try { const b = typeof req.body === "string" ? JSON.parse(req.body) : (req.body || {}); return b && typeof b === "object" ? b : null; } catch { return null; }
 }
+// Narration length target in seconds. A 30/45/60 pack video is ONE video with ONE narration across all of it
+// (minus the crossfade overlaps, and leaving room so nothing is cut off), so the script targets that length.
 function durationOf(v) {
+  if (isPackSeconds(v)) return narrationTarget(Number(v));
   const d = v === undefined || v === null || v === "" ? DEFAULT_DURATION : Number(v);
   if (!Number.isInteger(d) || !DURATIONS.includes(d)) throw new ValidationError(`Length must be one of ${DURATIONS.join(", ")} seconds.`, "bad_duration");
   return d;
@@ -87,6 +94,20 @@ export function createVideoStudioHandler(deps) {
         return redis;
       };
 
+      // ---- paid-step helpers (real providers only; the stubs cost nothing) ----
+      const live = !deps.providers.stub;
+      const packId = body.pack_id ? String(body.pack_id).slice(0, 64) : undefined;
+      // Reserve the step's estimated dollars against the shared daily cap. -> { guard, reservation } | { fail: [status, body] }
+      const reserveSpend = async (kind, opts) => {
+        if (!live) return {};
+        const r = storage();
+        if (!r) return { fail: [503, { error: STORAGE_NOT_CONFIGURED, code: "storage_not_configured" }] };
+        const guard = createGuard(r);
+        try { return { guard, reservation: await guard.reserveSpend({ estimateCents: addonEstimateCents(kind, opts), dailyCapCents: guardLimits(deps.env).dailyCapCents, now: now() }) }; }
+        catch (err) { if (err instanceof GuardError) return { fail: [err.status, { error: err.message, code: err.code }] }; throw err; }
+      };
+      const releaseSpend = async (sp) => { if (sp && sp.guard && sp.reservation) await sp.guard.releaseSpend(sp.reservation).catch(() => {}); };
+
       if (action === "options") {
         const caps = { voiceover: null, staging: null, captions: null };
         if (!owner) {
@@ -102,7 +123,20 @@ export function createVideoStudioHandler(deps) {
           platforms: Object.fromEntries(PLATFORM_IDS.map((id) => [id, { label: PLATFORMS[id].label, limit: PLATFORMS[id].limit }])),
           motions: Object.fromEntries(Object.entries(MOTIONS).map(([k, v]) => [k, v.label])), default_motion: DEFAULT_MOTION,
           fix_limits: FIX_LIMITS, fix_policy: FIX_POLICY, default_colors: DEFAULT_COLORS,
+          live: !deps.providers.stub, pricing: pricingSummary(),
+          ...(owner ? {} : { packs: live ? await listPacks(redis, account, now()) : [] }),
         });
+      }
+
+      // ---- full listing packs (credits) ----
+      if (action === "packs") return res.status(200).json({ pricing: pricingSummary(), live, packs: owner || !live ? [] : await listPacks(redis, account, now()) });
+      if (action === "pack_buy") {
+        if (owner) return res.status(400).json({ error: "The owner account does not pay credits, so there is nothing to buy.", code: "owner_exempt" });
+        if (!live) return res.status(409).json({ error: "Real AI is not switched on yet, so packs cannot be bought. Nothing was charged.", code: "not_live" });
+        if (!billingStorageConfig(deps.env).ok) return res.status(503).json({ error: "Billing storage is not connected yet. Nothing was charged.", code: "billing_not_configured" });
+        if (!tierById(String(body.tier || ""))) return res.status(400).json({ error: "Pick the 30, 45 or 60 second pack.", code: "bad_pack" });
+        try { return res.status(200).json({ pack: await buyPack(redis, { account, tierId: String(body.tier), newId: deps.newId, now: now() }) }); }
+        catch (err) { if (err instanceof PackError) return res.status(err.status).json({ error: err.message, code: err.code }); throw err; }
       }
 
       if (action === "script" || action === "check" || action === "voiceover") {
@@ -124,7 +158,10 @@ export function createVideoStudioHandler(deps) {
               return res.status(200).json({ script, source: "template", reason: "daily_cap", flags: checkScript(script, listing, { lang, durationSeconds: duration }), word_budget: budget, words: wordCount(script) });
             }
           }
-          const out = await writeScript(listing, { lang, durationSeconds: duration, agent: {}, generate: (p) => deps.providers.generate(p) });
+          const sp = await reserveSpend("script");
+          if (sp.fail) return res.status(sp.fail[0]).json(sp.fail[1]);
+          const out = await writeScript(listing, { lang, durationSeconds: duration, agent: {}, generate: (p) => deps.providers.generate({ ...p, kind: "script" }) });
+          if (out.source !== "ai") await releaseSpend(sp); // the draft failed or was rejected: give the budget back
           return res.status(200).json({ ...out, word_budget: budget, words: wordCount(out.script) });
         }
 
@@ -142,22 +179,44 @@ export function createVideoStudioHandler(deps) {
           const took = await takeCap(redis, { kind: "voiceover", account, cap: cap("voiceover"), now: now() });
           if (!took.ok) return res.status(429).json({ error: `Daily voiceover limit reached (${took.cap}). It resets at midnight Central. Nothing was sent or charged.`, code: "daily_cap", used: took.used, cap: took.cap });
         }
+        const sp = await reserveSpend("voiceover", { seconds: duration });
+        if (sp.fail) {
+          if (!owner) await giveBackCap(redis, { kind: "voiceover", account, now: now() });
+          return res.status(sp.fail[0]).json(sp.fail[1]);
+        }
         const refId = deps.newId();
-        const paid = await deps.credits.charge({ account, kind: "voiceover", units: 1, refId });
+        const paid = await deps.credits.charge({ account, kind: "voiceover", units: 1, refId, packId });
         if (!paid || paid.ok === false) {
           if (!owner) await giveBackCap(redis, { kind: "voiceover", account, now: now() });
-          return res.status(402).json({ error: (paid && paid.error) || "Not enough credits for a voiceover.", code: "insufficient_credits" });
+          await releaseSpend(sp);
+          return res.status(402).json({ error: (paid && paid.error) || "Not enough credits for a voiceover.", code: (paid && paid.code) || "insufficient_credits" });
         }
+        const giveBack = async () => {
+          if (!owner) await giveBackCap(redis, { kind: "voiceover", account, now: now() });
+          await releaseSpend(sp);
+          await deps.credits.refund({ account, kind: "voiceover", units: 1, refId, packId }).catch(() => {});
+        };
+        const fail = async (status, message, code) => { await giveBack(); return res.status(status).json({ error: `${message} Your daily allowance and credits were returned.`, code, refunded: true }); };
         let audio;
         try {
           audio = await deps.providers.synthesize({ text: script, voice: { id: voice.id, providerVoice: voice.providerVoice }, language: LANGUAGES[lang].bcp47 });
         } catch (err) {
-          if (!owner) await giveBackCap(redis, { kind: "voiceover", account, now: now() });
-          await deps.credits.refund({ account, kind: "voiceover", units: 1, refId }).catch(() => {});
-          return res.status(err && err.status ? err.status : 502).json({ error: `The voice service did not finish: ${err && err.message}. Your daily allowance and credits were returned.`, code: (err && err.code) || "provider_failed", refunded: true });
+          return fail(err && err.status ? err.status : 502, `The voice service did not finish: ${err && err.message}.`, (err && err.code) || "provider_failed");
+        }
+        // The narration must fit the clip it will be laid over (the real voice can run slower than the estimate).
+        if (!audio.stub && audio.durationSec > duration + 0.5) {
+          return fail(422, `The narration runs ${audio.durationSec}s but the video allows ${duration}s. Shorten the script or pick a longer length.`, "voiceover_too_long");
+        }
+        // Real narration is kept server-side so the composer can lay it under the video (the receipt is signed with its address).
+        let audioUrl;
+        if (!audio.stub) {
+          const cfg = deps.storageConfig();
+          if (!cfg.ok) return fail(503, "Storage is not connected, so the narration could not be kept.", "storage_not_configured");
+          try { audioUrl = await deps.makeBlob(cfg).putAsset(`listing-video/narration/${refId}.wav`, audio.bytes, audio.mime); }
+          catch (err) { return fail(502, "The narration could not be saved.", "storage_error"); }
         }
         const audioHash = sha256(audio.bytes);
-        const receipt = signReceipt(secret, { t: "vo", account, script_sha256: sha256(Buffer.from(script)), voice: voice.id, lang, words: wordCount(script), audio_sha256: audioHash, duration_sec: audio.durationSec, iat: now() });
+        const receipt = signReceipt(secret, { t: "vo", account, script_sha256: sha256(Buffer.from(script)), voice: voice.id, lang, words: wordCount(script), audio_sha256: audioHash, duration_sec: audio.durationSec, ...(audioUrl ? { audio_url: audioUrl } : {}), iat: now() });
         return res.status(200).json({
           audio: { mime: audio.mime, base64: audio.bytes.toString("base64"), duration_sec: audio.durationSec, sha256: audioHash, stub: !!audio.stub },
           voice: voice.id, lang, words: wordCount(script), label: VOICEOVER_LABEL, receipt,
@@ -179,15 +238,22 @@ export function createVideoStudioHandler(deps) {
           const took = await takeCap(redis, { kind: "staging", account, cap: cap("staging"), now: now() });
           if (!took.ok) return res.status(429).json({ error: `Daily staging limit reached (${took.cap} photos). It resets at midnight Central. Nothing was sent or charged.`, code: "daily_cap", used: took.used, cap: took.cap });
         }
+        const sp = await reserveSpend("staging");
+        if (sp.fail) {
+          if (!owner) await giveBackCap(redis, { kind: "staging", account, now: now() });
+          return res.status(sp.fail[0]).json(sp.fail[1]);
+        }
         const refId = deps.newId();
-        const paid = await deps.credits.charge({ account, kind: "staging", units: 1, refId });
+        const paid = await deps.credits.charge({ account, kind: "staging", units: 1, refId, packId });
         if (!paid || paid.ok === false) {
           if (!owner) await giveBackCap(redis, { kind: "staging", account, now: now() });
-          return res.status(402).json({ error: (paid && paid.error) || "Not enough credits to stage a photo.", code: "insufficient_credits" });
+          await releaseSpend(sp);
+          return res.status(402).json({ error: (paid && paid.error) || "Not enough credits to stage a photo.", code: (paid && paid.code) || "insufficient_credits" });
         }
         const giveBack = async () => {
           if (!owner) await giveBackCap(redis, { kind: "staging", account, now: now() });
-          await deps.credits.refund({ account, kind: "staging", units: 1, refId }).catch(() => {});
+          await releaseSpend(sp);
+          await deps.credits.refund({ account, kind: "staging", units: 1, refId, packId }).catch(() => {});
         };
         let staged;
         try {
@@ -196,7 +262,7 @@ export function createVideoStudioHandler(deps) {
           await giveBack();
           return res.status(err && err.status ? err.status : 502).json({ error: `The staging service did not finish: ${err && err.message}. Your daily allowance and credits were returned.`, code: (err && err.code) || "provider_failed", refunded: true });
         }
-        const check = verifyStagedResult(image.bytes, staged.bytes);
+        const check = verifyStagedResult(image.bytes, staged.bytes, { mode: staged.stub ? "exact" : "aspect" });
         if (!check.ok) { await giveBack(); return res.status(502).json({ error: check.message + " Your daily allowance and credits were returned.", code: check.code, refunded: true }); }
         const originalHash = sha256(image.bytes), stagedHash = sha256(staged.bytes);
         const receipt = signReceipt(secret, { t: "stage", account, photo, original_sha256: originalHash, staged_sha256: stagedHash, room, style, iat: now() });
@@ -230,7 +296,21 @@ export function createVideoStudioHandler(deps) {
             return res.status(200).json({ captions, source: "template", reason: "daily_cap", flags: Object.fromEntries(PLATFORM_IDS.map((id) => [id, checkCaption(id, captions[id], listing)])) });
           }
         }
-        const out = await writeCaptions(listing, { lang, agent, generate: (p) => deps.providers.generate(p) });
+        const sp = await reserveSpend("captions");
+        if (sp.fail) return res.status(sp.fail[0]).json(sp.fail[1]);
+        const refId = deps.newId();
+        const paid = await deps.credits.charge({ account, kind: "captions", units: 1, refId, packId });
+        if (!paid || paid.ok === false) {
+          await releaseSpend(sp);
+          return res.status(402).json({ error: (paid && paid.error) || "Not enough credits for AI captions. The template captions are free.", code: (paid && paid.code) || "insufficient_credits" });
+        }
+        const out = await writeCaptions(listing, { lang, agent, generate: (p) => deps.providers.generate({ ...p, kind: "captions" }) });
+        // Charge only on success: if no AI caption survived the checks, the credit goes back.
+        if (out.source !== "ai") {
+          await deps.credits.refund({ account, kind: "captions", units: 1, refId, packId }).catch(() => {});
+          await releaseSpend(sp);
+          return res.status(200).json({ ...out, refunded: true });
+        }
         return res.status(200).json(out);
       }
 
@@ -286,10 +366,11 @@ export function createVideoStudioHandler(deps) {
       }
 
       if (action === "plan") {
-        const duration = durationOf(body.duration);
+        const duration = isPackSeconds(body.duration) ? mainSeconds(Number(body.duration)) : durationOf(body.duration);
         const studio = body.studio && typeof body.studio === "object" ? body.studio : {};
         const resolved = resolveStudio({ secret, account, studio, duration, ratio: body.aspect_ratio || "16:9", now: now() });
-        return res.status(200).json(resolved || buildStudioPlan({ duration, ratio: body.aspect_ratio || "16:9", lang: studio.lang }));
+        if (resolved) { const { compose_inputs, ...pub } = resolved; return res.status(200).json(pub); }
+        return res.status(200).json(buildStudioPlan({ duration, ratio: body.aspect_ratio || "16:9", lang: studio.lang }));
       }
 
       return res.status(400).json({ error: "Unknown action.", code: "bad_action" });

@@ -14,9 +14,10 @@ export const config = { maxDuration: 60 };
 // the app also inlines. Never re-copy the math into this file; the
 // app↔MCP parity test (testenv/round3_parity.mjs) fails if they drift.
 import { CACalcs } from "./_calcs.js";
+import { textModel, claudeExtras, anthropicVersion } from "../lib/ai-models.js";
 
 const ANTHROPIC_URL = "https://api.anthropic.com/v1/messages";
-const MODEL = "claude-sonnet-4-6";
+const MODEL = textModel();
 const ES_INSTRUCT = "\n\nWrite your entire response in Spanish (neutral Latin American Spanish, warm and professional, appropriate for US Hispanic real estate clients). Keep proper names, addresses, and numbers as-is.";
 
 function langInstruct(lang) {
@@ -29,11 +30,12 @@ async function draft(key, system, user) {
     headers: {
       "Content-Type": "application/json",
       "x-api-key": key,
-      "anthropic-version": "2023-06-01",
+      "anthropic-version": anthropicVersion(),
     },
     body: JSON.stringify({
       model: MODEL,
       max_tokens: 3200,
+      ...claudeExtras(MODEL),
       system: system || undefined,
       messages: [{ role: "user", content: user }],
     }),

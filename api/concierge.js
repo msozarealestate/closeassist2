@@ -11,10 +11,11 @@
 // cost backstop on the owner's key. Mitigation, not authentication.
 
 import Anthropic from "@anthropic-ai/sdk";
+import { textModel, claudeExtras, claudeClientOptions } from "../lib/ai-models.js";
 
 export const config = { maxDuration: 60 };
 
-const MODEL = process.env.MODEL || "claude-sonnet-4-6";
+const MODEL = textModel();
 
 const APP_CLIENT = "closeassist-web";
 const BUSY = "CloseAssist is getting a lot of use right this minute — wait a minute and try again.";
@@ -147,10 +148,11 @@ export default async function handler(req, res) {
       "\n\nAgent's latest message: " + user +
       "\n\nRespond with ONLY the JSON object.";
 
-    const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
+    const anthropic = new Anthropic(claudeClientOptions(process.env.ANTHROPIC_API_KEY));
     const msg = await anthropic.messages.create({
       model: MODEL,
       max_tokens: 700,
+      ...claudeExtras(MODEL),
       system: SYSTEM,
       messages: [{ role: "user", content: prompt }],
     });

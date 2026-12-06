@@ -42,7 +42,7 @@ That's it — you've got a working standalone tool that reads contracts.
 ## Costs (roughly)
 - **Hosting:** $0 on Vercel's free tier at your volume.
 - **AI usage:** you pay per use through your key. A 10-contract analysis runs roughly **$0.10–0.35**. Light monthly use is single digits. Watch your first Anthropic bill to calibrate.
-- Switch `MODEL` to `claude-haiku-4-5-20251001` to cut cost further.
+- Switch `MODEL` to `claude-haiku-5-5` to cut cost further. (The default is `claude-sonnet-5-5`. Both think by default; the code turns that off for these short writing jobs. See docs/AI_PROVIDERS.md.)
 
 ## Security notes
 - `APP_SECRET` is what stops strangers from spending your API credit — keep it private, and rotate it if it leaks.

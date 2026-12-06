@@ -108,14 +108,26 @@ function parseAddress(a) {
 function appLang() { try { return window.localStorage.getItem("ca-lang") || "en"; } catch (e) { return "en"; } }
 function setAppLang(v) { try { window.localStorage.setItem("ca-lang", v); } catch (e) {} }
 const ES_INSTRUCT = "\n\nWrite your entire response in Spanish (neutral Latin American Spanish, warm and professional, appropriate for US Hispanic real estate clients). Keep proper names, addresses, and numbers as-is.";
+// Model for the in-browser "Muse" path (the agent's own key). Default: Claude Sonnet 5.5.
+// Override on a device with localStorage "ca-claude-model" (for example to test another model).
+// Sonnet 5.5 / Haiku 5.5 think by default and thinking tokens count against max_tokens, so
+// up-front thinking is turned off here (same reasoning as lib/ai-models.js claudeExtras).
+const MUSE_MODEL_DEFAULT = "claude-sonnet-5-5";
+function museModel() { try { return (window.localStorage && window.localStorage.getItem("ca-claude-model")) || MUSE_MODEL_DEFAULT; } catch (e) { return MUSE_MODEL_DEFAULT; } }
+const MUSE_MODEL = museModel();
+function museExtras(m) {
+  if (/^claude-sonnet-5-5(-|$)/.test(m)) return { thinking: { type: "between_tools" } };
+  if (/^claude-(haiku-5-5|sonnet-5)(-|$)/.test(m)) return { thinking: { type: "disabled" } };
+  return {};
+}
 async function askClaudeDirect(key, system, user) {
   // The Spanish instruction is appended ONCE, by askClaude, before the call
   // is routed here — appending it in both places sent it twice on this path.
   const sysOut = (system || "").trim();
   const res = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
-    headers: { "Content-Type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" },
-    body: JSON.stringify({ model: "claude-sonnet-4-6", max_tokens: 3200, system: sysOut || undefined, messages: [{ role: "user", content: user }] }),
+    headers: { "Content-Type": "application/json", "x-api-key": key, "anthropic-version": "2026-10-21", "anthropic-dangerous-direct-browser-access": "true" },
+    body: JSON.stringify(Object.assign({ model: MUSE_MODEL, max_tokens: 3200, system: sysOut || undefined, messages: [{ role: "user", content: user }] }, museExtras(MUSE_MODEL))),
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error((data.error && data.error.message) || ("Request failed (" + res.status + ")"));

@@ -374,7 +374,7 @@ describe("floor-plan walkthrough: coming soon", () => {
     const r = await call(d, { action: "floorplan", image: "data:image/png;base64,AAAA" });
     assert.equal(r.statusCode, 501); assert.equal(r.body.code, "coming_soon");
     await assert.rejects(() => createStubProviders().walk({}), ComingSoonError);
-    await assert.rejects(() => createStudioProviders({ VIDEO_STUDIO_LIVE: "1" }).walk({}), (e) => e.code === "coming_soon");
+    await assert.rejects(() => createStudioProviders({ AI_PROVIDERS_LIVE: "1" }).walk({}), (e) => e.code === "coming_soon");
   });
 });
 

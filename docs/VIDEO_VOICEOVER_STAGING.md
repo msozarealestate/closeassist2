@@ -40,13 +40,13 @@
 
 ## Provider interface (all stubs by default)
 
-`lib/video-studio-providers.js`: `generate` (script, Claude), `synthesize` (TTS), `stage` (image edit). `VIDEO_STUDIO_LIVE=1` swaps in "not connected" providers that return 503, so flipping the flag early can't spend money.
+`lib/video-studio-providers.js`: `generate` (script, Claude), `synthesize` (TTS), `stage` (image edit). `AI_PROVIDERS_LIVE=1` swaps in the real providers (see docs/AI_PROVIDERS.md); without it the free stubs run. (The old `VIDEO_STUDIO_LIVE` flag is retired and does nothing.)
 
 Suggested real wiring:
 - **TTS:** Gemini 4 Live / Gemini TTS with a *prebuilt* voice: `speech_config.voice_config.prebuilt_voice_config.voice_name = voice.providerVoice`, `language_code = en-US | es-US`. (No `voice_...` replicated voices, no designed voices.) Cost to confirm on Google's pricing page before wiring.
 - **Staging:** an image-edit model with the `stagingPrompt` rules. Cost per image to confirm.
 - **Script:** Claude, same call shape as `lib/launch-http.js`. Cents per draft.
-- **Composer (not built):** mux the narration and burn in `finishing_plan.overlays` (needs ffmpeg in a Vercel Sandbox or a worker). Until then staged downloads are held.
+- **Composer:** built in `lib/video-compose.js` (ffmpeg in a Vercel Sandbox; see docs/AI_PROVIDERS.md). It lays the narration, burns in the label, adds the end slate and, for 30/45/60 s pack videos, joins the shots into one file. It runs only with `AI_PROVIDERS_LIVE=1`; until then staged downloads stay held.
 
 ## Not done / known limits
 
