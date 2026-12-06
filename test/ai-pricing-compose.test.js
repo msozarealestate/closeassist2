@@ -11,10 +11,10 @@ import { createVideoStudioHandler } from "../api/video-studio.js";
 import { createVideoHandler } from "../api/video.js";
 import { createVideoJobHandler } from "../api/video-job.js";
 import { createStudioProviders } from "../lib/video-studio-providers.js";
-import { createStudioCredits, pricingSummary, VIDEO_PRICES, PRESET_FULL_LISTING, FREE_EXTRAS, quote, videoCredits, addonCredits, chargeVideo } from "../lib/video-pricing.js";
+import { createStudioCredits, pricingSummary, VIDEO_PRICES, PRESET_FULL_LISTING, FREE_EXTRAS, quote, videoCredits, addonCredits, chargeVideo, priceVsCostTable, SHORT_SECONDS, LONG_SECONDS } from "../lib/video-pricing.js";
 import { creditTopup, getBalanceTenths, debit } from "../lib/billing-store.js";
 import { packById } from "../lib/billing-config.js";
-import { DURATIONS, addonEstimateCents, ADDON_COST_USD, estimateCents, guardLimits } from "../lib/video-config.js";
+import { DURATIONS, addonEstimateCents, ADDON_COST_USD, estimateCents, guardLimits, PRICE_PER_SECOND_USD, RESOLUTION, MODEL_ID, videoVendorCostUsd, DEFAULT_DAILY_CAP_USD, DEFAULT_MAX_REQUEST_USD } from "../lib/video-config.js";
 import { createGuard, chicagoDay } from "../lib/video-guard.js";
 import { voiceoverCapFrom, stagingCapFrom, captionsCapFrom } from "../lib/video-studio-config.js";
 import { signReceipt, verifyReceipt, sha256 } from "../lib/video-staging.js";
@@ -128,15 +128,48 @@ describe("pricing: build your own (every price comes from VIDEO_PRICES)", () => 
     assert.equal(estimateCents(8), 56); assert.equal(estimateCents(15), 105); // Omni 720p, $0.07 per second
     assert.throws(() => addonEstimateCents("nope"));
   });
-  test("every item is priced well above its worst-case real cost ($1 = 1 credit), so each can be sold alone", () => {
-    for (const secs of [30, 45, 60]) {
-      const clips = secs / 15;
-      const usd = clips * 15 * 0.07 + clips * ADDON_COST_USD.compose;
-      assert.ok(VIDEO_PRICES.video[secs] >= usd * 9, `${secs}s costs about $${usd.toFixed(2)} against ${VIDEO_PRICES.video[secs]} credits`); // 22 / 32 / 42 against 2.12 / 3.17 / 4.24
+  test("spend-cap estimates use Omni 1.2 Flash at $0.07/s, 720p only", () => {
+    assert.equal(PRICE_PER_SECOND_USD, 0.07);
+    assert.ok(PRICE_PER_SECOND_USD >= 0.07);
+    assert.equal(RESOLUTION, "720p");
+    assert.equal(MODEL_ID, "gemini-omni-1.2-flash");
+    assert.equal(estimateCents(4), 28);
+    assert.equal(estimateCents(8), 56);
+    assert.equal(estimateCents(15), 105);
+    assert.equal(videoVendorCostUsd(8), 0.56);
+    assert.equal(videoVendorCostUsd(15), 1.05);
+    // Long videos: raw vendor dollars (compose at $0.006/clip). The spend guard
+    // reserves a full cent per Sandbox run, so 30 / 45 / 60 s reserve $2.12 / $3.18 / $4.24.
+    assert.equal(videoVendorCostUsd(30), 2.112);
+    assert.equal(videoVendorCostUsd(45), 3.168);
+    assert.equal(videoVendorCostUsd(60), 4.224);
+    const reserveCents = (clips) => clips * (estimateCents(15) + 1);
+    assert.equal(reserveCents(2), 212);
+    assert.equal(reserveCents(3), 318);
+    assert.equal(reserveCents(4), 424);
+    // 15 s at $0.07/s is $1.05, under the $2 per-request default. A 60 s video
+    // reserves per 15 s shot, not as one $4.24 request.
+    assert.ok(estimateCents(15) + 1 <= DEFAULT_MAX_REQUEST_USD * 100);
+    assert.ok(reserveCents(4) <= DEFAULT_DAILY_CAP_USD * 100);
+  });
+  test("every offered length and add-on is priced well above its worst-case real cost ($1 = 1 credit); customer prices are unchanged", () => {
+    const table = priceVsCostTable();
+    assert.deepEqual(table.map((r) => r.seconds), [...SHORT_SECONDS, ...LONG_SECONDS]);
+    for (const row of table) {
+      assert.equal(row.resolution, "720p");
+      assert.equal(row.costPerSecondUsd, 0.07);
+      assert.equal(row.priceCredits, VIDEO_PRICES.video[row.seconds]);
+      assert.ok(row.priceCredits >= row.costUsd * 9, `${row.seconds}s costs about $${row.costUsd} against ${row.priceCredits} credits`);
     }
     assert.ok(VIDEO_PRICES.staging >= ADDON_COST_USD.staging * 9);
     assert.ok(VIDEO_PRICES.voiceover >= 60 * ADDON_COST_USD.voiceover_per_second * 2); // a 60 s narration plus its free redo
     assert.ok(VIDEO_PRICES.captions >= (ADDON_COST_USD.captions + ADDON_COST_USD.script) * 9);
+  });
+  test("no 1080p (or other) vendor rate is stored; Phase A does not invent one", () => {
+    const src = fs.readFileSync("lib/video-config.js", "utf8");
+    assert.match(src, /1080p is not offered/);
+    assert.doesNotMatch(src, /PRICE_PER_SECOND.*1080|1080p.*0\.\d+/);
+    assert.equal(pricingSummary().resolution, "720p");
   });
   test("changing one number in VIDEO_PRICES changes the charge, the page's prices and the quote together", async () => {
     const saved = { voiceover: VIDEO_PRICES.voiceover, v30: VIDEO_PRICES.video[30] };
