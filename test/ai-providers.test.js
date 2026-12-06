@@ -4,7 +4,7 @@ import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "fs";
 import {
-  DEFAULT_TEXT_MODEL, DEFAULT_CAPTIONS_MODEL, textModel, captionsModel, videoModel, voiceoverModel, stagingModel, stagingImageSize,
+  DEFAULT_TEXT_MODEL, DEFAULT_CAPTIONS_MODEL, DEFAULT_C2C_MODEL, textModel, captionsModel, c2cModel, videoModel, voiceoverModel, stagingModel, stagingImageSize,
   claudeExtras, claudeText, anthropicVersion,
 } from "../lib/ai-models.js";
 import {
@@ -44,14 +44,16 @@ describe("model IDs", () => {
   test("defaults are the approved models; every one can be overridden by env", () => {
     assert.equal(textModel({}), "claude-sonnet-5-5");
     assert.equal(captionsModel({}), "claude-haiku-5-5");
+    assert.equal(c2cModel({}), "claude-opus-5-5");
     assert.equal(videoModel({}), "gemini-omni-1.2-flash");
     assert.equal(voiceoverModel({}), "gemini-3.8-flash-tts");
     assert.equal(stagingModel({}), "gemini-nano-banana-2.1");
     assert.equal(stagingImageSize({}), "2K");
-    assert.equal(DEFAULT_TEXT_MODEL, "claude-sonnet-5-5"); assert.equal(DEFAULT_CAPTIONS_MODEL, "claude-haiku-5-5");
-    const env = { MODEL: "m1", CAPTIONS_MODEL: "m2", VIDEO_MODEL: "m3", VOICEOVER_MODEL: "m4", STAGING_MODEL: "m5", STAGING_IMAGE_SIZE: "4k" };
-    assert.deepEqual([textModel(env), captionsModel(env), videoModel(env), voiceoverModel(env), stagingModel(env), stagingImageSize(env)], ["m1", "m2", "m3", "m4", "m5", "4K"]);
+    assert.equal(DEFAULT_TEXT_MODEL, "claude-sonnet-5-5"); assert.equal(DEFAULT_CAPTIONS_MODEL, "claude-haiku-5-5"); assert.equal(DEFAULT_C2C_MODEL, "claude-opus-5-5");
+    const env = { MODEL: "m1", CAPTIONS_MODEL: "m2", C2C_MODEL: "m6", VIDEO_MODEL: "m3", VOICEOVER_MODEL: "m4", STAGING_MODEL: "m5", STAGING_IMAGE_SIZE: "4k" };
+    assert.deepEqual([textModel(env), captionsModel(env), c2cModel(env), videoModel(env), voiceoverModel(env), stagingModel(env), stagingImageSize(env)], ["m1", "m2", "m6", "m3", "m4", "m5", "4K"]);
     assert.equal(textModel({ MODEL: "  " }), "claude-sonnet-5-5"); // blank is "unset"
+    assert.equal(c2cModel({ C2C_MODEL: "  " }), "claude-opus-5-5");
     assert.equal(stagingImageSize({ STAGING_IMAGE_SIZE: "huge" }), "2K");
   });
   test("the Omni request body uses VIDEO_MODEL (default gemini-omni-1.2-flash) at 720p", () => {
@@ -82,9 +84,12 @@ describe("model IDs", () => {
   test("thinking settings: 5.5 models get 'thinking off'; any other model gets nothing extra", () => {
     assert.deepEqual(claudeExtras("claude-sonnet-5-5"), { thinking: { type: "between_tools" } }); // Sonnet 5.5 rejects "disabled"
     assert.deepEqual(claudeExtras("claude-haiku-5-5"), { thinking: { type: "disabled" } });
+    assert.deepEqual(claudeExtras("claude-opus-5-5"), { thinking: { type: "adaptive" } }); // Opus 5.5 rejects disabled / between_tools
+    assert.deepEqual(claudeExtras("claude-opus-5-5-custom"), { thinking: { type: "adaptive" } });
     assert.deepEqual(claudeExtras("claude-sonnet-4-6"), {});
     assert.deepEqual(claudeExtras("some-future-model"), {});
     assert.deepEqual(claudeExtras("claude-sonnet-5-5", { TEXT_THINKING: "adaptive" }), {});
+    assert.deepEqual(claudeExtras("claude-opus-5-5", { TEXT_THINKING: "adaptive" }), {}); // omit is equivalent to adaptive
     assert.equal(anthropicVersion({}), "2026-10-21"); assert.equal(anthropicVersion({ ANTHROPIC_VERSION: "2027-01-01" }), "2027-01-01");
   });
   test("claudeText skips thinking blocks and joins text blocks", () => {

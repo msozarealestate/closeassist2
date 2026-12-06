@@ -6,7 +6,8 @@ Everything here is behind **`AI_PROVIDERS_LIVE`**. Unset or `0`, the add-ons sta
 
 | Job | Env var | Default |
 | --- | --- | --- |
-| Writing (analyze, generate, concierge, MCP, CMA, launch kit, presentations, AI scripts) | `MODEL` | `claude-sonnet-5-5` |
+| Writing (analyze, generate, concierge, MCP, CMA, launch kit, presentations, AI scripts, C2C status emails) | `MODEL` | `claude-sonnet-5-5` |
+| Contract-to-Close contract and deadline review / extraction | `C2C_MODEL` | `claude-opus-5-5` |
 | AI captions | `CAPTIONS_MODEL` | `claude-haiku-5-5` |
 | Video (720p) | `VIDEO_MODEL` | `gemini-omni-1.2-flash` |
 | Voiceover (preset voices only) | `VOICEOVER_MODEL` | `gemini-3.8-flash-tts` |
@@ -15,15 +16,16 @@ Everything here is behind **`AI_PROVIDERS_LIVE`**. Unset or `0`, the add-ons sta
 One helper owns the IDs and the Claude request settings: `lib/ai-models.js`. The in-browser "Muse" path in `v10-work.html` uses the same default (override on one device with localStorage `ca-claude-model`).
 
 ### Claude 5.5 thinking (cost caution)
-`claude-sonnet-5-5` and `claude-haiku-5-5` think by default. Thinking tokens are **billed as output** and **count against `max_tokens`**, so a 600 to 3000 token cap can be spent before any text appears. These writing jobs never needed up-front thinking, so the code sends it off, like the old models behaved:
+`claude-sonnet-5-5` and `claude-haiku-5-5` think by default. Thinking tokens are **billed as output** and **count against `max_tokens`**, so a 600 to 3000 token cap can be spent before any text appears. Writing jobs never needed up-front thinking, so the code sends it off, like the old models behaved:
 - Sonnet 5.5 rejects `thinking:{type:"disabled"}` (400), so it gets `thinking:{type:"between_tools"}`.
 - Haiku 5.5 gets `thinking:{type:"disabled"}`.
-- Any other model ID in `MODEL` gets no `thinking` field (it could 400).
-- `TEXT_THINKING=adaptive` turns the default thinking back on. If you do, raise the `max_tokens` caps too, and expect higher output cost.
+- Opus 5.5 (C2C review only) cannot turn thinking off. Official Anthropic docs (read 2026-12-06: [What's new in Claude Opus 5.5](https://platform.claude.com/docs/en/models/opus-5-5/whats-new-opus-5-5) and the [Thinking](https://platform.claude.com/docs/en/build-with-claude/thinking) table) say omit the field or send `thinking:{type:"adaptive"}` — they are equivalent. `disabled`, `between_tools`, and `enabled` all return 400. The review path sends `adaptive` and uses a 4096 `max_tokens` cap so thinking plus the JSON answer can fit. Status-email writing stays on Sonnet at 800 tokens.
+- Any other model ID in `MODEL` or `C2C_MODEL` gets no `thinking` field (it could 400).
+- `TEXT_THINKING=adaptive` turns the default thinking back on for the writing models. If you do, raise the `max_tokens` caps too, and expect higher output cost. For Opus 5.5 this just omits the field, which the API treats the same as `adaptive`.
 - Responses are read by block type, so a leading thinking block can never be mistaken for the answer, and a reply that stops at the cap with no text is an error (the add-on charge is refunded), not an empty draft.
 - Requests send `anthropic-version: 2026-10-21` (`ANTHROPIC_VERSION` overrides). No `temperature`, `top_p`, `top_k`, prefill, or thinking budget is sent (all rejected by these models).
 
-Prices read on 2026-12-05: Sonnet 5.5 $2 / $10 per million tokens, Haiku 5.5 $0.10 / $0.50, `claude-sonnet-4-6` $3 / $15 (still active, not retiring before Feb 17, 2027).
+Prices read on 2026-12-05 from vendor price trackers: Sonnet 5.5 $2 / $10 per million tokens, Haiku 5.5 $0.10 / $0.50, Opus 5.5 $4 / $20 (twice Sonnet), `claude-sonnet-4-6` $3 / $15 (still active, not retiring before Feb 17, 2027).
 
 ## Voiceover: Gemini TTS
 `POST https://generativelanguage.googleapis.com/v1beta/interactions` (Interactions API), key in the `x-goog-api-key` header only. Preset voice names only (`lib/video-studio-config.js`). The reply is a 24 kHz mono WAV; its length is read from the header. Language is detected from the text. The narration must fit the clip (checked; refunded if it does not). The WAV is kept in Blob so the composer can lay it under the video; its address is inside the signed receipt, never sent to the page. TTS price is $9 per million audio tokens through 2026-12-31 and doubles on 2027-01-01 (25 audio tokens per second).
@@ -82,7 +84,7 @@ Spend guard (real dollars, server-side only): staging 6 cents, voiceover 1 cent,
 
 ## Env vars to set before turning it on (names only)
 Already in use: `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `KV_REST_API_URL`, `KV_REST_API_TOKEN` (or the `UPSTASH_REDIS_REST_*` pair), `BLOB_READ_WRITE_TOKEN`, `APP_SECRET`, `VIDEO_ALLOW_AGENTS`.
-New: `AI_PROVIDERS_LIVE` (the switch). Optional: `MODEL`, `CAPTIONS_MODEL`, `VIDEO_MODEL`, `VOICEOVER_MODEL`, `STAGING_MODEL`, `STAGING_IMAGE_SIZE`, `COMPOSE_SNAPSHOT_ID`, `PACK_CHAIN_FRAMES`, `TEXT_THINKING`, `ANTHROPIC_VERSION`.
+New: `AI_PROVIDERS_LIVE` (the switch). Optional: `MODEL`, `C2C_MODEL`, `CAPTIONS_MODEL`, `VIDEO_MODEL`, `VOICEOVER_MODEL`, `STAGING_MODEL`, `STAGING_IMAGE_SIZE`, `COMPOSE_SNAPSHOT_ID`, `PACK_CHAIN_FRAMES`, `TEXT_THINKING`, `ANTHROPIC_VERSION`.
 If `MODEL` is already pinned to an old model in Vercel, that pin wins over the new default; remove it to get `claude-sonnet-5-5`.
 
 ## First live smoke test

@@ -16,6 +16,7 @@ A per-deal tracker for the listing agent's side of an Illinois (MRED) transactio
 | Deal store and access | `lib/c2c-store.js` |
 | Calendar export | `lib/c2c-ics.js` |
 | Status email (template, AI prompt, fact guard) | `lib/c2c-email.js` |
+| Contract/deadline review (extract dates, compare, suggestions only) | `lib/c2c-review.js` |
 | Client page data (milestones only) | `lib/c2c-public.js` |
 | AI deps and cap | `lib/c2c-http.js` |
 | Tests | `test/c2c.test.js` |
@@ -104,14 +105,24 @@ Results that land on a weekend or holiday are flagged (⚠). They aren't moved, 
 - The UI shows why a draft was replaced.
 - **Copy to clipboard only.** Nothing is sent from the app.
 
+
+## Contract and deadline review (optional AI)
+`POST /api/c2c {action:"review", id?, deal?, text}`
+- Paste text from the signed contract. The call extracts the contract date, closing date, and any milestone dates clearly written in that text, then compares them to the deal's current timeline.
+- **Suggestions only.** Nothing is written to the deal until the agent applies a suggestion and saves. Dates that aren't clearly stated are omitted; the parser drops anything that isn't a valid `YYYY-MM-DD` date, so a model cannot invent a date the code will apply.
+- Uses `C2C_MODEL` (default `claude-opus-5-5`). Status-email writing stays on `MODEL` (Sonnet 5.5).
+- Same gate and daily cap as drafts (`C2C_DAILY_CAP`; owner uncapped). With no `ANTHROPIC_API_KEY`, the call returns `ai_not_configured` and does not extract dates.
+- **Prompt:** current deal dates plus the pasted contract text. No price, notes, or contacts.
+- The signed contract still governs. This is not legal advice.
+
 ## Sample deals
 "Add sample deals" creates three deals once per account. They're labeled `SAMPLE – …` in the address, carry `sample: true` (SAMPLE badges and banners in the tracker, on the client page, and in .ics), and use made-up names like "Sample Seller A". Dates are relative to today, so the badges show overdue, due this week, and on track. Delete them like any deal.
 
 ## Env
-`C2C_DAILY_CAP`: name only, in `.env.example`. Nothing else is new. It uses the existing `APP_SECRET`, Redis (`KV_REST_API_*` / `UPSTASH_REDIS_REST_*`), `ANTHROPIC_API_KEY`, and `MODEL`.
+`C2C_DAILY_CAP`: name only, in `.env.example`. It uses the existing `APP_SECRET`, Redis (`KV_REST_API_*` / `UPSTASH_REDIS_REST_*`), and `ANTHROPIC_API_KEY`. Status-email drafts use `MODEL` (default `claude-sonnet-5-5`). Contract and deadline review uses `C2C_MODEL` (default `claude-opus-5-5`). Review is suggestions only: paste contract text, compare extracted dates to the timeline, and apply nothing until the agent accepts and saves.
 
 ## Tests
-`test/c2c.test.js` (20 tests) covers:
+`test/c2c.test.js` covers:
 - business days across weekends, Thanksgiving, and New Year
 - the mortgage "earlier of" rule
 - editable defaults, N/A, done, and weekend flags
@@ -126,6 +137,7 @@ Results that land on a weekend or holiday are flagged (⚠). They aren't moved, 
 - date parsing
 - AI rejection of ten kinds of invented facts
 - the prompt carrying no private data
+- contract review: extraction, comparison, no invented dates, no private notes in the prompt, caps shared with drafts, other agents blocked
 - caps (default, override, 0, agent capped, owner uncapped, no key)
 - storage missing
 

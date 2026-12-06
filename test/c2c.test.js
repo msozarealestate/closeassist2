@@ -4,8 +4,9 @@ import { computeTimeline, milestoneStatus, dealSummary, addBizDays, isHoliday, D
 import { normalizeDeal, DealError, createDeal, getDeal, listDeals } from "../lib/c2c-store.js";
 import { buildIcs, icsEscape, foldLine } from "../lib/c2c-ics.js";
 import { templateEmail, checkDraft, draftEmail, findDates } from "../lib/c2c-email.js";
+import { parseReview, compareReview, reviewContract } from "../lib/c2c-review.js";
 import { publicStatus } from "../lib/c2c-public.js";
-import { c2cCapFrom } from "../lib/c2c-http.js";
+import { c2cCapFrom, anthropicEmail, anthropicReview, C2C_EMAIL_MAX_TOKENS, C2C_REVIEW_MAX_TOKENS } from "../lib/c2c-http.js";
 import { createC2cHandler, sampleDeals } from "../api/c2c.js";
 import { presentDeps, tokenFor, addAgent, call, PresentRedis } from "./present-helpers.js";
 
@@ -99,6 +100,8 @@ async function setup(opts = {}) {
   const ctx = presentDeps({ now: NOW, ...opts });
   ctx.deps.c2cCap = () => (opts.c2cCap ?? 20);
   ctx.deps.newId = undefined;
+  ctx.calls.review = 0;
+  ctx.deps.review = async (p) => { ctx.calls.review++; ctx.calls.lastReview = p; return opts.review ? opts.review(p) : JSON.stringify({ contractDate: "2026-11-24", closingDate: "2027-01-08", milestones: {}, quotes: [] }); };
   await addAgent(ctx.redis, "u_a");
   await addAgent(ctx.redis, "u_b");
   await addAgent(ctx.redis, "u_off", "disabled");
@@ -123,6 +126,7 @@ test("api: only the deal's agent and the owner can see a deal", async () => {
   assert.equal((await post("u_b", { action: "delete", id })).statusCode, 404);
   assert.equal((await post("u_b", { action: "share", id })).statusCode, 404);
   assert.equal((await post("u_b", { action: "draft", id })).statusCode, 404);
+  assert.equal((await post("u_b", { action: "review", id, text: "Acceptance Date: November 24, 2026." })).statusCode, 404);
   assert.equal((await post("u_b", { action: "ics", id })).statusCode, 404);
   assert.equal((await post("u_b", { action: "list" })).body.deals.length, 0);
   assert.equal((await post("owner", { action: "list" })).body.deals.length, 1);
@@ -327,4 +331,123 @@ test("store: listDeals for owner returns all, agents only theirs", async () => {
   assert.equal((await listDeals(redis, "u_a")).length, 1);
   const [d] = await listDeals(redis, "u_b");
   await assert.rejects(getDeal(redis, d.id, "u_a"), DealError);
+});
+
+// ---------- contract / deadline review (Opus) ----------
+test("review: extracts valid dates, drops invented ones, and only suggests diffs", () => {
+  const parsed = parseReview(JSON.stringify({
+    contractDate: "2026-11-24",
+    closingDate: "not-a-date",
+    milestones: { attorney: { date: "2026-12-05" }, inspection: { date: "bogus" }, mystery: { date: "2026-12-01" } },
+    quotes: [{ key: "attorney", quote: "Attorney Review ends December 5, 2026" }, { key: "nope", quote: "ignore" }],
+  }));
+  assert.equal(parsed.contractDate, "2026-11-24");
+  assert.equal(parsed.closingDate, null);
+  assert.deepEqual(parsed.milestones, { attorney: { date: "2026-12-05" } });
+  assert.deepEqual(parsed.quotes, [{ key: "attorney", quote: "Attorney Review ends December 5, 2026" }]);
+  assert.equal(parseReview("not json"), null);
+
+  const d = deal();
+  const compared = compareReview(parsed, { deal: d, timeline: tlOf(d) });
+  const byKey = Object.fromEntries(compared.comparisons.map((c) => [c.key, c]));
+  assert.equal(byKey.contractDate.status, "match");
+  assert.equal(byKey.attorney.status, "diff");
+  assert.equal(byKey.attorney.current, "2026-12-02");
+  assert.equal(compared.suggestions.attorney, undefined);
+  assert.deepEqual(compared.suggestions.milestones.attorney, { date: "2026-12-05" });
+  assert.ok(!compared.suggestions.contractDate);
+});
+
+test("review: prompt carries no private notes or prices", async () => {
+  let seen;
+  const d = deal();
+  await reviewContract({ text: "Acceptance Date: November 24, 2026.", deal: d, timeline: tlOf(d), today: TODAY, generateReview: async (p) => { seen = p; return "{}"; } });
+  const all = seen.system + seen.user;
+  assert.ok(!all.includes("PRIVATE"));
+  assert.ok(!all.includes("389000"));
+  assert.ok(!all.includes("seller@example.com"));
+  assert.match(seen.user, /November 24, 2026/);
+});
+
+test("review: AI errors and empty text fall back without inventing dates", async () => {
+  const d = deal();
+  const tl = tlOf(d);
+  assert.equal((await reviewContract({ text: "   ", deal: d, timeline: tl })).reason, "no_text");
+  assert.equal((await reviewContract({ text: "x", deal: d, timeline: tl })).reason, "ai_not_configured");
+  assert.equal((await reviewContract({ text: "x", deal: d, timeline: tl, generateReview: async () => "not json" })).reason, "ai_bad_output");
+  assert.equal((await reviewContract({ text: "x", deal: d, timeline: tl, generateReview: async () => { throw new Error("x"); } })).reason, "ai_error");
+});
+
+test("api: review compares extracted dates; no key and cap skip the call; owner uncapped", async () => {
+  const { post, calls } = await setup({
+    c2cCap: 1,
+    review: async () => JSON.stringify({ contractDate: "2026-11-20", closingDate: "2027-01-08", milestones: { earnest: { date: "2026-11-30" } }, quotes: [] }),
+  });
+  const id = (await post("u_a", { action: "create", deal: DEAL })).body.deal.id;
+  const r = await post("u_a", { action: "review", id, text: "This Contract was accepted on November 20, 2026. Closing shall be on January 8, 2027. Earnest money is due November 30, 2026." });
+  assert.equal(r.statusCode, 200);
+  assert.equal(r.body.ok, true);
+  assert.equal(r.body.source, "ai");
+  const byKey = Object.fromEntries(r.body.comparisons.map((c) => [c.key, c]));
+  assert.equal(byKey.contractDate.status, "diff");
+  assert.equal(byKey.contractDate.suggested, "2026-11-20");
+  assert.equal(byKey.closingDate.status, "match");
+  assert.equal(byKey.earnest.status, "match");
+  assert.equal(r.body.suggestions.contractDate, "2026-11-20");
+  assert.ok(!r.body.suggestions.closingDate);
+  assert.equal(calls.review, 1);
+  assert.equal(calls.generate, 0);
+  assert.match(JSON.stringify(calls.lastReview), /November 20, 2026/);
+  assert.ok(!JSON.stringify(calls.lastReview).includes("PRIVATE"));
+
+  const capped = await post("u_a", { action: "review", id, text: "Acceptance Date: November 24, 2026." });
+  assert.equal(capped.body.ok, false);
+  assert.equal(capped.body.reason, "daily_cap");
+  assert.equal(calls.review, 1, "capped review does not call the model");
+
+  assert.equal((await post("owner", { action: "review", id, text: "Acceptance Date: November 20, 2026." })).body.ok, true);
+  assert.equal(calls.review, 2);
+
+  const empty = await post("u_a", { action: "review", id, text: "  " });
+  assert.equal(empty.statusCode, 400);
+  assert.equal(empty.body.code, "no_text");
+
+  const noKey = await setup({ aiKey: false });
+  const id2 = (await noKey.post("u_a", { action: "create", deal: DEAL })).body.deal.id;
+  const skipped = await noKey.post("u_a", { action: "review", id: id2, text: "Acceptance Date: November 24, 2026." });
+  assert.equal(skipped.body.ok, false);
+  assert.equal(skipped.body.reason, "ai_not_configured");
+  assert.equal(noKey.calls.review, 0);
+});
+
+test("c2c-http: status emails use the text model; review uses Opus with a higher token cap", async () => {
+  const calls = [];
+  const createClient = () => ({
+    messages: {
+      create: async (body) => {
+        calls.push(body);
+        return { content: [{ type: "thinking", thinking: "" }, { type: "text", text: "ok" }] };
+      },
+    },
+  });
+  const env = { ANTHROPIC_API_KEY: "test-key" };
+  assert.equal(await anthropicEmail(env, { system: "s", user: "u" }, createClient), "ok");
+  assert.equal(calls[0].model, "claude-sonnet-5-5");
+  assert.equal(calls[0].max_tokens, C2C_EMAIL_MAX_TOKENS);
+  assert.deepEqual(calls[0].thinking, { type: "between_tools" });
+
+  assert.equal(await anthropicReview(env, { system: "s", user: "u" }, createClient), "ok");
+  assert.equal(calls[1].model, "claude-opus-5-5");
+  assert.equal(calls[1].max_tokens, C2C_REVIEW_MAX_TOKENS);
+  assert.deepEqual(calls[1].thinking, { type: "adaptive" });
+  assert.ok(C2C_REVIEW_MAX_TOKENS > C2C_EMAIL_MAX_TOKENS);
+
+  // C2C_MODEL override must not change the email path
+  const env2 = { ANTHROPIC_API_KEY: "test-key", C2C_MODEL: "claude-sonnet-5-5", MODEL: "claude-haiku-5-5" };
+  await anthropicEmail(env2, { system: "s", user: "u" }, createClient);
+  await anthropicReview(env2, { system: "s", user: "u" }, createClient);
+  assert.equal(calls[2].model, "claude-haiku-5-5");
+  assert.deepEqual(calls[2].thinking, { type: "disabled" });
+  assert.equal(calls[3].model, "claude-sonnet-5-5");
+  assert.deepEqual(calls[3].thinking, { type: "between_tools" });
 });
