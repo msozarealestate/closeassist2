@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildPropertyUrl, createMlsClient, toComp, applyRecords, syncRun, searchComps, mlsConfig, prefixedListingId, API_BASE, LIMITS, MlsError } from "../lib/mls-grid.js";
+import { buildPropertyUrl, createMlsClient, toComp, applyRecords, syncRun, searchComps, mlsConfig, prefixedListingId, isResidentialListing, API_BASE, LIMITS, MlsError } from "../lib/mls-grid.js";
 import { PresentRedis } from "./present-helpers.js";
 
 const filterOf = (url) => decodeURIComponent(new URL(url).searchParams.get("$filter"));
@@ -10,7 +10,7 @@ function fakeFetch(pages) {
   const fn = async (url, opts) => {
     calls.push({ url, opts });
     const p = typeof pages === "function" ? pages(url, calls.length) : pages[calls.length - 1];
-    if (p && p.status) return { ok: p.status < 400, status: p.status, json: async () => ({}) };
+    if (p && p.status) return { ok: p.status < 400, status: p.status, json: async () => ({}), text: async () => (p && p.body) || "" };
     return { ok: true, status: 200, json: async () => p };
   };
   fn.calls = calls;
@@ -33,7 +33,12 @@ test("every query filters one OriginatingSystemName ('mred'); initial uses MlgCa
   const f = filterOf(u);
   assert.match(f, /^OriginatingSystemName eq 'mred'/);
   assert.match(f, /MlgCanView eq true/);
-  assert.match(f, /ModificationTimestamp gt 2026-01-01T00:00:00.000Z/);
+  assert.match(f, /ModificationTimestamp gt 2026-01-01T00:00:00Z/);
+  // PropertyType is NOT searchable on MLS Grid's replication server (HTTP 400
+  // live 2026-12-05) and the StandardStatus `in (...)` list is outside their
+  // documented query set; both are filtered locally instead.
+  assert.ok(!/PropertyType/.test(f), f);
+  assert.ok(!/StandardStatus/.test(f), f);
   assert.equal(new URL(u).searchParams.get("$top"), String(LIMITS.pageTop));
   assert.ok(new URL(u).searchParams.get("$select").includes("ClosePrice"));
 });
@@ -97,6 +102,18 @@ test("hourly budget stops requests before MLS Grid's limit", async () => {
   assert.equal(f.calls.length, 2);
 });
 
+test("400 'Invalid select field' retries once without $select", async () => {
+  const f = fakeFetch((url) => (new URL(url).searchParams.has("$select")
+    ? { status: 400, body: JSON.stringify({ error: { message: "Invalid select field" } }) }
+    : { value: [{ ListingKey: "x" }] }));
+  const client = createMlsClient({ token: "tok", fetchImpl: f, sleep: noSleep });
+  const out = await client.get(buildPropertyUrl({ mode: "initial", since: "2026-01-01T00:00:00.000Z" }));
+  assert.equal(out.value.length, 1);
+  assert.equal(f.calls.length, 2);
+  assert.ok(new URL(f.calls[0].url).searchParams.has("$select"));
+  assert.ok(!new URL(f.calls[1].url).searchParams.has("$select"));
+});
+
 test("401 gives a clear token/subscription error", async () => {
   const client = createMlsClient({ token: "tok", fetchImpl: fakeFetch([{ status: 401 }]), sleep: noSleep });
   await assert.rejects(client.get(API_BASE + "/P"), (e) => e.code === "mls_auth");
@@ -127,7 +144,7 @@ test("syncRun follows @odata.nextLink, switches to replication, and resumes from
   assert.equal(out.state.cursor, "2026-11-02T00:00:00.000Z");
   const out2 = await syncRun({ client, redis: r, zips: ["60098"] });
   assert.ok(!/MlgCanView/.test(filterOf(f.calls[2].url)));
-  assert.match(filterOf(f.calls[2].url), /ModificationTimestamp gt 2026-11-02T00:00:00.000Z/);
+  assert.match(filterOf(f.calls[2].url), /ModificationTimestamp gt 2026-11-02T00:00:00Z/);
   assert.equal(out2.state.count, 3);
 });
 
@@ -149,3 +166,29 @@ test("searchComps filters the local replica by status, beds, size, and sold wind
   assert.deepEqual(out.map((c) => c.id).sort(), ["1", "4"]);
 });
 
+test("applyRecords uses the same residential filter as the initial sync; non-residential is dropped", async () => {
+  const r = new PresentRedis();
+  const keep = rec("1");
+  const land = rec("2", { PropertyType: "Land" });
+  const commercial = rec("3", { PropertyType: "Commercial" });
+  const income = rec("4", { PropertyType: "ResidentialIncome" });
+  const a = await applyRecords(r, [keep, land, commercial, income], ["60098"]);
+  assert.equal(a.kept, 1);
+  assert.ok(await r.get("mls:l:1"));
+  assert.equal(await r.get("mls:l:2"), null);
+  assert.equal(await r.get("mls:l:3"), null);
+  assert.equal(await r.get("mls:l:4"), null);
+  assert.ok(isResidentialListing(keep));
+  assert.ok(!isResidentialListing(land));
+  // A listing already in the pool that changes to non-residential is removed.
+  const b = await applyRecords(r, [rec("1", { PropertyType: "CommercialSale", ModificationTimestamp: "2026-11-20T00:00:00.000Z" })], ["60098"]);
+  assert.equal(b.removed, 1);
+  assert.equal(b.kept, 0);
+  assert.equal(await r.get("mls:l:1"), null);
+  assert.deepEqual(await r.smembers("mls:zip:60098"), []);
+  // Replication queries still must not filter PropertyType (deletes and type changes have to arrive).
+  const url = buildPropertyUrl({ mode: "replicate", since: "2026-11-02T00:00:00.000Z" });
+  const filter = decodeURIComponent(new URL(url).searchParams.get("$filter"));
+  assert.ok(!/PropertyType/.test(filter), filter);
+  assert.match(decodeURIComponent(url), /\$select=.*PropertyType/); // still selected so applyRecords can filter
+});

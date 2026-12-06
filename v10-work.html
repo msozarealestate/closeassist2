@@ -2952,7 +2952,7 @@ function LoginScreen({ onSuccess }) {
 // Commission Statement hard to find). Order + favorites persist per
 // account (home.order / home.favs) so each agent arranges their own
 // home screen.
-const HOME_ICONS = { crm: "👥", marketing: "🎨", video: "🎥", present: "📑", launchkit: "🚀", buyers: "🔑", sellers: "🏠",
+const HOME_ICONS = { crm: "👥", marketing: "🎨", video: "🎥", present: "📑", launchkit: "🚀", c2c: "📅", crmpro: "📇", openhouse: "📝", buyers: "🔑", sellers: "🏠",
   follow: "💬", obj: "🛡️", warm: "🔥", ref: "🤝", vm: "📞", rev: "⭐",
   content: "🗓️", engage: "🎯", mile: "🎉", hooks: "🎬", tot: "🔀", market: "📈", news: "📰",
   listing: "✍️", listpres: "🖥️", cma: "📊", price: "🏷️", open: "🚪", prep: "📋",
@@ -2983,6 +2983,16 @@ function HomeView({ profile, goTool, goCRM, goCRMSide, goMarketing, lang }) {
     // accounts; AI + publish are member-gated server-side. /launchkit.html
     // redirects here so older links still work.
     { id: "launchkit", label: es ? "Kit de lanzamiento" : "Launch Kit", color: C.amber, run: () => { window.location.href = "/launch-kit.html"; } },
+    // Contract-to-Close Tracker (PR #4): standalone /c2c.html. Deals are stored
+    // per account server-side, so guests (shared login) don't get the tile.
+    ...(CA_ACCT === "guest" ? [] : [{ id: "c2c", label: es ? "Del contrato al cierre" : "Contract-to-Close", color: C.moss, run: () => { window.location.href = "/c2c.html"; } }]),
+    // CloseAssist CRM (PR, phase 4): standalone /crm.html — server-side leads,
+    // routing, smart lists, action plans; Open House sign-in creates QR forms.
+    // Leads are stored per account, so the shared guest login doesn't get these tiles.
+    ...(CA_ACCT === "guest" ? [] : [
+      { id: "crmpro", label: es ? "CRM CloseAssist" : "CloseAssist CRM", color: C.moss, run: () => { window.location.href = "/crm.html"; } },
+      { id: "openhouse", label: es ? "Registro de casa abierta" : "Open House sign-in", color: C.moss, run: () => { window.location.href = "/crm.html#openhouse"; } },
+    ]),
     { id: "buyers", label: crmT.buyers, sub: buyerCount + " " + crmT.contactsWord, color: C.moss, run: () => goCRMSide("buyer") },
     { id: "sellers", label: crmT.sellers, sub: sellerCount + " " + crmT.contactsWord, color: C.moss, run: () => goCRMSide("seller") },
   ];
@@ -3231,8 +3241,8 @@ function MuseDrawer({ open, onClose, onKeyChange }) {
         )}
         {msg && <p style={{ fontFamily: SAN, fontSize: 13, color: C.moss, fontWeight: 600 }}>{msg}</p>}
         <div style={{ marginTop: 20, borderTop: "1.5px solid " + C.line, paddingTop: 18 }}>
-          <span style={{ fontFamily: SER, fontWeight: 700, fontSize: 19, color: C.ink }}>Follow Up Boss</span>
-          <p style={{ fontFamily: SAN, fontSize: 13, color: C.faint, lineHeight: 1.6, marginTop: 6 }}>The FUB buttons (log a draft, send a deal, deadline tasks) write into a Follow Up Boss account. Connect your own FUB and they write into <b>yours</b>. Without it, they go to the CloseAssist account — fine for a look around, not for real clients.</p>
+          <span style={{ fontFamily: SER, fontWeight: 700, fontSize: 19, color: C.ink }}>Connect Follow Up Boss (optional — for Zillow Flex agents)</span>
+          <p style={{ fontFamily: SAN, fontSize: 13, color: C.faint, lineHeight: 1.6, marginTop: 6 }}>Leads go into the <b>CloseAssist CRM</b> (📇 tile). Only connect Follow Up Boss if you already use it — for example, as a Zillow Flex agent. Once connected, you can turn on two-way sync in CloseAssist CRM → Settings, and the FUB buttons (log a draft, send a deal, deadline tasks) write into <b>your</b> FUB. Without it, those buttons go to the CloseAssist account — fine for a look around, not for real clients.</p>
           {fubOAuth ? (
             <div>
               <p style={{ fontFamily: SAN, fontSize: 14, color: C.moss, fontWeight: 700 }}>✓ Your Follow Up Boss is connected{fubOAuthName ? <span style={{ fontWeight: 400, color: C.faint }}> ({fubOAuthName})</span> : null}</p>
