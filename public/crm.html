@@ -175,6 +175,23 @@
         </details>
         <p class="err" id="snapErr"></p>
       </div>
+      <div class="card hidden" id="homesCard">
+        <div class="row spread"><div><h2 data-t="homesT">Homes &amp; listing alerts</h2><div class="muted" id="homesStatus"></div></div></div>
+        <div id="homesBody"></div>
+        <details id="ssNew" style="margin-top:10px"><summary class="link" data-t="ssAdd">+ Set up a saved search for this client</summary>
+          <div class="ssgrid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-top:8px">
+            <div><label class="h" data-t="ssWhere">City or ZIP</label><input type="text" id="ssWhere" /></div>
+            <div><label class="h" data-t="ssMin">Min price</label><input type="number" id="ssMin" min="0" step="10000" /></div>
+            <div><label class="h" data-t="ssMax">Max price</label><input type="number" id="ssMax" min="0" step="10000" /></div>
+            <div><label class="h" data-t="ssBeds">Beds (min)</label><select id="ssBeds"><option value="">Any</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></div>
+            <div><label class="h" data-t="ssBaths">Baths (min)</label><select id="ssBaths"><option value="">Any</option><option>1</option><option>1.5</option><option>2</option><option>3</option></select></div>
+            <div><label class="h" data-t="ssStatus">Status</label><select id="ssStatusSel"><option value="all">Active + Coming Soon</option><option value="active">Active</option><option value="coming_soon">Coming Soon</option></select></div>
+            <div><label class="h" data-t="ssFreq">Email</label><select id="ssFreq"><option value="daily">Daily digest</option><option value="weekly">Weekly (Mondays)</option><option value="paused">Paused</option></select></div>
+          </div>
+          <div class="row" style="margin-top:8px"><button class="btn sm moss" id="ssSave" data-t="ssSave">Save search</button><span class="muted" data-t="ssOptNote">Emails only go out after the client opts in on your search page.</span></div>
+        </details>
+        <p class="err" id="homesErr"></p>
+      </div>
       <div class="pgrid">
         <div>
           <div class="card">
@@ -356,6 +373,7 @@
     }
   };
   Object.assign(T.en, {
+    homesT: "Homes & listing alerts", ssAdd: "+ Set up a saved search for this client", ssWhere: "City or ZIP", ssMin: "Min price", ssMax: "Max price", ssBeds: "Beds (min)", ssBaths: "Baths (min)", ssStatus: "Status", ssFreq: "Email", ssSave: "Save search", ssOptNote: "Emails only go out after the client opts in on your search page.", ssOptedIn: "opted in", ssSms: "text consent on file (texts not sent yet)", ssLast: "Last alert", ssDry: "dry run", ssList: "Saved searches", ssOpen: "Open on site", ssNone: "No saved searches yet.", ssInstant: "Also email right away when a favorite home changes (never 9 p.m.–8 a.m. CT)", ssDelQ: "Delete this saved search?", ssDel: "Delete",
     snapT: "Lead snapshot", snapRegen: "Regenerate", snapSample: "SAMPLE — made-up demo data, not a real property", snapHome: "Their home", snapVisited: "Open house they visited",
     snapUpdated: "Updated {when}", vEstimate: "Value", vHistory: "Price & listing history", vNext: "Suggested next step", est_cma: "Comp-based estimate", est_agent: "Your estimate",
     estCma: "From {n} nearby sales · {c} confidence · not an appraisal", conf_high: "high", conf_medium: "medium", conf_low: "low", estAgent: "Entered by you", noEst: "No estimate yet.",
@@ -369,6 +387,7 @@
     bdgNone: "No MLS data yet", bdgYou: "You: {a}–{b}", bdgSold: "Sold {a}", bdgHist: "MLS history",
   });
   Object.assign(T.es, {
+    homesT: "Casas y alertas", ssAdd: "+ Crear una búsqueda guardada para este cliente", ssWhere: "Ciudad o código postal", ssMin: "Precio mínimo", ssMax: "Precio máximo", ssBeds: "Recámaras (mín.)", ssBaths: "Baños (mín.)", ssStatus: "Estado", ssFreq: "Correo", ssSave: "Guardar búsqueda", ssOptNote: "Solo se envían correos cuando el cliente acepta en su página de búsqueda.", ssOptedIn: "aceptó", ssSms: "consentimiento de texto guardado (aún no se envían textos)", ssLast: "Última alerta", ssDry: "prueba", ssList: "Búsquedas guardadas", ssOpen: "Ver en el sitio", ssNone: "Aún no hay búsquedas guardadas.", ssInstant: "También enviar en cuanto cambie una casa favorita (nunca de 9 p.m. a 8 a.m. CT)", ssDelQ: "¿Eliminar esta búsqueda guardada?", ssDel: "Eliminar",
     snapT: "Resumen del prospecto", snapRegen: "Regenerar", snapSample: "MUESTRA — datos de demostración, no es una propiedad real", snapHome: "Su casa", snapVisited: "Casa abierta que visitó",
     snapUpdated: "Actualizado {when}", vEstimate: "Valor", vHistory: "Historial de precio y listado", vNext: "Siguiente paso sugerido", est_cma: "Estimado con comparables", est_agent: "Tu estimado",
     estCma: "De {n} ventas cercanas · confianza {c} · no es un avalúo", conf_high: "alta", conf_medium: "media", conf_low: "baja", estAgent: "Lo escribiste tú", noEst: "Aún no hay estimado.",
@@ -524,10 +543,46 @@
     if (p.consent === undefined && (p.tags || []).indexOf("No contact consent") >= 0) c += "<div class='od' style='width:100%'>" + esc(t("noConsent")) + "</div>";
     $("pContact").innerHTML = c;
     $("pForm").innerHTML = formHtml(p, "pf_");
-    renderTasks(); renderTl(); loadSnap();
+    renderTasks(); renderTl(); loadSnap(); loadHomes();
     $("planSel").innerHTML = B.plans.map(function (pl) { return "<option value='" + esc(pl.id) + "'>" + esc(L(pl.name)) + " (" + pl.steps.length + ")</option>"; }).join("");
     $("drOut").classList.add("hidden"); $("drCh").value = "text";
   }
+  // ---------- homes & listing alerts (IDX_ALERTS_ENABLED) ----------
+  var HOMES = null;
+  function fmtTs(ms) { return ms ? new Date(ms).toLocaleString(lang === "es" ? "es-US" : "en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : ""; }
+  var FREQ = { daily: "Daily digest", weekly: "Weekly (Mondays)", paused: "Paused" };
+  function loadHomes() {
+    if (!B.idxAlerts || !CUR) { $("homesCard").classList.add("hidden"); return; }
+    $("homesCard").classList.remove("hidden"); $("homesErr").textContent = "";
+    var pid = CUR.id;
+    api({ action: "idxAlerts", id: pid }).then(function (j) { if (CUR && CUR.id === pid) { HOMES = j.alerts; renderHomes(); } }).catch(function (e) { $("homesErr").textContent = e.message; });
+  }
+  function renderHomes() {
+    var a = HOMES; if (!a) return;
+    $("homesStatus").innerHTML = "<span class='" + (a.status === "ok" ? "ok" : "od") + "'>" + esc(a.statusText) + "</span>" + (a.optedInAt ? " · " + esc(t("ssOptedIn")) + " " + esc(fmtTs(a.optedInAt)) : "") + (a.smsConsentAt ? " · " + esc(t("ssSms")) : "") + " · " + esc(t("ssLast")) + ": " + esc(a.lastSentAt ? fmtTs(a.lastSentAt) + (a.lastSentMode === "dry_run" ? " (" + t("ssDry") + ")" : "") : t("never"));
+    var h = "<h3>" + esc(t("ssList")) + "</h3>";
+    h += a.searches.length ? a.searches.map(function (s) {
+      return "<div class='row spread' style='border-top:1px solid var(--line);padding:8px 0'><div><b>" + esc(s.name) + "</b><div class='muted'>" + esc(FREQ[s.frequency] || s.frequency) + (s.lastSentAt ? " · " + esc(t("ssLast")) + " " + esc(fmtTs(s.lastSentAt)) : "") + " · <a href='" + esc(s.url) + "' target='_blank' rel='noopener'>" + esc(t("ssOpen")) + "</a></div></div>" +
+        "<div class='row'><select data-ssfreq='" + esc(s.id) + "' style='width:auto'>" + ["daily", "weekly", "paused"].map(function (f) { return "<option value='" + f + "'" + (f === s.frequency ? " selected" : "") + ">" + esc(FREQ[f]) + "</option>"; }).join("") + "</select><button class='btn sm danger' data-ssdel='" + esc(s.id) + "'>" + esc(t("ssDel")) + "</button></div></div>";
+    }).join("") : "<div class='muted'>" + esc(t("ssNone")) + "</div>";
+    h += "<label class='row muted' style='margin-top:8px'><input type='checkbox' id='ssInstant'" + (a.instantFavorites ? " checked" : "") + " /> <span>" + esc(t("ssInstant")) + "</span></label>";
+    $("homesBody").innerHTML = h;
+  }
+  $("homesBody").addEventListener("click", function (e) {
+    var d = e.target.closest("[data-ssdel]"); if (!d) return;
+    if (!confirm(t("ssDelQ"))) return;
+    api({ action: "idxSearchDelete", id: CUR.id, searchId: d.getAttribute("data-ssdel") }).then(function (j) { HOMES = j.alerts; renderHomes(); }).catch(function (e2) { $("homesErr").textContent = e2.message; });
+  });
+  $("homesBody").addEventListener("change", function (e) {
+    var f = e.target.closest("[data-ssfreq]");
+    if (f) return api({ action: "idxSearchSave", id: CUR.id, search: { id: f.getAttribute("data-ssfreq"), frequency: f.value } }).then(function (j) { HOMES = j.alerts; renderHomes(); }).catch(function (e2) { $("homesErr").textContent = e2.message; });
+    if (e.target.id === "ssInstant") api({ action: "idxAlertsInstant", id: CUR.id, on: e.target.checked }).then(function (j) { HOMES = j.alerts; renderHomes(); }).catch(function (e2) { $("homesErr").textContent = e2.message; });
+  });
+  $("ssSave").onclick = function () {
+    var filters = { where: $("ssWhere").value.trim(), min: $("ssMin").value, max: $("ssMax").value, beds: $("ssBeds").value, baths: $("ssBaths").value, status: $("ssStatusSel").value };
+    $("ssSave").disabled = true;
+    api({ action: "idxSearchSave", id: CUR.id, search: { filters: filters, frequency: $("ssFreq").value } }).then(function (j) { HOMES = j.alerts; renderHomes(); $("ssNew").open = false; ["ssWhere", "ssMin", "ssMax"].forEach(function (k) { $(k).value = ""; }); }).catch(function (e2) { $("homesErr").textContent = e2.message; }).then(function () { $("ssSave").disabled = false; });
+  };
   // ---------- lead snapshot card ----------
   var SNAP = null, PROP = {};
   function usd(n) { return "$" + Math.round(n).toLocaleString("en-US"); }
