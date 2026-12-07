@@ -76,10 +76,12 @@ MLS Grid's v2 API (https://docs.mlsgrid.com) is **replication-only**. You can't 
 2. **Vercel:** go to Project → Settings → Environment Variables and add:
    - `MLSGRID_TOKEN`, marked **Sensitive**, for Production and Preview.
    - `MLSGRID_SYNC_ZIPS`, for example `60098,60014,60012`.
+   - Optionally `MLSGRID_SYNC_START_DAYS` (default 400). How far back a *fresh* initial import starts, in days. It is only used when there is no saved cursor — it never moves a cursor that already exists, and it does not delete records.
+   - Optionally `MLSGRID_SYNC_CATCHUP_AFTER` (a `YYYY-MM-DD` date or a full ISO timestamp). If the initial-import cursor is still before this date, the next sync jumps the cursor forward to it and drops a stale next-page link. Existing records are kept. Use this to skip a known historical backfill (for example a partner-association ingest) without resetting `mls:state`. Recommended now: `2026-03-01` (see PR #19).
    - Optionally `CMA_NARRATIVE_DAILY_CAP`.
    - Then redeploy.
 3. Open `/present.html` → Seller → **Sync MRED now** and repeat until it's up to date. Share links, AI summaries, branding, and MLS all use the same Upstash Redis as accounts, billing, and video. Without Redis, sample and manual CMA still work; share links, branding saves, and MLS return a clear 503.
-4. Later, a scheduled sync could be added with a Vercel cron that calls `/api/mls-sync`. That change touches `vercel.json`, so it was left out of phase 1.
+4. A Vercel Cron at `/api/mls-sync` already runs hourly (`0 * * * *` in `vercel.json`). While the replica is catching up it pulls 80 pages per run (well under MLS Grid's 2 rps / 7,200 per hour / 40,000 per day caps); once caught up it pulls 12 pages, which still beats the IDX 12-hour refresh rule.
 
 ## API summary
 

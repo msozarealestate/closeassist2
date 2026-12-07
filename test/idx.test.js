@@ -391,6 +391,6 @@ test("vercel.json: /homes rewrites to the gated function; MRED sync runs every 1
   const rw = v.rewrites.map((r) => r.source);
   assert.ok(rw.includes("/homes/:agent") && rw.includes("/homes/:agent/:listing"));
   assert.ok(v.rewrites.every((r) => r.destination.startsWith("/api/idx?view=page")));
-  assert.equal(v.crons.find((c) => c.path === "/api/mls-sync").schedule, "0 0,12 * * *");
+  assert.equal(v.crons.find((c) => c.path === "/api/mls-sync").schedule, "0 * * * *");
   assert.ok(!fs.existsSync(new URL("../public/homes.html", import.meta.url)), "no static copy that would bypass the flag");
 });
