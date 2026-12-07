@@ -6,7 +6,7 @@ import fs from "node:fs";
 import { createIdxHandler } from "../api/idx.js";
 import { createMlsSyncHandler } from "../api/mls-sync.js";
 import { applyRecords, toComp, SELECT_FIELDS, buildPropertyUrl, createMlsClient, MlsError } from "../lib/mls-grid.js";
-import { isIdxDisplayable, toCard, toDetail, search, isOwnPhotoUrl, MAX_RESULTS, idxEnabled, idxPhotoSyncEnabled, clearDisplayCache, notices, phKey, PH_SET } from "../lib/idx-public.js";
+import { isIdxDisplayable, toCard, toDetail, search, isOwnPhotoUrl, MAX_RESULTS, idxEnabled, idxPhotoSyncEnabled, idxMapEnabled, toMapPin, mapPins, clearDisplayCache, notices, phKey, PH_SET } from "../lib/idx-public.js";
 import { mirrorPhotos, pickMedia } from "../lib/idx-photos.js";
 import { IDX_AGENTS, idxAgent } from "../lib/idx-agents.js";
 import { safeJson } from "../lib/idx-page.js";
@@ -393,4 +393,60 @@ test("vercel.json: /homes rewrites to the gated function; MRED sync runs every 1
   assert.ok(v.rewrites.every((r) => r.destination.startsWith("/api/idx?view=page")));
   assert.equal(v.crons.find((c) => c.path === "/api/mls-sync").schedule, "0 * * * *");
   assert.ok(!fs.existsSync(new URL("../public/homes.html", import.meta.url)), "no static copy that would bypass the flag");
+});
+
+// ---------------------------------------------------------------- map + share (IDX_MAP_ENABLED)
+test("map flag: idxMapEnabled parses like the other IDX flags", () => {
+  assert.equal(idxMapEnabled({}), false);
+  assert.equal(idxMapEnabled({ IDX_MAP_ENABLED: "0" }), false);
+  assert.equal(idxMapEnabled({ IDX_MAP_ENABLED: "1" }), true);
+  assert.equal(idxMapEnabled({ IDX_MAP_ENABLED: "On" }), true);
+});
+
+test("toMapPin: coordinates only when the address may be shown; pin carries office + MLS #, no remarks", () => {
+  const withCoords = toComp(rec("1", { Latitude: 42.3147, Longitude: -88.4487 }));
+  const pin = toMapPin(withCoords);
+  assert.equal(pin.id, "MRD1"); assert.equal(pin.lat, 42.3147); assert.equal(pin.lng, -88.4487);
+  assert.equal(pin.office, "Sample Office Realty"); assert.equal(pin.price, 300000);
+  assert.equal("remarks" in pin, false);
+  assert.equal(toMapPin(toComp(rec("2", { Latitude: 42.3, Longitude: -88.4, InternetAddressDisplayYN: false }))), null, "address withheld -> no pin");
+  assert.equal(toMapPin(toComp(rec("3"))), null, "no coordinates -> no pin");
+});
+
+test("mapPins: only filter-matching, coordinated, displayable records become pins", async () => {
+  const redis = await seeded([
+    rec("1", { Latitude: 42.31, Longitude: -88.44 }),
+    rec("2", { Latitude: 42.32, Longitude: -88.45, ListPrice: 900000 }),
+    rec("3", { Latitude: 42.33, Longitude: -88.46, StandardStatus: "Expired" }),
+    rec("4", { Latitude: 42.34, Longitude: -88.47, InternetAddressDisplayYN: false }),
+    rec("5"),
+  ]);
+  const { displayableCached } = await import("../lib/idx-public.js");
+  const recs = await displayableCached(redis, ["60098"], { stamp: NOW - 3600000, nowMs: NOW });
+  const all = mapPins(recs, {});
+  assert.deepEqual(all.pins.map((p) => p.id).sort(), ["MRD1", "MRD2"], "expired + address-hidden + coordinate-less records excluded");
+  const cheap = mapPins(recs, { max: "500000" });
+  assert.deepEqual(cheap.pins.map((p) => p.id), ["MRD1"], "filters apply to pins too");
+});
+
+test("map endpoint: 404 while IDX_MAP_ENABLED is off; pins JSON when on; page carries Share + MapLibre only when on", async () => {
+  const redis = await seeded([rec("1", { Latitude: 42.3147, Longitude: -88.4487 })]);
+  const off = createIdxHandler(idxDeps(redis, { env: { IDX_PUBLIC_ENABLED: "1" } }));
+  assert.equal((await hit(off, { query: { agent: "miguel-soza", map: "1" } })).statusCode, 404);
+  const offPage = await page(off);
+  assert.equal(offPage.statusCode, 200);
+  assert.ok(!String(offPage.body).includes("unpkg.com/maplibre-gl"), "no map assets while the flag is off");
+  assert.ok(String(offPage.body).includes('"mapEnabled":false'), "boot tells the page the map + share UI is off");
+
+  const on = createIdxHandler(idxDeps(redis, { env: { IDX_PUBLIC_ENABLED: "1", IDX_MAP_ENABLED: "1" } }));
+  const res = await hit(on, { query: { agent: "miguel-soza", map: "1" } });
+  assert.equal(res.statusCode, 200);
+  const body = typeof res.body === "string" ? JSON.parse(res.body) : res.body;
+  assert.equal(body.pins.length, 1);
+  assert.equal(body.pins[0].id, "MRD1");
+  assert.equal(body.pins[0].office, "Sample Office Realty");
+  const onPage = await page(on);
+  assert.ok(String(onPage.body).includes("unpkg.com/maplibre-gl"), "map assets load when the flag is on");
+  assert.ok(String(onPage.body).includes('"mapEnabled":true'), "boot tells the page the map + share UI is on");
+  assert.ok(String(onPage.body).includes("tile.openstreetmap.org"), "free OSM tiles, no paid key");
 });
