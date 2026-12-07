@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildPropertyUrl, createMlsClient, toComp, applyRecords, syncRun, searchComps, mlsConfig, prefixedListingId, describeRequest, QUERY_VARIANTS, describeDrops, zip5, statusOf, emptyDrops, isResidentialListing, parseStartDays, parseCatchupAfter, applyCatchupAfter, isCatchingUp, DEFAULT_START_DAYS, API_BASE, LIMITS, MlsError } from "../lib/mls-grid.js";
+import { buildPropertyUrl, createMlsClient, toComp, applyRecords, syncRun, searchComps, mlsConfig, prefixedListingId, describeRequest, QUERY_VARIANTS, describeDrops, zip5, statusOf, emptyDrops, isResidentialListing, parseStartDays, parseCatchupAfter, applyCatchupAfter, isCatchingUp, zipSynced, expandSyncZips, DEFAULT_START_DAYS, API_BASE, LIMITS, MlsError } from "../lib/mls-grid.js";
 import { cronRunOptions, CATCHUP_PAGES, CRON_PAGES, CATCHUP_TOP } from "../api/mls-sync.js";
 import { PresentRedis } from "./present-helpers.js";
 
@@ -121,6 +121,44 @@ test("400 'Invalid select field' retries once without $select", async () => {
 test("401 gives a clear token/subscription error", async () => {
   const client = createMlsClient({ token: "tok", fetchImpl: fakeFetch([{ status: 401 }]), sleep: noSleep });
   await assert.rejects(client.get(API_BASE + "/P"), (e) => e.code === "mls_auth");
+});
+
+test("mlsConfig parses ZIP prefixes (3-digit only, deduped)", () => {
+  assert.deepEqual(mlsConfig({ MLSGRID_TOKEN: "x", MLSGRID_SYNC_ZIP_PREFIXES: "606, 600,606,60,60638,abc" }).zipPrefixes, ["606", "600"]);
+  assert.deepEqual(mlsConfig({ MLSGRID_TOKEN: "x" }).zipPrefixes, []);
+});
+
+test("zipSynced matches the exact list or a 3-digit prefix", () => {
+  assert.equal(zipSynced("60098", ["60098"], []), true);
+  assert.equal(zipSynced("60638", ["60098"], ["606"]), true);
+  assert.equal(zipSynced("60638", ["60098"], []), false);
+  assert.equal(zipSynced("90210", [], ["600", "606"]), false);
+  assert.equal(zipSynced("", [], ["606"]), false);
+  assert.equal(zipSynced(null, [], ["606"]), false);
+});
+
+test("applyRecords keeps prefix-matched ZIPs and registers them in mls:zips", async () => {
+  const r = new PresentRedis();
+  const a = await applyRecords(r, [rec("1"), rec("2", { PostalCode: "60638" }), rec("3", { PostalCode: "90210" })], ["60098"], ["606"]);
+  assert.equal(a.kept, 2);
+  assert.ok(await r.get("mls:l:2"));
+  assert.equal(await r.get("mls:l:3"), null);
+  assert.deepEqual((await r.smembers("mls:zips")).sort(), ["60098", "60638"]);
+});
+
+test("expandSyncZips unions the exact list with registry ZIPs matching a prefix", async () => {
+  const r = new PresentRedis();
+  await applyRecords(r, [rec("1"), rec("2", { PostalCode: "60638" }), rec("3", { PostalCode: "60101" })], ["60098"], ["606", "601"]);
+  assert.deepEqual(await expandSyncZips(r, ["60098"], ["606"]), ["60098", "60638"]);
+  assert.deepEqual(await expandSyncZips(r, ["60098"], []), ["60098"]);
+});
+
+test("syncRun accepts prefixes without an exact ZIP list", async () => {
+  const r = new PresentRedis();
+  const client = createMlsClient({ token: "tok", fetchImpl: fakeFetch([{ value: [rec("1", { PostalCode: "60638" })] }]), sleep: noSleep });
+  const out = await syncRun({ client, redis: r, zips: [], zipPrefixes: ["606"], now: () => Date.parse("2026-12-01T00:00:00Z") });
+  assert.equal(out.kept, 1);
+  await assert.rejects(syncRun({ client, redis: r, zips: [], zipPrefixes: [] }), (e) => e.code === "no_zips");
 });
 
 test("applyRecords keeps only synced ZIPs and deletes on MlgCanView false", async () => {

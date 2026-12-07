@@ -9,7 +9,7 @@
 import { runCma, CmaError } from "../lib/cma.js";
 import { writeNarrative, templateNarrative } from "../lib/cma-narrative.js";
 import { SAMPLE_COMPS, SAMPLE_SUBJECT, SAMPLE_LABEL } from "../lib/mls-sample.js";
-import { MLS_NOT_CONFIGURED, MlsError, searchComps, getSyncState } from "../lib/mls-grid.js";
+import { MLS_NOT_CONFIGURED, MlsError, searchComps, getSyncState, zipSynced } from "../lib/mls-grid.js";
 import { PRESENT_NOT_CONFIGURED } from "../lib/present-redis.js";
 import { setCors, gate, readBody, defaultDeps, chicagoDay } from "../lib/present-http.js";
 
@@ -39,7 +39,7 @@ export function createCmaHandler(deps) {
         const cfg = deps.storageConfig();
         if (m.ok && cfg.ok) sync = await getSyncState(deps.makeRedis(cfg)).catch(() => null);
         return res.status(200).json({
-          mls: { connected: m.ok, system: "MRED (via MLS Grid)", zips: m.zips, synced: sync ? sync.count || 0 : 0, lastSync: sync ? sync.updatedAt : null },
+          mls: { connected: m.ok, system: "MRED (via MLS Grid)", zips: m.zips, zipPrefixes: m.zipPrefixes || [], synced: sync ? sync.count || 0 : 0, lastSync: sync ? sync.updatedAt : null },
           ai: deps.hasAiKey(),
           storage: cfg.ok,
           account: account === "owner" ? "owner" : account === "guest" ? "guest" : "agent",
@@ -67,7 +67,7 @@ export function createCmaHandler(deps) {
         }
         const zips = (Array.isArray(body.zips) ? body.zips : [body.zip]).map((z) => String(z || "").trim()).filter((z) => /^\d{5}$/.test(z));
         if (!zips.length) return res.status(400).json({ error: "Enter a 5-digit ZIP.", code: "bad_zip" });
-        const notSynced = zips.filter((z) => !m.zips.includes(z));
+        const notSynced = zips.filter((z) => !zipSynced(z, m.zips, m.zipPrefixes || []));
         const comps = await searchComps(redis, {
           zips, beds: Number(body.beds) || null, sqftMin: Number(body.sqftMin) || null, sqftMax: Number(body.sqftMax) || null,
           soldWithinDays: Math.min(730, Math.max(30, Number(body.soldWithinDays) || 180)), limit: Math.min(40, Number(body.limit) || 25), now: deps.now,
