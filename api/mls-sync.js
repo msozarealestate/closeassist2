@@ -9,7 +9,7 @@
 // Catch-up (initial import, or cursor > 2 days behind): 80 pages, $top 2000,
 // 270s budget. Once caught up: 12 pages. 80 req/hour and 1,920/day is about
 // 13% of our hourly cap and 5.5% of our daily cap.
-import { MLS_NOT_CONFIGURED, MlsError, syncRun, getSyncState, describeDrops, isCatchingUp } from "../lib/mls-grid.js";
+import { MLS_NOT_CONFIGURED, MlsError, syncRun, getSyncState, describeDrops, isCatchingUp, expandSyncZips } from "../lib/mls-grid.js";
 import { PRESENT_NOT_CONFIGURED } from "../lib/present-redis.js";
 import { setCors, gate, readBody, defaultDeps } from "../lib/present-http.js";
 import { idxPhotoSyncEnabled } from "../lib/idx-public.js";
@@ -77,7 +77,7 @@ export function createMlsSyncHandler(deps) {
       if (body.action === "status") {
         const state = await getSyncState(redis);
         return res.status(200).json({
-          state, zips: m.zips,
+          state, zips: m.zips, zipPrefixes: m.zipPrefixes || [],
           startDays: m.startDays, catchupAfter: m.catchupAfter || null,
           catchingUp: isCatchingUp(state),
         });
@@ -92,17 +92,17 @@ export function createMlsSyncHandler(deps) {
       }
       const client = deps.makeMlsClient(m, redis);
       if (body.action === "photos") {
-        const photos = await runPhotos(deps, { client, redis, zips: m.zips, maxListings: MANUAL_PHOTO_LISTINGS });
+        const photos = await runPhotos(deps, { client, redis, zips: await expandSyncZips(redis, m.zips, m.zipPrefixes || []), maxListings: MANUAL_PHOTO_LISTINGS });
         return res.status(200).json({ photos: photos || { skipped: "idx_photo_sync_off" } });
       }
       const st0 = await getSyncState(redis);
       const runOpts = isCron ? cronRunOptions(st0, deps.now ? deps.now() : Date.now()) : { pages: MANUAL_PAGES };
       const out = await syncRun({
-        client, redis, zips: m.zips, now: deps.now,
+        client, redis, zips: m.zips, zipPrefixes: m.zipPrefixes || [], now: deps.now,
         initialSinceDays: m.startDays, catchupAfter: m.catchupAfter || null,
         ...runOpts,
       });
-      const photos = isCron ? await runPhotos(deps, { client, redis, zips: m.zips, maxListings: CRON_PHOTO_LISTINGS }) : null;
+      const photos = isCron ? await runPhotos(deps, { client, redis, zips: await expandSyncZips(redis, m.zips, m.zipPrefixes || []), maxListings: CRON_PHOTO_LISTINGS }) : null;
       const jumped = out.jumped;
       const jumpNote = jumped ? ` Jumped cursor from ${jumped.from || "(start)"} to ${jumped.to} (MLSGRID_SYNC_CATCHUP_AFTER); existing records were kept.` : "";
       return res.status(200).json({ fetched: out.fetched, kept: out.kept, removed: out.removed, phase: out.state.phase, more: !!out.state.next, total: out.state.count, dropped: out.dropped, zipHits: out.zipHits, noIdx: out.noIdx, seen: out.seen, through: out.state.cursor, jumped: jumped || null, summary: describeDrops(out) + jumpNote, ...(photos ? { photos } : {}) });
