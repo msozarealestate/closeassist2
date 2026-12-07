@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildPropertyUrl, createMlsClient, toComp, applyRecords, syncRun, searchComps, mlsConfig, prefixedListingId, describeRequest, QUERY_VARIANTS, describeDrops, zip5, statusOf, emptyDrops, isResidentialListing, API_BASE, LIMITS, MlsError } from "../lib/mls-grid.js";
+import { buildPropertyUrl, createMlsClient, toComp, applyRecords, syncRun, searchComps, mlsConfig, prefixedListingId, describeRequest, QUERY_VARIANTS, describeDrops, zip5, statusOf, emptyDrops, isResidentialListing, parseStartDays, parseCatchupAfter, applyCatchupAfter, isCatchingUp, DEFAULT_START_DAYS, API_BASE, LIMITS, MlsError } from "../lib/mls-grid.js";
+import { cronRunOptions, CATCHUP_PAGES, CRON_PAGES, CATCHUP_TOP } from "../api/mls-sync.js";
 import { PresentRedis } from "./present-helpers.js";
 
 const filterOf = (url) => decodeURIComponent(new URL(url).searchParams.get("$filter"));
@@ -175,20 +176,27 @@ test("applyRecords uses the same residential filter as the initial sync; non-res
   const land = rec("2", { PropertyType: "Land" });
   const commercial = rec("3", { PropertyType: "Commercial" });
   const income = rec("4", { PropertyType: "ResidentialIncome" });
-  const a = await applyRecords(r, [keep, land, commercial, income], ["60098"]);
-  assert.equal(a.kept, 1);
+  const incomeSpaced = rec("5", { PropertyType: "Residential Income" });
+  const lease = rec("6", { PropertyType: "ResidentialLease" });
+  const a = await applyRecords(r, [keep, land, commercial, income, incomeSpaced, lease], ["60098"]);
+  assert.equal(a.kept, 3);
   assert.ok(await r.get("mls:l:1"));
   assert.equal(await r.get("mls:l:2"), null);
   assert.equal(await r.get("mls:l:3"), null);
-  assert.equal(await r.get("mls:l:4"), null);
+  assert.ok(await r.get("mls:l:4"));
+  assert.ok(await r.get("mls:l:5"));
+  assert.equal(await r.get("mls:l:6"), null);
   assert.ok(isResidentialListing(keep));
+  assert.ok(isResidentialListing(income));
+  assert.ok(isResidentialListing(incomeSpaced));
   assert.ok(!isResidentialListing(land));
+  assert.ok(!isResidentialListing(lease));
   // A listing already in the pool that changes to non-residential is removed.
   const b = await applyRecords(r, [rec("1", { PropertyType: "CommercialSale", ModificationTimestamp: "2026-11-20T00:00:00.000Z" })], ["60098"]);
   assert.equal(b.removed, 1);
   assert.equal(b.kept, 0);
   assert.equal(await r.get("mls:l:1"), null);
-  assert.deepEqual(await r.smembers("mls:zip:60098"), []);
+  assert.deepEqual((await r.smembers("mls:zip:60098")).sort(), ["4", "5"]);
   // Replication queries still must not filter PropertyType (deletes and type changes have to arrive).
   const url = buildPropertyUrl({ mode: "replicate", since: "2026-11-02T00:00:00.000Z" });
   const filter = decodeURIComponent(new URL(url).searchParams.get("$filter"));
@@ -442,4 +450,76 @@ test("syncRun stops at the time budget and saves where it stopped", async () => 
   const out = await quiet2(() => syncRun({ client, redis: r, zips: ["60098"], pages: 50, budgetMs: -1 }));
   assert.equal(f.calls.length, 1);
   assert.equal(out.state.next, API_BASE + "/Property?p=2");
+});
+
+// ---- catch-up past the Feb 2 2026 Quad Cities / association backfill ----
+test("mlsConfig reads start days and catch-up date (and ignores a bad date)", () => {
+  assert.equal(mlsConfig({}).startDays, DEFAULT_START_DAYS);
+  assert.equal(mlsConfig({}).catchupAfter, null);
+  const c = mlsConfig({ MLSGRID_TOKEN: "x", MLSGRID_SYNC_ZIPS: "60098", MLSGRID_SYNC_START_DAYS: "180", MLSGRID_SYNC_CATCHUP_AFTER: "2026-03-01" });
+  assert.equal(c.startDays, 180);
+  assert.equal(c.catchupAfter, "2026-03-01T00:00:00.000Z");
+  assert.equal(parseStartDays("0"), 1);
+  assert.equal(parseStartDays("99999"), 4000);
+  assert.equal(parseCatchupAfter("nope"), null);
+  assert.equal(parseCatchupAfter("2026-03-01T12:00:00.000Z"), "2026-03-01T12:00:00.000Z");
+});
+
+test("applyCatchupAfter jumps an early cursor, clears next, and never deletes records or runs during replicate", async () => {
+  const r = new PresentRedis();
+  await applyRecords(r, [rec("1")], ["60098"]);
+  const st = { phase: "initial", next: API_BASE + "/Property?$skip=57000", cursor: "2026-02-02T18:37:43.352Z", count: 7 };
+  const jumped = applyCatchupAfter(st, "2026-03-01T00:00:00.000Z");
+  assert.deepEqual(jumped, { from: "2026-02-02T18:37:43.352Z", to: "2026-03-01T00:00:00.000Z" });
+  assert.equal(st.cursor, "2026-03-01T00:00:00.000Z");
+  assert.equal(st.next, null);
+  assert.equal(st.count, 7);
+  assert.equal(st.catchupJumps, 1);
+  assert.equal(applyCatchupAfter(st, "2026-03-01T00:00:00.000Z"), null); // already there
+  assert.ok(await r.get("mls:l:1"));
+  const rep = { phase: "replicate", cursor: "2026-02-02T18:37:43.352Z", next: "x" };
+  assert.equal(applyCatchupAfter(rep, "2026-03-01T00:00:00.000Z"), null);
+  assert.equal(rep.cursor, "2026-02-02T18:37:43.352Z");
+});
+
+test("syncRun honours CATCHUP_AFTER and START_DAYS without wiping state; a later start does not move an existing cursor", async () => {
+  const r = new PresentRedis();
+  await r.set("mls:state", JSON.stringify({ phase: "initial", next: API_BASE + "/Property?$skip=9000", cursor: "2026-02-02T18:37:43.352Z", count: 3 }));
+  const f = fakeFetch((url) => ({ value: [rec("9")] }));
+  const client = createMlsClient({ token: "tok", fetchImpl: f, sleep: noSleep });
+  const out = await quiet2(() => syncRun({ client, redis: r, zips: ["60098"], catchupAfter: "2026-03-01T00:00:00.000Z", pages: 1 }));
+  assert.ok(!new URL(f.calls[0].url).searchParams.has("$skip"));
+  assert.match(filterOf(f.calls[0].url), /ModificationTimestamp gt 2026-03-01T00:00:00Z$/);
+  assert.equal(out.jumped.from, "2026-02-02T18:37:43.352Z");
+  assert.equal(out.state.count, 4); // previous count kept, plus the new record
+  assert.equal(out.state.catchupJumps, 1);
+  // START_DAYS only applies when there is no cursor
+  const r2 = new PresentRedis();
+  f.calls.length = 0;
+  const out2 = await quiet2(() => syncRun({ client, redis: r2, zips: ["60098"], initialSinceDays: 90, now: () => Date.parse("2026-12-07T00:00:00Z"), pages: 1 }));
+  assert.match(filterOf(f.calls[0].url), /ModificationTimestamp gt 2026-09-08T00:00:00Z$/);
+  f.calls.length = 0;
+  await r2.set("mls:state", JSON.stringify({ phase: "initial", next: null, cursor: "2026-02-02T18:37:43.352Z", count: 0 }));
+  await quiet2(() => syncRun({ client, redis: r2, zips: ["60098"], initialSinceDays: 90, now: () => Date.parse("2026-12-07T00:00:00Z"), pages: 1 }));
+  assert.match(filterOf(f.calls[0].url), /ModificationTimestamp gt 2026-02-02T18:37:43Z$/); // cursor wins over START_DAYS
+});
+
+test("isCatchingUp and cronRunOptions: harder pull during the initial import, lighter once caught up", () => {
+  const behind = { phase: "initial", cursor: "2026-02-02T18:37:43.352Z" };
+  assert.equal(isCatchingUp(behind, Date.parse("2026-12-07T00:00:00Z")), true);
+  const opt = cronRunOptions(behind, Date.parse("2026-12-07T00:00:00Z"));
+  assert.equal(opt.pages, CATCHUP_PAGES);
+  assert.equal(opt.top, CATCHUP_TOP);
+  const caught = { phase: "replicate", cursor: "2026-12-06T20:00:00.000Z" };
+  assert.equal(isCatchingUp(caught, Date.parse("2026-12-07T00:00:00Z")), false);
+  assert.equal(cronRunOptions(caught, Date.parse("2026-12-07T00:00:00Z")).pages, CRON_PAGES);
+});
+
+test("catch-up firstPage can use a larger $top than the remembered variant", async () => {
+  const r = new PresentRedis();
+  const f = fakeFetch((url) => ({ value: [rec("1")] }));
+  const client = createMlsClient({ token: "tok", fetchImpl: f, sleep: noSleep });
+  await r.set("mls:state", JSON.stringify({ phase: "initial", next: null, cursor: "2026-03-01T00:00:00.000Z", qv: "default", count: 0 }));
+  await quiet2(() => syncRun({ client, redis: r, zips: ["60098"], pages: 1, top: 2000 }));
+  assert.equal(new URL(f.calls[0].url).searchParams.get("$top"), "2000");
 });

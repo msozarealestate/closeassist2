@@ -1,11 +1,15 @@
 // POST /api/mls-sync — owner-only, manual "pull the next batch" for the
 // local MRED replica (MLS Grid is replication-only). Each call makes at most
 // a few throttled requests and saves where it stopped.
-// Vercel Cron also hits this path twice a day (IDX Rule 11: refresh at least every 12 hours) (see vercel.json "crons") with
-// a GET carrying Authorization: Bearer <redacted> — that path skips the app
-// session gate and pulls more pages per run, so the initial import finishes
-// in days instead of months of manual clicks.
-import { MLS_NOT_CONFIGURED, MlsError, syncRun, getSyncState, describeDrops } from "../lib/mls-grid.js";
+// Vercel Cron hits this path hourly (see vercel.json "crons") with
+// Authorization: Bearer <CRON_SECRET> — that path skips the app session gate.
+// IDX Rule 11 only requires a refresh every 12 hours; hourly is faster and
+// stays well under MLS Grid's published caps (2 rps, 7,200/hour, 40,000/24h,
+// 4 GB/hour). Our client already caps itself at ~1.6 rps, 6,000/hour, 35,000/day.
+// Catch-up (initial import, or cursor > 2 days behind): 80 pages, $top 2000,
+// 270s budget. Once caught up: 12 pages. 80 req/hour and 1,920/day is about
+// 13% of our hourly cap and 5.5% of our daily cap.
+import { MLS_NOT_CONFIGURED, MlsError, syncRun, getSyncState, describeDrops, isCatchingUp } from "../lib/mls-grid.js";
 import { PRESENT_NOT_CONFIGURED } from "../lib/present-redis.js";
 import { setCors, gate, readBody, defaultDeps } from "../lib/present-http.js";
 import { idxPhotoSyncEnabled } from "../lib/idx-public.js";
@@ -13,8 +17,20 @@ import { mirrorPhotos, createIdxBlob } from "../lib/idx-photos.js";
 
 export const config = { maxDuration: 300 };
 
-// Pages per scheduled run (manual owner runs keep the mls-grid default of 3).
-export const CRON_PAGES = 40;
+// Pages per scheduled run once the replica is caught up.
+export const CRON_PAGES = 12;
+// Harder pull while the initial import is still running (or the cursor is
+// more than two days behind). Fits the 300s function budget: a 40-page run
+// of 1,000-record pages took ~117s in production on 2026-12-07.
+export const CATCHUP_PAGES = 80;
+export const CATCHUP_BUDGET_MS = 270000;
+export const CATCHUP_TOP = 2000;
+export const MANUAL_PAGES = 20;
+
+export function cronRunOptions(st, now = Date.now()) {
+  if (isCatchingUp(st, now)) return { pages: CATCHUP_PAGES, budgetMs: CATCHUP_BUDGET_MS, top: CATCHUP_TOP };
+  return { pages: CRON_PAGES, budgetMs: 120000 };
+}
 // Listings whose photos get copied to Blob per run (public IDX page only;
 // runs only when IDX_PHOTO_SYNC or IDX_PUBLIC_ENABLED is on).
 export const CRON_PHOTO_LISTINGS = 15;
@@ -58,7 +74,14 @@ export function createMlsSyncHandler(deps) {
     if (!cfg.ok) return res.status(503).json({ error: PRESENT_NOT_CONFIGURED, code: "storage_not_configured" });
     const redis = deps.makeRedis(cfg);
     try {
-      if (body.action === "status") return res.status(200).json({ state: await getSyncState(redis), zips: m.zips });
+      if (body.action === "status") {
+        const state = await getSyncState(redis);
+        return res.status(200).json({
+          state, zips: m.zips,
+          startDays: m.startDays, catchupAfter: m.catchupAfter || null,
+          catchingUp: isCatchingUp(state),
+        });
+      }
       // Owner-only: start the import over (keeps the records we have and
       // overwrites them as pages arrive) so older records pick up fields
       // added later, e.g. the IDX display fields. Spread over several runs.
@@ -72,9 +95,17 @@ export function createMlsSyncHandler(deps) {
         const photos = await runPhotos(deps, { client, redis, zips: m.zips, maxListings: MANUAL_PHOTO_LISTINGS });
         return res.status(200).json({ photos: photos || { skipped: "idx_photo_sync_off" } });
       }
-      const out = await syncRun({ client, redis, zips: m.zips, now: deps.now, ...(isCron ? { pages: CRON_PAGES, budgetMs: 240000 } : {}) });
+      const st0 = await getSyncState(redis);
+      const runOpts = isCron ? cronRunOptions(st0, deps.now ? deps.now() : Date.now()) : { pages: MANUAL_PAGES };
+      const out = await syncRun({
+        client, redis, zips: m.zips, now: deps.now,
+        initialSinceDays: m.startDays, catchupAfter: m.catchupAfter || null,
+        ...runOpts,
+      });
       const photos = isCron ? await runPhotos(deps, { client, redis, zips: m.zips, maxListings: CRON_PHOTO_LISTINGS }) : null;
-      return res.status(200).json({ fetched: out.fetched, kept: out.kept, removed: out.removed, phase: out.state.phase, more: !!out.state.next, total: out.state.count, dropped: out.dropped, zipHits: out.zipHits, noIdx: out.noIdx, seen: out.seen, through: out.state.cursor, summary: describeDrops(out), ...(photos ? { photos } : {}) });
+      const jumped = out.jumped;
+      const jumpNote = jumped ? ` Jumped cursor from ${jumped.from || "(start)"} to ${jumped.to} (MLSGRID_SYNC_CATCHUP_AFTER); existing records were kept.` : "";
+      return res.status(200).json({ fetched: out.fetched, kept: out.kept, removed: out.removed, phase: out.state.phase, more: !!out.state.next, total: out.state.count, dropped: out.dropped, zipHits: out.zipHits, noIdx: out.noIdx, seen: out.seen, through: out.state.cursor, jumped: jumped || null, summary: describeDrops(out) + jumpNote, ...(photos ? { photos } : {}) });
     } catch (err) {
       if (err instanceof MlsError) return res.status(err.status).json({ error: err.message, code: err.code });
       throw err;
