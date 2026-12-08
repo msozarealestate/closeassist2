@@ -150,6 +150,44 @@ test("loop payload maps the offer screen onto Loop-It fields", () => {
   assert.equal(built.detail.Financials["Earnest Money Amount"], undefined);
   assert.equal(built.detail["Contract Dates"]["Closing Date"], "08/15/2026");
   assert.equal(built.detail["Property Address"]["MLS Number"], "MRD123");
+  // A listing number alone is not sent as mlsPropertyId. That is the
+  // request Dotloop rejects with "agentCode and mlsVendorId are necessary."
+  assert.equal(built.body.mlsPropertyId, undefined);
+  assert.equal(built.body.mlsAgentId, undefined);
+  assert.equal(built.body.mlsId, undefined);
+  assert.equal(built.body.agentCode, undefined);
+  assert.equal(built.body.mlsVendorId, undefined);
+  assert.equal(built.mlsLookup, false);
+  assert.match(built.mlsNote, /MLS agent id/);
+  assert.match(built.mlsNote, /MLS id used to search/);
+
+  // Public guide §2.1 names the search companions mlsAgentId and mlsId.
+  // "789" is the guide's own example placeholder, not an MRED vendor id.
+  const searched = buildLoopIt({
+    loopName: "330 Lake",
+    transactionType: "Listing",
+    address: "330 Lake Avenue, Woodstock IL 60098",
+    mls: "12810002",
+    mlsAgentId: "AGT-100",
+    mlsId: "789",
+    templateId: 77,
+  });
+  assert.equal(searched.body.mlsPropertyId, "12810002");
+  assert.equal(searched.body.mlsAgentId, "AGT-100");
+  assert.equal(searched.body.mlsId, "789");
+  assert.equal(searched.body.templateId, 77);
+  assert.equal(searched.body.agentCode, undefined);
+  assert.equal(searched.body.mlsVendorId, undefined);
+  assert.equal(searched.mlsLookup, true);
+  assert.equal(searched.mlsNote, undefined);
+  assert.equal(searched.detail["Property Address"]["MLS Number"], "12810002");
+  const agentOnly = buildLoopIt({ loopName: "330 Lake", transactionType: "Listing", mls: "12810002", mlsAgentId: "AGT-100" });
+  assert.equal(agentOnly.body.mlsPropertyId, undefined);
+  assert.match(agentOnly.mlsNote, /not set up yet/);
+  const vendorOnly = buildLoopIt({ loopName: "330 Lake", transactionType: "Listing", mls: "12810002", mlsId: "789" });
+  assert.equal(vendorOnly.body.mlsPropertyId, undefined);
+  assert.match(vendorOnly.mlsNote, /your MLS agent id/);
+  assert.equal(buildLoopIt({ loopName: "330 Lake", transactionType: "Listing", mls: "12810002", mlsAgentId: "not an id", mlsId: "789" }).body.mlsPropertyId, undefined);
 
   const listing = buildLoopIt({ loopName: "1 Main", transactionType: "Listing", listPrice: "$10", address: "1 Main St, Chicago IL 60614", clientName: "Robert Diaz" });
   assert.equal(listing.body.transactionType, "LISTING_FOR_SALE");
@@ -607,6 +645,8 @@ test("options and templates stay on this agent and do not return secrets", async
   assert.equal(opt.body.requiresTemplate, false);
   assert.deepEqual(opt.body.templates, [{ id: 1424, name: "Buyer offer", transactionType: "PURCHASE_OFFER" }]);
   assert.equal(opt.body.templates[0].shared, undefined);
+  assert.equal(opt.body.mlsAgentId, "");
+  assert.equal(opt.body.mlsLookupConfigured, false);
   for (const p of opt.body.profiles) assert.deepEqual(Object.keys(p).sort(), ["id", "name", "requiresTemplate"]);
   assertClean(opt.body, ["999-0100", "999-0101"]);
   assert.equal(calls.some((c) => c.url.includes("loop-template") && c.url.includes("/profile/11/")), false);
@@ -992,4 +1032,94 @@ test("the offer screen shows every template unfiltered, never preselects, and op
   assert.match(src, /window\.open\(r\.loopUrl, "_blank", "noopener"\)/);
   assert.match(src, /Open in Dotloop/);
   assert.match(src, /href=\{loopLink\}/);
+  assert.match(src, /Your MLS agent id/);
+  assert.match(src, /mlsAgentId: mlsAgentId\.trim\(\)/);
+  assert.equal(src.includes("1016971"), false);
+  assert.equal(src.includes("DOTLOOP_MLS_ID"), false);
+});
+
+test("a listing number is searched only with the agent's MLS id and the configured MLS id", async () => {
+  const redis = new MemoryRedis();
+  const login = scriptedFetch([
+    { match: (u) => u.includes("/oauth/token"), respond: () => jsonRes(200, { access_token: "access-1", refresh_token: "refresh-1", expires_in: 43200 }) },
+    { match: (u) => u.endsWith("/account"), respond: () => jsonRes(200, { data: { firstName: "Ada", lastName: "Agent", defaultProfileId: 10 } }) },
+    { match: (u) => u.endsWith("/profile"), respond: () => jsonRes(200, { data: PROFILE_ROWS }) },
+  ]);
+  await connectViaFlow({ redis, fetchImpl: login.fetchImpl });
+  const bodies = [];
+  const details = [];
+  const { fetchImpl } = scriptedFetch([
+    { match: (u) => u.endsWith("/profile"), respond: () => jsonRes(200, { data: PROFILE_ROWS }) },
+    { match: (u) => /\/profile\/10\/loop-template$/.test(u), respond: () => jsonRes(200, { data: [{ id: 1424, name: "IL -Rockford and Chicago Listing Forms", transactionType: "LISTING_FOR_SALE" }] }) },
+    { match: (u) => u.includes("/loop-it"), respond: (u, opts) => {
+      const body = JSON.parse(opts.body);
+      bodies.push(body);
+      return jsonRes(201, { data: { id: 90 + bodies.length, name: body.name, loopUrl: "https://www.dotloop.com/m/loop?viewId=" + (90 + bodies.length) } });
+    } },
+    { match: (u) => u.includes("/detail"), respond: (u, opts) => {
+      details.push(JSON.parse(opts.body));
+      return jsonRes(200, {});
+    } },
+  ]);
+  const base = {
+    action: "create_loop",
+    loopName: "CloseAssist test loop - do not use",
+    transactionType: "Listing",
+    address: "330 Lake Avenue, Woodstock IL 60098",
+    mls: "12810002",
+    profileId: 10,
+    templateId: 1424,
+  };
+
+  // No agent id and no DOTLOOP_MLS_ID: the loop is still created, the
+  // listing number is on the detail, and Loop-It is not asked to search.
+  const held = createDotloopHandler({ env: envOn(), fetchImpl, now: () => NOW, redis });
+  const plain = mockRes();
+  await held(mockReq({ token: tokenFor("u_a"), body: { ...base, mlsId: "999", agentCode: "AGT-100", mlsVendorId: "999" } }), plain);
+  assert.equal(plain.body.ok, true);
+  assert.equal(plain.body.mlsLookup, false);
+  assert.match(plain.body.mlsNote, /MLS agent id/);
+  assert.equal(bodies[0].templateId, 1424);
+  assert.equal(bodies[0].transactionType, "LISTING_FOR_SALE");
+  assert.equal(bodies[0].mlsPropertyId, undefined);
+  assert.equal(bodies[0].mlsAgentId, undefined);
+  assert.equal(bodies[0].mlsId, undefined);
+  assert.equal(bodies[0].agentCode, undefined);
+  assert.equal(bodies[0].mlsVendorId, undefined);
+  assert.equal(details[0]["Property Address"]["MLS Number"], "12810002");
+
+  // The agent id is the one this agent sent. A client-supplied mlsId is
+  // ignored until DOTLOOP_MLS_ID is set. "789" is the public guide's
+  // example, used here only as that setting.
+  const ready = createDotloopHandler({ env: envOn({ DOTLOOP_MLS_ID: "789" }), fetchImpl, now: () => NOW, redis });
+  const searched = mockRes();
+  await ready(mockReq({ token: tokenFor("u_a"), body: { ...base, mlsAgentId: "AGT-100", mlsId: "999" } }), searched);
+  assert.equal(searched.body.ok, true);
+  assert.equal(searched.body.mlsLookup, true);
+  assert.equal(searched.body.mlsNote, undefined);
+  assert.equal(bodies[1].mlsPropertyId, "12810002");
+  assert.equal(bodies[1].mlsAgentId, "AGT-100");
+  assert.equal(bodies[1].mlsId, "789");
+  assert.equal(bodies[1].templateId, 1424);
+  assert.equal(bodies[1].agentCode, undefined);
+  assert.equal(bodies[1].mlsVendorId, undefined);
+  assert.equal((await loadConnection(redis, SECRET, "u_a")).mlsAgentId, "AGT-100");
+
+  // The next create reuses the stored agent id. It does not pick up
+  // someone else's id, and it still refuses a browser-supplied vendor id.
+  const again = mockRes();
+  await ready(mockReq({ token: tokenFor("u_a"), body: { ...base, mlsId: "999" } }), again);
+  assert.equal(again.body.ok, true);
+  assert.equal(again.body.mlsLookup, true);
+  assert.equal(bodies[2].mlsAgentId, "AGT-100");
+  assert.equal(bodies[2].mlsId, "789");
+
+  const opt = mockRes();
+  await ready(mockReq({ token: tokenFor("u_a"), body: { action: "options" } }), opt);
+  assert.equal(opt.body.mlsAgentId, "AGT-100");
+  assert.equal(opt.body.mlsLookupConfigured, true);
+  const other = mockRes();
+  await ready(mockReq({ token: tokenFor("u_b"), body: { action: "options" } }), other);
+  assert.equal(other.body.mlsAgentId, "");
+  assert.equal(other.body.connected, false);
 });
