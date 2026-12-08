@@ -3032,7 +3032,7 @@ function LoginScreen({ onSuccess }) {
 // Commission Statement hard to find). Order + favorites persist per
 // account (home.order / home.favs) so each agent arranges their own
 // home screen.
-const HOME_ICONS = { crm: "👥", marketing: "🎨", video: "🎥", present: "📑", launchkit: "🚀", c2c: "📅", crmpro: "📇", openhouse: "📝", buyers: "🔑", sellers: "🏠",
+const HOME_ICONS = { crm: "👥", marketing: "🎨", video: "🎥", present: "📑", launchkit: "🚀", c2c: "📅", tour: "🧭", crmpro: "📇", openhouse: "📝", buyers: "🔑", sellers: "🏠",
   follow: "💬", obj: "🛡️", warm: "🔥", ref: "🤝", vm: "📞", rev: "⭐",
   content: "🗓️", engage: "🎯", mile: "🎉", hooks: "🎬", tot: "🔀", market: "📈", news: "📰",
   listing: "✍️", listpres: "🖥️", cma: "📊", price: "🏷️", open: "🚪", prep: "📋",
@@ -3066,6 +3066,9 @@ function HomeView({ profile, goTool, goCRM, goCRMSide, goMarketing, lang }) {
     // Contract-to-Close Tracker (PR #4): standalone /c2c.html. Deals are stored
     // per account server-side, so guests (shared login) don't get the tile.
     ...(CA_ACCT === "guest" ? [] : [{ id: "c2c", label: es ? "Del contrato al cierre" : "Contract-to-Close", color: C.moss, run: () => { window.location.href = "/c2c.html"; } }]),
+    // Showing Tour Planner: standalone /tour.html — tours are stored per
+    // account server-side (TOUR_PLANNER_ENABLED), so guests don't get the tile.
+    ...(CA_ACCT === "guest" ? [] : [{ id: "tour", label: es ? "Plan de visitas" : "Showing Tour Planner", color: C.moss, run: () => { window.location.href = "/tour.html"; } }]),
     // CloseAssist CRM (PR, phase 4): standalone /crm.html — server-side leads,
     // routing, smart lists, action plans; Open House sign-in creates QR forms.
     // Leads are stored per account, so the shared guest login doesn't get these tiles.
