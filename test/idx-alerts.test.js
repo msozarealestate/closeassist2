@@ -417,3 +417,15 @@ test("cron run state is recorded for the owner status view", async () => {
   assert.equal(st.seeded, true);
   assert.equal(st.lastStamp, NOW - HOUR);
 });
+
+test("cron covers ZIP-prefix areas (MLSGRID_SYNC_ZIP_PREFIXES) like the public page", async () => {
+  clearDisplayCache();
+  const redis = new PresentRedis();
+  await applyRecords(redis, [rec("1", { PostalCode: "60614", UnparsedAddress: "1 Sample St, Chicago, IL 60614", City: "Chicago" })], [], ["606"]);
+  await redis.set("mls:state", JSON.stringify({ phase: "replicate", updatedAt: NOW - HOUR }));
+  const { deps } = idxDeps(redis);
+  const h = createIdxAlertsHandler({ ...deps, env: { APP_SECRET: SECRET, CRON_SECRET: "cs", IDX_ALERTS_ENABLED: "1", MLSGRID_SYNC_ZIP_PREFIXES: "606" }, makeEmailSender: () => fakeSender(), agents: AGENTS });
+  const ok = await hit(h, { headers: { authorization: "Bearer cs" } });
+  assert.equal(ok.statusCode, 200);
+  assert.deepEqual(JSON.parse(await redis.get("idx:prev:index")), ["1"]);
+});

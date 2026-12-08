@@ -9,6 +9,7 @@
 // provider is configured.
 import { alertsEnabled, runAlerts, STATE_KEY } from "../lib/idx-alerts.js";
 import { createEmailSender, OUTBOX_KEY, emailMode } from "../lib/email-send.js";
+import { expandSyncZips } from "../lib/mls-grid.js";
 import { cronAuthorized } from "./mls-sync.js";
 import { PRESENT_NOT_CONFIGURED } from "../lib/present-redis.js";
 import { setCors, gate, readBody, defaultDeps } from "../lib/present-http.js";
@@ -38,7 +39,9 @@ export function createIdxAlertsHandler(deps) {
     }
     if (!alertsEnabled(env)) return res.status(200).json({ skipped: "alerts_off" });
     // ZIP list only (same MLSGRID_SYNC_ZIPS the sync uses); the MLS Grid token is never touched here.
-    const zips = String(env.MLSGRID_SYNC_ZIPS || "").split(",").map((z) => z.trim()).filter((z) => /^\d{5}$/.test(z));
+    const zips0 = String(env.MLSGRID_SYNC_ZIPS || "").split(",").map((z) => z.trim()).filter((z) => /^\d{5}$/.test(z));
+    const prefixes = [...new Set(String(env.MLSGRID_SYNC_ZIP_PREFIXES || "").split(",").map((z) => z.trim()).filter((z) => /^\d{3}$/.test(z)))];
+    const zips = await expandSyncZips(redis, zips0, prefixes);   // same area the public page serves
     const sender = deps.makeEmailSender ? deps.makeEmailSender(redis) : createEmailSender({ env, redis });
     const nowMs = deps.now ? deps.now() : Date.now();
     const out = await runAlerts({ redis, env, zips, nowMs, sender, ...(deps.agents ? { agents: deps.agents } : {}) });
