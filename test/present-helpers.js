@@ -8,6 +8,7 @@ export { SECRET, mockReq, mockRes };
 export class PresentRedis extends MemoryRedis {
   constructor() { super(); this.sets = new Map(); this.ttl = new Map(); }
   async set(k, v, ex) { this.kv.set(k, String(v)); if (ex) this.ttl.set(k, ex); return "OK"; }
+  async mset(pairs) { for (const [k, v] of pairs) this.kv.set(k, String(v)); return "OK"; }
   async mget(keys) { return keys.map((k) => (this.kv.has(k) ? this.kv.get(k) : null)); }
   _s(k) { if (!this.sets.has(k)) this.sets.set(k, new Set()); return this.sets.get(k); }
   async sadd(k, m) { this._s(k).add(m); return 1; }
