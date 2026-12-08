@@ -23,6 +23,11 @@ Dedupe: `idx:sent:<personId>:<MLS#>:<kind>:<fingerprint>` with a 30-day TTL. Dai
 - No AI/LLM anywhere (MLS Grid AI Use Addendum): fixed templates only.
 - Email requires the explicit opt-in; honors the CRM tag "No contact consent"; one-click unsubscribe (`List-Unsubscribe` + `List-Unsubscribe-Post`, RFC 8058) at `<base>/api/idx?unsub=<HMAC token>` — works even with every flag off. GET shows a confirm button; POST unsubscribes.
 
+## Contact details and opt-out (updated 2026-12-08)
+- `lib/idx-agents.js` for miguel-soza: phone `(773) 954-4604`, DMCA `msozarealestate@gmail.com`, postal address `121 E Commercial St, Suite B, Wood Dale, IL 60191` (the address published in `privacy.html`). The postal address is in the alert email footer, so the CAN-SPAM dry-run block no longer applies to Miguel; sending still needs the email provider (`RESEND_API_KEY` + `ALERTS_FROM_EMAIL`).
+- Footer line: "You're getting this because … . **Unsubscribe with one click**." (link + `List-Unsubscribe` / `List-Unsubscribe-Post` headers).
+- No "Reply STOP" line: replies go to Miguel's Gmail (`reply_to` = agent email) and nothing in this app receives inbound email, so a STOP reply could only be honored by hand. See the PR / report for the inbound setup that would be needed.
+
 ## Email
 `lib/email-send.js` — provider-agnostic, Resend first. **Dry-run (log only)** unless `RESEND_API_KEY` **and** `ALERTS_FROM_EMAIL` are set. SES env is detected but not implemented (stays dry-run). Alerts also stay dry-run while the agent's `postalAddress` in `lib/idx-agents.js` is blank (CAN-SPAM). Dry-run logs mask addresses and keep the last 50 entries (meta only) in `idx:mail:outbox`.
 
