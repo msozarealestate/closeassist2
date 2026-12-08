@@ -4,10 +4,11 @@ import fs from "fs";
 import { sign } from "../lib/auth.js";
 import { MemoryRedis, SECRET, mockReq, mockRes } from "./helpers.js";
 import {
-  REDIRECT_URI, accountCanConnect, buildLoopIt, dotloopReady, flagOn,
-  open, pickProfile, seal, signState, verifyState,
+  REDIRECT_URI, accountCanConnect, buildLoopIt, cleanPhone, dotloopReady, flagOn,
+  matchParticipant, open, pickProfile, publicProfiles, publicTemplates,
+  resolveIndividualProfile, seal, signState, verifyState,
 } from "../lib/dotloop.js";
-import { connectionKey, loadConnection } from "../lib/dotloop-store.js";
+import { connectionKey, loadConnection, saveConnection } from "../lib/dotloop-store.js";
 import { createDotloopAuthHandler } from "../api/dotloop-auth.js";
 import { createDotloopCallbackHandler } from "../api/dotloop-callback.js";
 import { createDotloopHandler } from "../api/dotloop.js";
@@ -129,7 +130,9 @@ test("loop payload maps the offer screen onto Loop-It fields", () => {
     clientName: "Maya Chen",
     clientEmail: "maya@example.com",
     clientPhone: "555-1212",
+    financing: "Conventional",
     clientRole: "BUYER",
+    templateId: 1424,
   });
   assert.equal(built.body.transactionType, "PURCHASE_OFFER");
   assert.equal(built.body.status, "PRE_OFFER");
@@ -138,7 +141,11 @@ test("loop payload maps the offer screen onto Loop-It fields", () => {
   assert.equal(built.body.state, "IL");
   assert.equal(built.body.zipCode, "60540");
   assert.equal(built.body.participants[0].role, "BUYER");
+  assert.equal(built.body.templateId, 1424);
+  assert.equal(built.body.Phone, undefined);
+  assert.equal(buildLoopIt({ loopName: "X", transactionType: "Purchase", templateId: "nope" }).body.templateId, undefined);
   assert.equal(JSON.stringify(built).includes("555-1212"), false);
+  assert.equal(JSON.stringify(built).includes("Conventional"), false);
   assert.equal(built.detail.Financials["Purchase/Sale Price"], "609000");
   assert.equal(built.detail.Financials["Earnest Money Amount"], undefined);
   assert.equal(built.detail["Contract Dates"]["Closing Date"], "08/15/2026");
@@ -158,6 +165,41 @@ test("loop payload maps the offer screen onto Loop-It fields", () => {
     [{ id: 9, type: "COMPANY" }, { id: 10, type: "INDIVIDUAL" }],
   ), 10);
   assert.equal(pickProfile({ data: { defaultProfileId: 10 } }, [{ id: 10, type: "INDIVIDUAL" }, { id: 11, type: "INDIVIDUAL" }]), 10);
+
+  const profiles = [
+    { id: 9, type: "COMPANY", name: "Office", phone: "999-0100" },
+    { id: 10, type: "INDIVIDUAL", name: "Ada", requiresTemplate: false, phone: "999-0100" },
+    { id: 11, type: "INDIVIDUAL", name: "Ada Other", requiresTemplate: true },
+    { id: 12, type: "INDIVIDUAL", name: "Old", deactivated: true },
+  ];
+  const pub = publicProfiles(profiles);
+  assert.deepEqual(pub.map((p) => p.id), [10, 11]);
+  assert.deepEqual(Object.keys(pub[0]).sort(), ["id", "name", "requiresTemplate"]);
+  assert.equal(JSON.stringify(pub).includes("999-0100"), false);
+  assert.equal(resolveIndividualProfile({ requestedId: 9, profiles }).error.includes("individual"), true);
+  assert.equal(resolveIndividualProfile({ requestedId: "10/../x", profiles }).error.includes("individual"), true);
+  assert.equal(resolveIndividualProfile({ requestedId: 11, profiles }).profile.id, 11);
+  assert.equal(resolveIndividualProfile({ storedId: 10, profiles }).profile.id, 10);
+  assert.equal(resolveIndividualProfile({ profiles, accountPayload: { data: { defaultProfileId: 9 } } }).profile.id, 10);
+
+  assert.equal(cleanPhone("(555) 555-5555"), "(555) 555-5555");
+  assert.equal(cleanPhone("555-1212"), "555-1212");
+  assert.equal(cleanPhone("12"), "");
+  assert.equal(cleanPhone("call me"), "");
+  assert.deepEqual(publicTemplates({ data: [
+    { id: 1424, name: "Buyer offer", transactionType: "PURCHASE_OFFER", shared: true },
+    { id: "nope", name: "Skip" },
+  ] }), [{ id: 1424, name: "Buyer offer", transactionType: "PURCHASE_OFFER" }]);
+  const people = { data: [
+    { id: 1, fullName: "Ada Agent", email: "ada@example.com", role: "BUYING_AGENT" },
+    { id: 2, fullName: "Maya Chen", email: "maya@example.com", role: "BUYER", Phone: "old" },
+    { id: 3, fullName: "Maya Chen", email: "maya@example.com", role: "SELLER" },
+  ] };
+  assert.equal(matchParticipant(people, { fullName: "Maya Chen", email: "maya@example.com", role: "BUYER" }).id, 2);
+  assert.equal(matchParticipant({ data: [
+    { id: 2, fullName: "Maya Chen", email: "maya@example.com", role: "BUYER" },
+    { id: 3, fullName: "Maya Chen", email: "maya@example.com", role: "BUYER" },
+  ] }, { email: "maya@example.com", role: "BUYER" }), null);
 });
 
 test("disabled: auth, callback, and status do not call Dotloop and do not crash", async () => {
@@ -519,7 +561,236 @@ test("the offer screen keeps Zapier and describes Dotloop when it is not availab
   assert.match(src, /Connect Dotloop/);
   assert.match(src, /Dotloop is not available/);
   assert.match(src, /Create loop in your dotloop/);
+  assert.match(src, /financing: deal\.financing/);
+  assert.match(src, /clientPhone: phone\.trim\(\)/);
+  assert.match(src, /profiles\.length > 1/);
+  assert.match(src, /Dotloop profile/);
+  assert.match(src, /Loop template/);
+  assert.match(src, /action: "options"/);
+  assert.match(src, /action: "templates"/);
+  assert.match(src, /You can disconnect the account already linked here/);
   assert.equal(src.includes("DOTLOOP_CLIENT_ID"), false);
   assert.equal(src.includes("DOTLOOP_CLIENT_SECRET"), false);
   assert.equal(src.includes(CLIENT_SECRET), false);
+});
+
+const PROFILE_ROWS = [
+  { id: 9, type: "COMPANY", name: "Office", phone: "999-0100" },
+  { id: 10, type: "INDIVIDUAL", name: "Ada", requiresTemplate: false, phone: "999-0100", fax: "999-0101" },
+  { id: 11, type: "INDIVIDUAL", name: "Ada Other", requiresTemplate: true },
+  { id: 12, type: "INDIVIDUAL", name: "Old", deactivated: true },
+];
+
+function profileFetch() {
+  return scriptedFetch([
+    { match: (u) => u.endsWith("/profile"), respond: () => jsonRes(200, { data: PROFILE_ROWS }) },
+    { match: (u) => /\/profile\/10\/loop-template$/.test(u), respond: () => jsonRes(200, { data: [{ id: 1424, name: "Buyer offer", transactionType: "PURCHASE_OFFER", shared: true }] }) },
+    { match: (u) => /\/profile\/11\/loop-template$/.test(u), respond: () => jsonRes(200, { data: [{ id: 77, name: "Listing pack", transactionType: "LISTING_FOR_SALE" }] }) },
+  ]);
+}
+
+test("options and templates stay on this agent and do not return secrets", async () => {
+  const redis = new MemoryRedis();
+  const login = scriptedFetch([
+    { match: (u) => u.includes("/oauth/token"), respond: () => jsonRes(200, { access_token: "access-1", refresh_token: "refresh-1", expires_in: 43200 }) },
+    { match: (u) => u.endsWith("/account"), respond: () => jsonRes(200, { data: { id: 7, firstName: "Ada", lastName: "Agent", defaultProfileId: 10 } }) },
+    { match: (u) => u.endsWith("/profile"), respond: () => jsonRes(200, { data: PROFILE_ROWS }) },
+  ]);
+  await connectViaFlow({ redis, fetchImpl: login.fetchImpl });
+  const { fetchImpl, calls } = profileFetch();
+  const api = createDotloopHandler({ env: envOn(), fetchImpl, now: () => NOW, redis });
+  const opt = mockRes();
+  await api(mockReq({ token: tokenFor("u_a"), body: { action: "options" } }), opt);
+  assert.equal(opt.body.ok, true);
+  assert.deepEqual(opt.body.profiles.map((p) => p.id), [10, 11]);
+  assert.equal(opt.body.profileId, 10);
+  assert.equal(opt.body.requiresTemplate, false);
+  assert.deepEqual(opt.body.templates, [{ id: 1424, name: "Buyer offer", transactionType: "PURCHASE_OFFER" }]);
+  assert.equal(opt.body.templates[0].shared, undefined);
+  for (const p of opt.body.profiles) assert.deepEqual(Object.keys(p).sort(), ["id", "name", "requiresTemplate"]);
+  assertClean(opt.body, ["999-0100", "999-0101"]);
+  assert.equal(calls.some((c) => c.url.includes("loop-template") && c.url.includes("/profile/11/")), false);
+
+  const other = mockRes();
+  await api(mockReq({ token: tokenFor("u_b"), body: { action: "options" } }), other);
+  assert.equal(other.body.connected, false);
+  assert.equal(other.body.profiles.length, 0);
+  assert.equal(calls.filter((c) => c.url.includes("/profile")).length, 2);
+
+  const switched = mockRes();
+  await api(mockReq({ token: tokenFor("u_a"), body: { action: "templates", profileId: 11 } }), switched);
+  assert.equal(switched.body.ok, true);
+  assert.equal(switched.body.profileId, 11);
+  assert.equal(switched.body.requiresTemplate, true);
+  assert.deepEqual(switched.body.templates, [{ id: 77, name: "Listing pack", transactionType: "LISTING_FOR_SALE" }]);
+  assertClean(switched.body, ["999-0100"]);
+
+  const company = mockRes();
+  const before = calls.length;
+  await api(mockReq({ token: tokenFor("u_a"), body: { action: "templates", profileId: 9 } }), company);
+  assert.equal(company.body.ok, false);
+  assert.match(company.body.error, /individual/);
+  assert.equal(calls.slice(before).some((c) => c.url.includes("loop-template")), false);
+  assert.equal(calls.slice(before).some((c) => c.url.includes("..")), false);
+});
+
+test("create uses the chosen profile and template, patches phone, and drops financing", async () => {
+  const redis = new MemoryRedis();
+  const login = scriptedFetch([
+    { match: (u) => u.includes("/oauth/token"), respond: () => jsonRes(200, { access_token: "access-1", refresh_token: "refresh-1", expires_in: 43200 }) },
+    { match: (u) => u.endsWith("/account"), respond: () => jsonRes(200, { data: { firstName: "Ada", lastName: "Agent", defaultProfileId: 10 } }) },
+    { match: (u) => u.endsWith("/profile"), respond: () => jsonRes(200, { data: PROFILE_ROWS }) },
+  ]);
+  await connectViaFlow({ redis, fetchImpl: login.fetchImpl });
+  let loops = 0;
+  const { fetchImpl, calls } = scriptedFetch([
+    { match: (u) => u.endsWith("/profile"), respond: () => jsonRes(200, { data: PROFILE_ROWS }) },
+    { match: (u) => /\/profile\/10\/loop-template$/.test(u), respond: () => jsonRes(200, { data: [{ id: 1424, name: "Buyer offer", transactionType: "PURCHASE_OFFER" }] }) },
+    { match: (u) => /\/profile\/11\/loop-template$/.test(u), respond: () => jsonRes(200, { data: [{ id: 77, name: "Listing pack", transactionType: "LISTING_FOR_SALE" }] }) },
+    { match: (u) => u.includes("/loop-it"), respond: (u, opts) => {
+      loops += 1;
+      const body = JSON.parse(opts.body);
+      assert.equal(u.includes("profile_id=11"), true);
+      assert.equal(body.templateId, 77);
+      assert.equal(body.Phone, undefined);
+      assert.equal(body.phone, undefined);
+      assert.equal(JSON.stringify(body).includes("555-1212"), false);
+      assert.equal(JSON.stringify(body).includes("Conventional"), false);
+      assert.equal(opts.headers.Authorization, "Bearer access-1");
+      return jsonRes(201, { data: { id: 55, name: body.name, loopUrl: "https://www.dotloop.com/m/loop?viewId=55" } });
+    } },
+    { match: (u) => u.includes("/detail"), respond: (u, opts) => {
+      const body = JSON.parse(opts.body);
+      assert.equal(JSON.stringify(body).includes("Conventional"), false);
+      assert.equal(body.Financials["Purchase/Sale Price"], "609000");
+      return jsonRes(200, {});
+    } },
+    { match: (u) => /\/participant$/.test(u), respond: () => jsonRes(200, { data: [
+      { id: 1, fullName: "Ada Agent", email: "ada@example.com", role: "BUYING_AGENT" },
+      { id: 2, fullName: "Maya Chen", email: "maya@example.com", role: "BUYER" },
+    ] }) },
+    { match: (u) => /\/participant\/2$/.test(u), respond: (u, opts) => {
+      assert.equal(opts.method, "PATCH");
+      assert.deepEqual(JSON.parse(opts.body), { Phone: "555-1212" });
+      assert.equal(opts.headers.Authorization, "Bearer access-1");
+      return jsonRes(200, { data: { id: 2 } });
+    } },
+  ]);
+  const api = createDotloopHandler({ env: envOn(), fetchImpl, now: () => NOW, redis });
+  const base = {
+    action: "create_loop",
+    loopName: "123 Oak St",
+    transactionType: "Purchase",
+    address: "123 Oak St, Naperville IL 60540",
+    offerPrice: "$609,000",
+    financing: "Conventional",
+    clientName: "Maya Chen",
+    clientEmail: "maya@example.com",
+    clientPhone: "555-1212",
+    clientRole: "BUYER",
+  };
+
+  const missing = mockRes();
+  await api(mockReq({ token: tokenFor("u_a"), body: { ...base, profileId: 11 } }), missing);
+  assert.equal(missing.body.ok, false);
+  assert.match(missing.body.error, /needs a loop template/);
+  assert.equal(loops, 0);
+
+  const foreign = mockRes();
+  await api(mockReq({ token: tokenFor("u_a"), body: { ...base, profileId: 11, templateId: 1424 } }), foreign);
+  assert.equal(foreign.body.ok, false);
+  assert.match(foreign.body.error, /isn't on this Dotloop profile/);
+  assert.equal(loops, 0);
+
+  const office = mockRes();
+  await api(mockReq({ token: tokenFor("u_a"), body: { ...base, profileId: 9, templateId: 77 } }), office);
+  assert.equal(office.body.ok, false);
+  assert.match(office.body.error, /individual/);
+  assert.equal(loops, 0);
+  assert.equal(calls.some((c) => c.url.includes("..")), false);
+
+  const sneaky = mockRes();
+  await api(mockReq({ token: tokenFor("u_a"), body: { ...base, profileId: "11/../profile/10" } }), sneaky);
+  assert.equal(sneaky.body.ok, false);
+  assert.equal(calls.some((c) => c.url.includes("..")), false);
+  assert.equal(loops, 0);
+
+  const created = mockRes();
+  await api(mockReq({ token: tokenFor("u_a"), body: { ...base, profileId: 11, templateId: 77 } }), created);
+  assert.equal(created.body.ok, true);
+  assert.equal(created.body.loopId, 55);
+  assert.equal(created.body.phoneSaved, true);
+  assert.equal(created.body.detailSaved, true);
+  assert.equal(loops, 1);
+  assertClean(created.body, ["555-1212", "999-0100"]);
+  assert.equal((await loadConnection(redis, SECRET, "u_a")).profileId, 11);
+  const loopCall = calls.find((c) => c.url.includes("/loop-it"));
+  assert.equal(JSON.parse(loopCall.body).participants[0].email, "maya@example.com");
+  assert.equal(Object.hasOwn(JSON.parse(loopCall.body).participants[0], "Phone"), false);
+});
+
+test("turning the feature off still lets a signed-in agent disconnect without other Dotloop calls", async () => {
+  const redis = new MemoryRedis();
+  await saveConnection(redis, SECRET, "u_a", {
+    accessToken: "access-1", refreshToken: "refresh-1", expiresAt: NOW + 3600_000, label: "Ada Agent", profileId: 10,
+  });
+  await saveConnection(redis, SECRET, "u_b", {
+    accessToken: "", refreshToken: "refresh-1", expiresAt: NOW - 1000, label: "Bea Agent", profileId: 10,
+  });
+  const calls = [];
+  const fetchImpl = async (url, opts = {}) => {
+    calls.push({ url: String(url), method: opts.method, headers: opts.headers || {} });
+    assert.match(String(url), /\/oauth\/token\/revoke\?token=access-1$/);
+    assert.equal(String(url).includes("api-gateway"), false);
+    assert.equal(String(url).includes("grant_type"), false);
+    assert.equal(String(url).includes(CLIENT_ID), false);
+    assert.equal(String(url).includes(CLIENT_SECRET), false);
+    assert.equal((opts.headers || {}).Authorization, undefined);
+    return jsonRes(200, {});
+  };
+  for (const env of [envOn({ DOTLOOP_ENABLED: "0" }), envOn({ DOTLOOP_CLIENT_ID: "", DOTLOOP_CLIENT_SECRET: "" })]) {
+    const api = createDotloopHandler({ env, fetchImpl, now: () => NOW, redis });
+    const st = mockRes();
+    await api(mockReq({ token: tokenFor("u_a"), body: { action: "status" } }), st);
+    assert.deepEqual(st.body, { configured: false, connected: true, label: "Ada Agent" });
+    assertClean(st.body);
+    const quiet = mockRes();
+    await api(mockReq({ token: tokenFor("u_a"), body: { action: "create_loop", loopName: "X", transactionType: "Purchase", clientPhone: "555-1212" } }), quiet);
+    assert.deepEqual(quiet.body, { configured: false, connected: false, label: "" });
+    const opts = mockRes();
+    await api(mockReq({ token: tokenFor("u_a"), body: { action: "options" } }), opts);
+    assert.equal(opts.body.configured, false);
+    assert.equal(calls.length, 0);
+    const start = mockRes();
+    await createDotloopAuthHandler({ env, now: () => NOW, redis })(mockReq({ token: tokenFor("u_a"), body: {} }), start);
+    assert.deepEqual(start.body, { configured: false });
+    assert.equal(calls.length, 0);
+  }
+
+  const off = envOn({ DOTLOOP_ENABLED: "0" });
+  const api = createDotloopHandler({ env: off, fetchImpl, now: () => NOW, redis });
+  const guest = mockRes();
+  await api(mockReq({ token: tokenFor("guest"), body: { action: "disconnect" } }), guest);
+  assert.equal(guest.body.ok, true);
+  assert.equal(calls.length, 0);
+  assert.ok(await redis.get(connectionKey("u_a")));
+
+  const noAccess = mockRes();
+  await api(mockReq({ token: tokenFor("u_b"), body: { action: "disconnect" } }), noAccess);
+  assert.equal(noAccess.body.ok, true);
+  assert.equal(noAccess.body.configured, false);
+  assert.equal(calls.length, 0);
+  assert.equal(await redis.get(connectionKey("u_b")), null);
+  assertClean(noAccess.body);
+
+  const bye = mockRes();
+  await api(mockReq({ token: tokenFor("u_a"), body: { action: "disconnect" } }), bye);
+  assert.equal(bye.body.ok, true);
+  assert.equal(bye.body.configured, false);
+  assertClean(bye.body);
+  assert.equal(calls.length, 1);
+  assert.equal(await redis.get(connectionKey("u_a")), null);
+  const after = mockRes();
+  await api(mockReq({ token: tokenFor("u_a"), body: { action: "status" } }), after);
+  assert.deepEqual(after.body, { configured: false, connected: false, label: "" });
 });
