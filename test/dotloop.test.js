@@ -6,7 +6,7 @@ import { MemoryRedis, SECRET, mockReq, mockRes } from "./helpers.js";
 import {
   REDIRECT_URI, accountCanConnect, buildLoopIt, cleanPhone, dotloopReady, flagOn,
   matchParticipant, open, pickProfile, publicProfiles, publicTemplates,
-  resolveIndividualProfile, seal, signState, verifyState,
+  resolveIndividualProfile, safeDotloopMessage, seal, signState, verifyState,
 } from "../lib/dotloop.js";
 import { connectionKey, loadConnection, saveConnection } from "../lib/dotloop-store.js";
 import { createDotloopAuthHandler } from "../api/dotloop-auth.js";
@@ -793,4 +793,119 @@ test("turning the feature off still lets a signed-in agent disconnect without ot
   const after = mockRes();
   await api(mockReq({ token: tokenFor("u_a"), body: { action: "status" } }), after);
   assert.deepEqual(after.body, { configured: false, connected: false, label: "" });
+});
+
+test("safeDotloopMessage reads the documented errors array detail", () => {
+  // Dotloop's documented error body: { errors: [{ detail }] }.
+  assert.equal(
+    safeDotloopMessage({ errors: [{ detail: "A loop template is required for this profile." }] }, "fallback"),
+    "A loop template is required for this profile."
+  );
+  // First usable detail wins; blank entries are skipped.
+  assert.equal(
+    safeDotloopMessage({ errors: [{ detail: "  " }, { detail: "Second reason." }] }, "fallback"),
+    "Second reason."
+  );
+  // The detail beats the older fields when both are present.
+  assert.equal(
+    safeDotloopMessage({ errors: [{ detail: "From detail." }], message: "From message." }, "fallback"),
+    "From detail."
+  );
+  // A detail that names a credential value is never shown.
+  assert.equal(
+    safeDotloopMessage({ errors: [{ detail: "The access token is invalid." }] }, "fallback"),
+    "fallback"
+  );
+  // No usable detail falls back to the older fields, then the fallback.
+  assert.equal(safeDotloopMessage({ errors: [] }, "fallback"), "fallback");
+  assert.equal(safeDotloopMessage({ errors: "nope", message: "Legacy message." }, "fallback"), "Legacy message.");
+  assert.equal(safeDotloopMessage({ errors: [{ detail: 42 }] }, "fallback"), "fallback");
+  assert.equal(safeDotloopMessage(null, "fallback"), "fallback");
+});
+
+test("create against the stored profile enforces its template rule even without profileId", async () => {
+  const redis = new MemoryRedis();
+  // The account's default (stored) profile is 11, which requires a template.
+  const login = scriptedFetch([
+    { match: (u) => u.includes("/oauth/token"), respond: () => jsonRes(200, { access_token: "access-1", refresh_token: "refresh-1", expires_in: 43200 }) },
+    { match: (u) => u.endsWith("/account"), respond: () => jsonRes(200, { data: { firstName: "Ada", lastName: "Agent", defaultProfileId: 11 } }) },
+    { match: (u) => u.endsWith("/profile"), respond: () => jsonRes(200, { data: PROFILE_ROWS }) },
+  ]);
+  await connectViaFlow({ redis, fetchImpl: login.fetchImpl });
+  assert.equal((await loadConnection(redis, SECRET, "u_a")).profileId, 11);
+
+  let loops = 0;
+  const { fetchImpl, calls } = scriptedFetch([
+    { match: (u) => u.endsWith("/profile"), respond: () => jsonRes(200, { data: PROFILE_ROWS }) },
+    { match: (u) => /\/profile\/11\/loop-template$/.test(u), respond: () => jsonRes(200, { data: [{ id: 77, name: "Listing pack", transactionType: "LISTING_FOR_SALE" }] }) },
+    { match: (u) => u.includes("/loop-it"), respond: (u, opts) => {
+      loops += 1;
+      const body = JSON.parse(opts.body);
+      assert.equal(u.includes("profile_id=11"), true);
+      assert.equal(body.templateId, 77);
+      return jsonRes(201, { data: { id: 56, name: body.name, loopUrl: "https://www.dotloop.com/m/loop?viewId=56" } });
+    } },
+  ]);
+  const api = createDotloopHandler({ env: envOn(), fetchImpl, now: () => NOW, redis });
+  const base = {
+    action: "create_loop",
+    loopName: "456 Elm St",
+    transactionType: "Purchase",
+    address: "456 Elm St, Naperville IL 60540",
+    offerPrice: "$300,000",
+    clientName: "Maya Chen",
+    clientEmail: "maya@example.com",
+    clientRole: "BUYER",
+  };
+
+  // No profileId, no templateId: the stored profile's rule blocks the
+  // create with the template message instead of a doomed call to Dotloop.
+  const blocked = mockRes();
+  await api(mockReq({ token: tokenFor("u_a"), body: { ...base } }), blocked);
+  assert.equal(blocked.body.ok, false);
+  assert.equal(blocked.body.error, "This Dotloop profile needs a loop template.");
+  assert.equal(loops, 0);
+
+  // No profileId, template chosen: the template goes out on the loop.
+  const created = mockRes();
+  await api(mockReq({ token: tokenFor("u_a"), body: { ...base, templateId: 77 } }), created);
+  assert.equal(created.body.ok, true);
+  assert.equal(created.body.loopId, 56);
+  assert.equal(loops, 1);
+  assert.equal(calls.some((c) => c.url.includes("..")), false);
+});
+
+test("create surfaces Dotloop's errors-array detail instead of the generic message", async () => {
+  const redis = new MemoryRedis();
+  await saveConnection(redis, SECRET, "u_a", {
+    accessToken: "access-1", refreshToken: "refresh-1", expiresAt: NOW + 3600_000, label: "Ada Agent", profileId: 10,
+  });
+  const base = {
+    action: "create_loop",
+    loopName: "789 Pine St",
+    transactionType: "Purchase",
+    clientName: "Maya Chen",
+    clientEmail: "maya@example.com",
+    clientRole: "BUYER",
+  };
+  const realError = scriptedFetch([
+    { match: (u) => u.endsWith("/profile"), respond: () => jsonRes(200, { data: PROFILE_ROWS }) },
+    { match: (u) => u.includes("/loop-it"), respond: () => jsonRes(400, { errors: [{ status: 400, detail: "A loop with this name already exists in the profile." }] }) },
+  ]);
+  const api = createDotloopHandler({ env: envOn(), fetchImpl: realError.fetchImpl, now: () => NOW, redis });
+  const shown = mockRes();
+  await api(mockReq({ token: tokenFor("u_a"), body: { ...base } }), shown);
+  assert.equal(shown.body.ok, false);
+  assert.equal(shown.body.error, "A loop with this name already exists in the profile.");
+
+  // A detail naming a credential value is never shown; the fallback stays.
+  const unsafe = scriptedFetch([
+    { match: (u) => u.endsWith("/profile"), respond: () => jsonRes(200, { data: PROFILE_ROWS }) },
+    { match: (u) => u.includes("/loop-it"), respond: () => jsonRes(400, { errors: [{ detail: "Bearer token rejected by the gateway." }] }) },
+  ]);
+  const api2 = createDotloopHandler({ env: envOn(), fetchImpl: unsafe.fetchImpl, now: () => NOW, redis });
+  const hidden = mockRes();
+  await api2(mockReq({ token: tokenFor("u_a"), body: { ...base } }), hidden);
+  assert.equal(hidden.body.ok, false);
+  assert.equal(hidden.body.error, "Dotloop didn't create the loop.");
 });
