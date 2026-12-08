@@ -2280,13 +2280,6 @@ function SendToFub({ deal, side, inline }) {
   );
 }
 
-function dotloopTemplatesFor(list, txType) {
-  const want = txType === "Purchase" ? "PURCHASE_OFFER" : txType === "Listing" ? "LISTING_FOR_SALE" : txType === "Lease" ? "LEASE_OFFER" : "";
-  const rows = Array.isArray(list) ? list : [];
-  const matched = rows.filter((t) => t && (!t.transactionType || t.transactionType === want));
-  return matched.length ? matched : rows;
-}
-
 function SendToDotloop({ deal, side, inline }) {
   const [open, setOpen] = useState(false);
   const [hook, setHook] = useState("");
@@ -2306,6 +2299,7 @@ function SendToDotloop({ deal, side, inline }) {
   const [templates, setTemplates] = useState([]);
   const [templateId, setTemplateId] = useState("");
   const [requiresTemplate, setRequiresTemplate] = useState(false);
+  const [loopLink, setLoopLink] = useState("");
   const [choicesReady, setChoicesReady] = useState(false);
   const profileReq = useRef(0);
 
@@ -2317,8 +2311,9 @@ function SendToDotloop({ deal, side, inline }) {
     setTemplates(tpls);
     const req = opt.requiresTemplate === true;
     setRequiresTemplate(req);
-    const first = dotloopTemplatesFor(tpls, tx)[0];
-    setTemplateId(req && first ? String(first.id) : "");
+    // Never preselect a template: the list is shown in Dotloop's own
+    // order with Dotloop's own names, and the agent picks.
+    setTemplateId("");
     if (opt.ok === false && opt.error) setErr(opt.error);
   };
 
@@ -2361,8 +2356,7 @@ function SendToDotloop({ deal, side, inline }) {
       setTemplates(tpls);
       const req = opt.requiresTemplate === true;
       setRequiresTemplate(req);
-      const first = dotloopTemplatesFor(tpls, txType)[0];
-      setTemplateId(req && first ? String(first.id) : "");
+      setTemplateId("");
       if (opt.ok === false && opt.error) setErr(opt.error);
     } catch (e) { if (profileReq.current === n) setErr(e.message || "Couldn't load Dotloop templates."); }
   };
@@ -2409,14 +2403,16 @@ function SendToDotloop({ deal, side, inline }) {
     } catch (e) { setErr(e.message || "Couldn't reach the webhook."); } finally { setBusy(false); }
   };
 
-  const visibleTemplates = dotloopTemplatesFor(templates, txType);
+  // Every template Dotloop returned, in Dotloop's order, by its real
+  // name — never filtered by the transaction type picked above.
+  const visibleTemplates = templates;
   const templateInList = visibleTemplates.some((t) => String(t.id) === String(templateId));
-  const shownTemplate = templateInList ? String(templateId) : (requiresTemplate && visibleTemplates[0] ? String(visibleTemplates[0].id) : "");
+  const shownTemplate = templateInList ? String(templateId) : "";
 
   const sendApi = async () => {
-    setErr(""); setDone("");
+    setErr(""); setDone(""); setLoopLink("");
     if (!loopName.trim()) return setErr("Give the loop a name — usually the property address.");
-    if (requiresTemplate && !shownTemplate) return setErr("This Dotloop profile needs a loop template.");
+    if ((requiresTemplate || templates.length > 0) && !shownTemplate) return setErr("Pick a loop template.");
     setBusy(true);
     try {
       const r = await dotloopCall({
@@ -2439,7 +2435,13 @@ function SendToDotloop({ deal, side, inline }) {
       if (r && r.configured === false) { setApiReady(false); setApiOn(false); setErr("Dotloop is not available."); return; }
       if (!r || r.ok === false) { setErr((r && r.error) || "Couldn't create the loop."); return; }
       const extra = (r.detailSaved === false ? " Some deal fields still need a look in the loop." : "") + (r.phoneSaved === false ? " The phone number still needs to be added in the loop." : "");
-      setDone("Loop created in your dotloop." + extra + (r.loopUrl ? " " + r.loopUrl : ""));
+      setDone("Loop created in your dotloop." + extra);
+      // Continue in the loop itself: open Dotloop's own link, and if the
+      // browser blocks the new window, offer the same link as a button.
+      if (r.loopUrl) {
+        const w = window.open(r.loopUrl, "_blank", "noopener");
+        if (!w) setLoopLink(r.loopUrl);
+      }
     } catch (e) { setErr(e.message || "Couldn't create the loop."); } finally { setBusy(false); }
   };
 
@@ -2469,7 +2471,7 @@ function SendToDotloop({ deal, side, inline }) {
           {apiOn && (visibleTemplates.length > 0 || requiresTemplate) && (
             <Field label="Loop template">
               <select style={inputStyle} value={shownTemplate} onChange={(e) => setTemplateId(e.target.value)}>
-                {!requiresTemplate && <option value="">No template</option>}
+                <option value="">Pick a loop template</option>
                 {visibleTemplates.map((t) => <option key={String(t.id)} value={String(t.id)}>{t.name || ("Template " + t.id)}</option>)}
               </select>
             </Field>
@@ -2484,6 +2486,7 @@ function SendToDotloop({ deal, side, inline }) {
           {apiOn && <p style={{ fontFamily: SAN, fontSize: 12, color: C.faint, lineHeight: 1.5 }}>The client's phone is saved on that person in Dotloop. Financing stays with the Zapier button — Dotloop's API has no field for it.</p>}
           {err && <p style={{ fontFamily: SAN, fontSize: 13, color: C.amberDeep }}>{err}</p>}
           {done && <p style={{ fontFamily: SAN, fontSize: 13, color: C.moss, fontWeight: 600 }}>{done}</p>}
+          {loopLink && <p style={{ margin: "4px 0 10px" }}><a href={loopLink} target="_blank" rel="noreferrer" style={{ fontFamily: SAN, fontSize: 13.5, fontWeight: 700, color: "#fff", background: C.moss, borderRadius: 12, padding: "10px 18px", textDecoration: "none", display: "inline-block" }}>Open in Dotloop ↗</a></p>}
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
             {apiOn && <button onClick={sendApi} disabled={busy || !choicesReady} style={{ fontFamily: SAN, fontSize: 14, fontWeight: 700, color: "#fff", background: busy || !choicesReady ? C.faint : C.amber, border: "none", borderRadius: 12, padding: "11px 20px", cursor: busy || !choicesReady ? "default" : "pointer" }}>{busy ? "Sending…" : !choicesReady ? "Loading…" : "Create loop in your dotloop"}</button>}
             {hook && <button onClick={send} disabled={busy} style={{ fontFamily: SAN, fontSize: 14, fontWeight: 700, color: "#fff", background: busy ? C.faint : C.amber, border: "none", borderRadius: 12, padding: "11px 20px", cursor: busy ? "default" : "pointer" }}>{busy ? "Sending…" : "Create loop in dotloop"}</button>}

@@ -693,7 +693,7 @@ test("create uses the chosen profile and template, patches phone, and drops fina
   const missing = mockRes();
   await api(mockReq({ token: tokenFor("u_a"), body: { ...base, profileId: 11 } }), missing);
   assert.equal(missing.body.ok, false);
-  assert.match(missing.body.error, /needs a loop template/);
+  assert.equal(missing.body.error, "Pick a loop template.");
   assert.equal(loops, 0);
 
   const foreign = mockRes();
@@ -863,7 +863,7 @@ test("create against the stored profile enforces its template rule even without 
   const blocked = mockRes();
   await api(mockReq({ token: tokenFor("u_a"), body: { ...base } }), blocked);
   assert.equal(blocked.body.ok, false);
-  assert.equal(blocked.body.error, "This Dotloop profile needs a loop template.");
+  assert.equal(blocked.body.error, "Pick a loop template.");
   assert.equal(loops, 0);
 
   // No profileId, template chosen: the template goes out on the loop.
@@ -908,4 +908,88 @@ test("create surfaces Dotloop's errors-array detail instead of the generic messa
   await api2(mockReq({ token: tokenFor("u_a"), body: { ...base } }), hidden);
   assert.equal(hidden.body.ok, false);
   assert.equal(hidden.body.error, "Dotloop didn't create the loop.");
+});
+
+test("create waits for a template pick whenever the profile has templates, and proceeds when it has none", async () => {
+  const redis = new MemoryRedis();
+  // Stored profile 10 does NOT require a template, but it HAS templates.
+  const login = scriptedFetch([
+    { match: (u) => u.includes("/oauth/token"), respond: () => jsonRes(200, { access_token: "access-1", refresh_token: "refresh-1", expires_in: 43200 }) },
+    { match: (u) => u.endsWith("/account"), respond: () => jsonRes(200, { data: { firstName: "Ada", lastName: "Agent", defaultProfileId: 10 } }) },
+    { match: (u) => u.endsWith("/profile"), respond: () => jsonRes(200, { data: PROFILE_ROWS }) },
+  ]);
+  await connectViaFlow({ redis, fetchImpl: login.fetchImpl });
+  assert.equal((await loadConnection(redis, SECRET, "u_a")).profileId, 10);
+
+  let loops = 0;
+  const withTemplates = scriptedFetch([
+    { match: (u) => u.endsWith("/profile"), respond: () => jsonRes(200, { data: PROFILE_ROWS }) },
+    { match: (u) => /\/profile\/10\/loop-template$/.test(u), respond: () => jsonRes(200, { data: [{ id: 1424, name: "Buyer offer", transactionType: "PURCHASE_OFFER" }] }) },
+    { match: (u) => u.includes("/loop-it"), respond: (u, opts) => {
+      loops += 1;
+      const body = JSON.parse(opts.body);
+      assert.equal(body.templateId, 1424);
+      return jsonRes(201, { data: { id: 57, name: body.name, loopUrl: "https://www.dotloop.com/m/loop?viewId=57" } });
+    } },
+  ]);
+  const api = createDotloopHandler({ env: envOn(), fetchImpl: withTemplates.fetchImpl, now: () => NOW, redis });
+  const base = {
+    action: "create_loop",
+    loopName: "12 Birch Ln",
+    transactionType: "Purchase",
+    clientName: "Maya Chen",
+    clientEmail: "maya@example.com",
+    clientRole: "BUYER",
+  };
+
+  const blocked = mockRes();
+  await api(mockReq({ token: tokenFor("u_a"), body: { ...base } }), blocked);
+  assert.equal(blocked.body.ok, false);
+  assert.equal(blocked.body.error, "Pick a loop template.");
+  assert.equal(loops, 0);
+
+  const created = mockRes();
+  await api(mockReq({ token: tokenFor("u_a"), body: { ...base, templateId: 1424 } }), created);
+  assert.equal(created.body.ok, true);
+  assert.equal(created.body.loopId, 57);
+  assert.equal(loops, 1);
+
+  // A profile whose template list comes back empty: nothing to pick, so
+  // the create proceeds without a template.
+  const redis2 = new MemoryRedis();
+  await saveConnection(redis2, SECRET, "u_a", {
+    accessToken: "access-1", refreshToken: "refresh-1", expiresAt: NOW + 3600_000, label: "Ada Agent", profileId: 10,
+  });
+  let loops2 = 0;
+  const noTemplates = scriptedFetch([
+    { match: (u) => u.endsWith("/profile"), respond: () => jsonRes(200, { data: PROFILE_ROWS }) },
+    { match: (u) => /\/profile\/10\/loop-template$/.test(u), respond: () => jsonRes(200, { data: [] }) },
+    { match: (u) => u.includes("/loop-it"), respond: (u, opts) => {
+      loops2 += 1;
+      const body = JSON.parse(opts.body);
+      assert.equal(body.templateId, undefined);
+      return jsonRes(201, { data: { id: 58, name: body.name, loopUrl: "https://www.dotloop.com/m/loop?viewId=58" } });
+    } },
+  ]);
+  const api2 = createDotloopHandler({ env: envOn(), fetchImpl: noTemplates.fetchImpl, now: () => NOW, redis: redis2 });
+  const plain = mockRes();
+  await api2(mockReq({ token: tokenFor("u_a"), body: { ...base } }), plain);
+  assert.equal(plain.body.ok, true);
+  assert.equal(plain.body.loopId, 58);
+  assert.equal(loops2, 1);
+});
+
+test("the offer screen shows every template unfiltered, never preselects, and opens the loop", () => {
+  const src = fs.readFileSync(new URL("../v10-work.html", import.meta.url), "utf8");
+  // No transaction-type filtering of the template list anywhere.
+  assert.equal(src.includes("dotloopTemplatesFor"), false);
+  // No "No template" escape hatch and no first-template preselect.
+  assert.equal(src.includes("No template"), false);
+  assert.match(src, /Pick a loop template/);
+  assert.match(src, /<option value="">Pick a loop template<\/option>/);
+  // After a create, the loop opens in Dotloop; a blocked popup falls
+  // back to an Open in Dotloop button on the same link.
+  assert.match(src, /window\.open\(r\.loopUrl, "_blank", "noopener"\)/);
+  assert.match(src, /Open in Dotloop/);
+  assert.match(src, /href=\{loopLink\}/);
 });
