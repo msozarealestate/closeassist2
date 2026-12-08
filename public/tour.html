@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Showing Tour Planner — CloseAssist™</title>
+<meta name="robots" content="noindex" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=DM+Sans:opsz,wght@9..40,400;9..40,600;9..40,700&display=swap" rel="stylesheet" />
+<!--
+  Showing Tour Planner. Standalone page (like /crm.html and /c2c.html).
+  Reuses the app login token ("closeassist-token"). Tours live server-side
+  in /api/tours (OFF unless TOUR_PLANNER_ENABLED). Listings come only from
+  the IDX-displayable MRED replica; drive times are distance estimates.
+-->
+<style>
+  :root { --ink:#2b2622; --paper:#faf6ef; --card:#fff; --amber:#e0703c; --amberDeep:#b34d24; --moss:#0e7c66; --line:#e9dfd0; --faint:#9c8d7c; --red:#b3261e; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--paper); color:var(--ink); font-family:'DM Sans',system-ui,sans-serif; }
+  .wrap { max-width:980px; margin:0 auto; padding:18px 18px 70px; }
+  header.top { display:flex; justify-content:space-between; align-items:center; }
+  a.back { color:var(--amberDeep); font-weight:700; text-decoration:none; font-size:14px; }
+  h1 { font-family:'Fraunces',serif; font-size:30px; margin:10px 0 4px; }
+  h2 { font-family:'Fraunces',serif; font-size:20px; margin:0 0 10px; }
+  .sub { color:var(--faint); margin:0 0 14px; font-size:14.5px; line-height:1.5; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:18px; margin-bottom:14px; box-shadow:0 1px 3px rgba(0,0,0,.04); }
+  label.h { display:block; font-weight:700; font-size:12.5px; margin:0 0 4px; }
+  .hint { color:var(--faint); font-size:12.5px; margin:6px 0 0; line-height:1.45; }
+  input[type=text], input[type=number], input[type=date], input[type=time], select { width:100%; font:inherit; font-size:14px; border:1.5px solid var(--line); border-radius:10px; padding:7px 9px; background:#fff; color:var(--ink); }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:10px; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  button.btn { font:inherit; font-size:14px; font-weight:700; border-radius:12px; padding:8px 13px; border:1.5px solid var(--line); background:#fff; color:var(--ink); cursor:pointer; }
+  button.primary { background:var(--amber); color:#fff; border-color:var(--amber); }
+  button.moss { background:var(--moss); color:#fff; border-color:var(--moss); }
+  button:disabled { opacity:.55; cursor:default; }
+  .hit { display:flex; gap:12px; padding:10px 0; border-top:1px solid var(--line); align-items:flex-start; }
+  .hit img { width:104px; height:70px; object-fit:cover; border-radius:10px; background:#eee; }
+  .hit .grow { flex:1; min-width:0; }
+  .price { font-weight:700; font-size:16px; }
+  .meta { color:var(--faint); font-size:13px; }
+  .stop { display:flex; gap:10px; padding:9px 0; border-top:1px solid var(--line); align-items:flex-start; }
+  .num { background:var(--ink); color:#fff; font-weight:700; border-radius:999px; width:26px; height:26px; display:flex; align-items:center; justify-content:center; flex:none; font-size:13px; }
+  .times { font-weight:700; white-space:nowrap; }
+  .leg { color:var(--faint); font-size:12.5px; padding:2px 0 2px 36px; }
+  .err { color:var(--red); font-weight:600; font-size:14px; }
+  .ok { background:#e8f4ef; border:1px solid #b9dccd; border-radius:10px; padding:10px 12px; font-weight:600; }
+  .hidden { display:none !important; }
+  @media print {
+    body { background:#fff; }
+    .noprint { display:none !important; }
+    .card { border:0; box-shadow:none; padding:0; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top"><a class="back" href="/app.html">← CloseAssist</a></header>
+  <h1>Showing Tour Planner</h1>
+  <p class="sub">Pick homes from the live MLS replica, set a start time and how long each showing takes, and get a suggested route order with a time schedule. Attach the tour to a CRM contact, then print it or share it with a link.</p>
+
+  <div id="gate" class="card hidden"></div>
+
+  <div id="main" class="hidden">
+    <div class="card noprint">
+      <h2>1 · Find homes</h2>
+      <div class="grid">
+        <div><label class="h" for="q-where">City or ZIP</label><input type="text" id="q-where" placeholder="Woodstock or 60098" /></div>
+        <div><label class="h" for="q-min">Min price</label><input type="number" id="q-min" min="0" step="5000" placeholder="Any" /></div>
+        <div><label class="h" for="q-max">Max price</label><input type="number" id="q-max" min="0" step="5000" placeholder="Any" /></div>
+        <div><label class="h" for="q-beds">Beds (min)</label><input type="number" id="q-beds" min="0" max="10" placeholder="Any" /></div>
+      </div>
+      <div class="row" style="margin-top:12px"><button class="btn primary" id="search">Search homes</button><span class="meta" id="search-note"></span></div>
+      <div id="results"></div>
+    </div>
+
+    <div class="card">
+      <h2>2 · Your tour</h2>
+      <div id="picked"><p class="hint">No homes picked yet. Add homes from the search above (up to 12).</p></div>
+      <div class="grid" style="margin-top:12px">
+        <div><label class="h" for="date">Tour date</label><input type="date" id="date" /></div>
+        <div><label class="h" for="start">Start time</label><input type="time" id="start" value="10:00" /></div>
+        <div><label class="h" for="per">Minutes at each home</label><input type="number" id="per" min="5" max="240" step="5" value="30" /></div>
+      </div>
+      <div class="row noprint" style="margin-top:12px"><button class="btn moss" id="plan">Plan the route</button><span class="err" id="plan-err"></span></div>
+      <div id="planbox"></div>
+    </div>
+
+    <div class="card noprint">
+      <h2>3 · Save, attach &amp; share</h2>
+      <div class="grid">
+        <div style="grid-column:span 2"><label class="h" for="title">Tour title</label><input type="text" id="title" maxlength="120" placeholder="Saturday tour for the Garcias" /></div>
+        <div><label class="h" for="person">Attach to CRM contact</label><select id="person"><option value="">No contact</option></select></div>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button class="btn primary" id="save">Save tour</button>
+        <button class="btn hidden" id="share">Copy share link</button>
+        <button class="btn hidden" id="print">Print / client view</button>
+        <span class="err" id="save-err"></span>
+      </div>
+      <div id="saved" style="margin-top:10px"></div>
+    </div>
+
+    <div class="card noprint">
+      <h2>Saved tours</h2>
+      <div id="tours"><p class="hint">Loading…</p></div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  function ls(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  var TOKEN = ls("closeassist-token");
+  var ACCT = ls("ca-acct") || "";
+  function $(id) { return document.getElementById(id); }
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  function money(n) { return n == null ? "Price not listed" : "$" + Number(n).toLocaleString("en-US"); }
+  function headers() { return { "Content-Type": "application/json", "x-app-token": TOKEN || "", "x-app-client": "closeassist-web" }; }
+  function api(body) {
+    return fetch("/api/tours", { method: "POST", headers: headers(), body: JSON.stringify(body) }).then(function (r) {
+      return r.json().then(function (j) { return { ok: r.ok, status: r.status, j: j }; });
+    });
+  }
+  function gateMsg(html) { var g = $("gate"); g.classList.remove("hidden"); g.innerHTML = html; }
+
+  var picked = [];        // listing cards, in pick order
+  var startId = null;     // listingId of the chosen first stop
+  var plan = null;        // last schedule from the server
+  var savedTour = null;
+  var sharePath = null;
+
+  function addrOf(c) { return c.addressHidden ? esc(c.city) : esc(c.street) + ", " + esc(c.city); }
+  function factsOf(c) { return [c.beds != null ? c.beds + " bd" : "", c.baths != null ? c.baths + " ba" : "", c.sqft ? Number(c.sqft).toLocaleString("en-US") + " sq ft" : ""].filter(Boolean).join(" · "); }
+
+  function renderResults(list, note) {
+    $("search-note").textContent = note || "";
+    $("results").innerHTML = list.map(function (c) {
+      var has = picked.some(function (p) { return p.id === c.id; });
+      return '<div class="hit">' + (c.photo ? '<img src="' + esc(c.photo) + '" alt="">' : "") +
+        '<div class="grow"><div class="price">' + money(c.price) + '</div><div>' + addrOf(c) + '</div>' +
+        '<div class="meta">' + esc(factsOf(c)) + '</div><div class="meta">MLS #' + esc(c.id) + ' · Listed by ' + esc(c.office) + '</div></div>' +
+        '<button class="btn" data-add="' + esc(c.id) + '"' + (has ? " disabled" : "") + '>' + (has ? "Added" : "Add") + "</button></div>";
+    }).join("") || '<p class="hint">No homes match. Try a wider search.</p>';
+  }
+
+  function renderPicked() {
+    if (!picked.length) { $("picked").innerHTML = '<p class="hint">No homes picked yet. Add homes from the search above (up to 12).</p>'; return; }
+    $("picked").innerHTML = picked.map(function (c, i) {
+      return '<div class="stop"><div class="num">' + (i + 1) + '</div><div class="grow" style="flex:1"><div>' + addrOf(c) + ' — ' + money(c.price) + '</div>' +
+        '<div class="meta">MLS #' + esc(c.id) + ' · Listed by ' + esc(c.office) + '</div></div>' +
+        '<label class="meta"><input type="radio" name="start" value="' + esc(c.id) + '"' + (startId === c.id || (!startId && i === 0) ? " checked" : "") + '> Start here</label>' +
+        '<button class="btn" data-del="' + esc(c.id) + '">Remove</button></div>';
+    }).join("");
+  }
+
+  function renderPlan() {
+    if (!plan) { $("planbox").innerHTML = ""; return; }
+    var sc = plan.schedule;
+    var html = sc.stops.map(function (st, i) {
+      var leg = i === 0 ? '<div class="leg">First stop</div>' : '<div class="leg">Drive about ' + st.legMinutes + ' min · ' + st.legKm + ' km (estimate)</div>';
+      return leg + '<div class="stop"><div class="num">' + (i + 1) + '</div><div style="flex:1"><div>' + esc(st.street || st.city) + (st.city ? ", " + esc(st.city) : "") + ' — ' + money(st.price) + '</div>' +
+        '<div class="meta">MLS #' + esc(st.listingId) + ' · Listed by ' + esc(st.office) + '</div></div>' +
+        '<div class="times">' + esc(st.arriveAt) + ' – ' + esc(st.departAt) + "</div></div>";
+    }).join("");
+    html += '<p class="hint" style="margin-top:10px">Done by ' + esc(sc.endTime) + ' · ' + sc.driveMinutes + ' min driving (estimated) · ' + sc.showingMinutes + ' min at homes.<br>' + esc(plan.driveNote || "") + "</p>";
+    if (plan.missing && plan.missing.length) html += '<p class="err">No longer available and left out: ' + esc(plan.missing.join(", ")) + "</p>";
+    if (plan.unroutable && plan.unroutable.length) html += '<p class="err">No map coordinates on file, left out of the route: ' + esc(plan.unroutable.join(", ")) + "</p>";
+    $("planbox").innerHTML = html;
+  }
+
+  function renderTours() {
+    api({ action: "list" }).then(function (x) {
+      if (!x.ok) { $("tours").innerHTML = '<p class="err">Could not load saved tours.</p>'; return; }
+      if (!x.j.tours.length) { $("tours").innerHTML = '<p class="hint">No saved tours yet.</p>'; return; }
+      $("tours").innerHTML = x.j.tours.map(function (t) {
+        return '<div class="stop"><div style="flex:1"><div><b>' + esc(t.title) + "</b></div>" +
+          '<div class="meta">' + esc(t.date) + " · " + esc(t.startTime) + "–" + esc(t.endTime) + " · " + t.stops + " homes" + (t.personName ? " · for " + esc(t.personName) : "") + "</div></div>" +
+          '<button class="btn" data-load="' + esc(t.id) + '">Open</button><button class="btn" data-deltour="' + esc(t.id) + '">Delete</button></div>';
+      }).join("");
+    });
+  }
+
+  function loadTour(id) {
+    api({ action: "get", id: id }).then(function (x) {
+      if (!x.ok) return;
+      var t = x.j.tour;
+      savedTour = t; sharePath = null;
+      $("share").classList.remove("hidden"); $("print").classList.remove("hidden");
+      $("title").value = t.title || ""; $("date").value = t.date || ""; $("start").value = t.startTime || "10:00"; $("per").value = t.minutesPerShowing || 30;
+      var sel = $("person"); if (t.personId) sel.value = t.personId;
+      plan = { schedule: { stops: t.stops, endTime: t.endTime, driveMinutes: t.driveMinutes, showingMinutes: t.minutesPerShowing * t.stops.length }, driveNote: x.j.driveNote, missing: [], unroutable: [] };
+      renderPlan();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    });
+  }
+
+  document.addEventListener("click", function (e) {
+    var add = e.target.closest ? e.target.closest("[data-add]") : null;
+    var del = e.target.closest ? e.target.closest("[data-del]") : null;
+    var load = e.target.closest ? e.target.closest("[data-load]") : null;
+    var delt = e.target.closest ? e.target.closest("[data-deltour]") : null;
+    if (add) {
+      var id = add.getAttribute("data-add");
+      var card = lastResults.find(function (c) { return c.id === id; });
+      if (card && !picked.some(function (p) { return p.id === id; }) && picked.length < 12) { picked.push(card); if (!startId) startId = id; plan = null; renderPlan(); renderPicked(); renderResults(lastResults, $("search-note").textContent); }
+    }
+    if (del) { var did = del.getAttribute("data-del"); picked = picked.filter(function (p) { return p.id !== did; }); if (startId === did) startId = picked.length ? picked[0].id : null; plan = null; renderPlan(); renderPicked(); }
+    if (load) loadTour(load.getAttribute("data-load"));
+    if (delt) api({ action: "delete", id: delt.getAttribute("data-deltour") }).then(renderTours);
+  });
+  document.addEventListener("change", function (e) {
+    if (e.target && e.target.name === "start") startId = e.target.value;
+  });
+
+  var lastResults = [];
+  $("search").addEventListener("click", function () {
+    var q = { where: $("q-where").value.trim(), min: $("q-min").value, max: $("q-max").value, beds: $("q-beds").value };
+    $("search-note").textContent = "Searching…";
+    api({ action: "search", query: q }).then(function (x) {
+      if (!x.ok) { $("search-note").textContent = (x.j && x.j.error) || "Search failed."; return; }
+      lastResults = x.j.results;
+      renderResults(lastResults, x.j.total + " homes match" + (x.j.noCoords ? " · " + x.j.noCoords + " without map coordinates can't be routed" : ""));
+    });
+  });
+
+  function planBody() {
+    return {
+      listingIds: picked.map(function (p) { return p.id; }),
+      startId: startId || (picked[0] && picked[0].id),
+      date: $("date").value, startTime: $("start").value, minutesPerShowing: Number($("per").value || 30),
+    };
+  }
+  $("plan").addEventListener("click", function () {
+    $("plan-err").textContent = "";
+    if (!picked.length) { $("plan-err").textContent = "Add at least one home first."; return; }
+    api(Object.assign({ action: "plan" }, planBody())).then(function (x) {
+      if (!x.ok) { $("plan-err").textContent = (x.j && x.j.error) || "Could not plan the route."; return; }
+      plan = x.j; renderPlan();
+    });
+  });
+
+  $("save").addEventListener("click", function () {
+    $("save-err").textContent = "";
+    if (!picked.length) { $("save-err").textContent = "Add at least one home first."; return; }
+    api(Object.assign({ action: "save", title: $("title").value.trim(), personId: $("person").value || null }, planBody())).then(function (x) {
+      if (!x.ok) { $("save-err").textContent = (x.j && x.j.error) || "Could not save the tour."; return; }
+      savedTour = x.j.tour; sharePath = null;
+      plan = { schedule: { stops: savedTour.stops, endTime: savedTour.endTime, driveMinutes: savedTour.driveMinutes, showingMinutes: savedTour.minutesPerShowing * savedTour.stops.length }, driveNote: "", missing: x.j.missing, unroutable: x.j.unroutable };
+      renderPlan();
+      $("share").classList.remove("hidden"); $("print").classList.remove("hidden");
+      $("saved").innerHTML = '<div class="ok">Tour saved' + (savedTour.personName ? " and attached to " + esc(savedTour.personName) : "") + ".</div>";
+      renderTours();
+    });
+  });
+
+  $("share").addEventListener("click", function () {
+    if (!savedTour) return;
+    var done = function (path) {
+      sharePath = path;
+      var url = location.origin + path;
+      if (navigator.clipboard) navigator.clipboard.writeText(url);
+      $("saved").innerHTML = '<div class="ok">Share link copied: ' + esc(url) + "</div>";
+    };
+    if (sharePath) { done(sharePath); return; }
+    api({ action: "share", id: savedTour.id, days: 30 }).then(function (x) {
+      if (!x.ok) { $("save-err").textContent = "Could not create the share link."; return; }
+      done(x.j.path);
+    });
+  });
+  $("print").addEventListener("click", function () {
+    if (sharePath) { window.open(sharePath, "_blank"); return; }
+    window.print();
+  });
+
+  // ── boot ──
+  if (!TOKEN) { gateMsg("<p><b>Please open the app first.</b></p><p>This page uses your CloseAssist login.</p><p><a class='back' href='/app.html'>Open the app</a></p>"); return; }
+  if (ACCT === "guest") { gateMsg("<p><b>Agent accounts only.</b></p><p>The shared guest login can't plan tours.</p><p><a class='back' href='/app.html'>Back to the app</a></p>"); return; }
+  api({ action: "bootstrap" }).then(function (x) {
+    if (x.status === 404) { gateMsg("<p><b>This tool isn't turned on yet.</b></p><p>The Showing Tour Planner is built but switched off. It turns on with the TOUR_PLANNER_ENABLED setting.</p><p><a class='back' href='/app.html'>Back to the app</a></p>"); return; }
+    if (!x.ok) { gateMsg("<p><b>Session expired.</b></p><p><a class='back' href='/app.html'>Log in again</a></p>"); return; }
+    $("main").classList.remove("hidden");
+    var d = new Date(); $("date").value = d.toISOString().slice(0, 10);
+    api({ action: "people" }).then(function (y) {
+      if (y.ok) $("person").innerHTML = '<option value="">No contact</option>' + y.j.people.map(function (p) { return '<option value="' + esc(p.id) + '">' + esc(p.name || p.id) + "</option>"; }).join("");
+    });
+    renderTours();
+  });
+})();
+</script>
+</body>
+</html>

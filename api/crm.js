@@ -21,6 +21,8 @@ import { listAccounts, publicAccount } from "../lib/accounts-store.js";
 import { PRESENT_NOT_CONFIGURED } from "../lib/present-redis.js";
 import { setCors, gate, readBody, chicagoDay } from "../lib/present-http.js";
 import { defaultDeps } from "../lib/crm-http.js";
+import { portalEnabled, portalSummaryFor } from "../lib/idx-portal.js";
+import { alertsEnabled, alertsSummaryFor, saveSearch, getSearch, deleteSearch } from "../lib/idx-alerts.js";
 
 export const config = { maxDuration: 30 };
 
@@ -188,6 +190,7 @@ export function createCrmHandler(deps) {
         return res.status(200).json({
           me: account, meName, isOwner, today, settings: { ...settings, hookHash: undefined }, plans: await allPlans(redis, account), builtinLists: BUILTIN_LISTS,
           agents: isOwner ? team : [{ id: account, name: meName }], fub: { connected: !!fub.connected, sync: settings.fubSync }, consent: CONSENT_TEXT,
+          idxAlerts: alertsEnabled(env) || portalEnabled(env), idxPortal: portalEnabled(env),
         });
       }
 
@@ -236,6 +239,32 @@ export function createCrmHandler(deps) {
       }
 
       if (action === "delete") return res.status(200).json(await deletePerson(redis, id, account));
+
+      // ── listing alerts (saved searches) for a client — IDX_ALERTS_ENABLED ──
+      // The agent can set up a search for a client; email only goes out once
+      // the client has opted in themselves (lib/idx-alerts.js emailStatus).
+      if (action.startsWith("idxAlerts") || action.startsWith("idxSearch")) {
+        if (!alertsEnabled(env) && !portalEnabled(env)) return res.status(404).json({ error: "Listing alerts aren't turned on.", code: "alerts_off" });
+        const p = await getPerson(redis, id, account);
+        if (action === "idxSearchSave") {
+          const input = body.search || {};
+          let prev = null;
+          if (input.id) { prev = await getSearch(redis, input.id); if (!prev || prev.personId !== p.id) return res.status(404).json({ error: "Saved search not found.", code: "not_found" }); }
+          const s = await saveSearch(redis, { personId: p.id, input: { filters: input.filters, name: input.name, frequency: input.frequency, ...(prev ? {} : { agent: input.agent }) }, by: account, nowMs, prev });
+          await logActivity(redis, p.id, { ts: nowMs, type: "alert", by: account, text: `${prev ? "Updated" : "Created"} saved search “${s.name}” (${s.frequency}).` });
+        } else if (action === "idxSearchDelete") {
+          const s = await getSearch(redis, str(body.searchId, 30));
+          if (!s || s.personId !== p.id) return res.status(404).json({ error: "Saved search not found.", code: "not_found" });
+          await deleteSearch(redis, s);
+          await logActivity(redis, p.id, { ts: nowMs, type: "alert", by: account, text: `Deleted saved search “${s.name}”.` });
+        } else if (action === "idxAlertsInstant") {
+          p.idxAlerts = { ...(p.idxAlerts || {}), instantFavorites: !!body.on };
+          p.updatedAt = nowMs;
+          await savePersonRaw(redis, p);
+        } else if (action !== "idxAlerts") return res.status(400).json({ error: "Unknown action.", code: "bad_action" });
+        const fresh = await getPerson(redis, id, account);
+        return res.status(200).json({ alerts: { ...(await alertsSummaryFor(redis, fresh, env)), ...(portalEnabled(env) ? { homes: await portalSummaryFor(redis, fresh) } : {}) } });
+      }
 
       if (action === "assign") {
         if (!isOwner) return res.status(403).json({ error: "Only the owner/broker can assign leads.", code: "owner_only" });
