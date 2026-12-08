@@ -2294,22 +2294,72 @@ function SendToDotloop({ deal, side, inline }) {
   const [done, setDone] = useState("");
   const [apiOn, setApiOn] = useState(false);
   const [apiReady, setApiReady] = useState(null);
+  const [profiles, setProfiles] = useState([]);
+  const [profileId, setProfileId] = useState("");
+  const [templates, setTemplates] = useState([]);
+  const [templateId, setTemplateId] = useState("");
+  const [requiresTemplate, setRequiresTemplate] = useState(false);
+  const [loopLink, setLoopLink] = useState("");
+  const [choicesReady, setChoicesReady] = useState(false);
+  const profileReq = useRef(0);
+
+  const applyDotloopOptions = (opt, tx) => {
+    const rows = Array.isArray(opt.profiles) ? opt.profiles.filter((p) => p && p.id != null) : [];
+    setProfiles(rows);
+    setProfileId(opt.profileId != null ? String(opt.profileId) : (rows[0] ? String(rows[0].id) : ""));
+    const tpls = Array.isArray(opt.templates) ? opt.templates.filter((t) => t && t.id != null) : [];
+    setTemplates(tpls);
+    const req = opt.requiresTemplate === true;
+    setRequiresTemplate(req);
+    // Never preselect a template: the list is shown in Dotloop's own
+    // order with Dotloop's own names, and the agent picks.
+    setTemplateId("");
+    if (opt.ok === false && opt.error) setErr(opt.error);
+  };
 
   useEffect(() => {
     if (open) {
       setHook(dotloopWebhook());
       setApiOn(dotloopOAuthFlag());
+      setChoicesReady(false);
       if (!loopName && deal.address) setLoopName(deal.address);
       const isBuyerSide = /buyer/i.test(side);
       const n = isBuyerSide ? deal.buyers : deal.sellers;
       if (n && !clientName) setClientName(n);
-      dotloopStatus().then((st) => {
-        if (st && st.configured === false) { setApiReady(false); setApiOn(false); }
-        else if (st && st.connected) { setApiReady(true); setApiOn(true); }
-        else if (st && "configured" in st) { setApiReady(true); setApiOn(false); }
+      dotloopStatus().then(async (st) => {
+        if (st && st.configured === false) { setApiReady(false); setApiOn(false); return; }
+        if (st && st.connected) {
+          setApiReady(true); setApiOn(true);
+          try {
+            const opt = await dotloopCall({ action: "options" });
+            if (!opt || opt.configured === false) { setApiReady(false); setApiOn(false); return; }
+            if (opt.connected === false) { setApiOn(false); return; }
+            applyDotloopOptions(opt, txType);
+            setChoicesReady(true);
+          } catch (e) { setChoicesReady(true); }
+        } else if (st && "configured" in st) { setApiReady(true); setApiOn(false); }
       }).catch(() => {});
     }
   }, [open ]);
+
+  const chooseDotloopProfile = async (id) => {
+    const n = ++profileReq.current;
+    setProfileId(id);
+    setTemplateId("");
+    setErr("");
+    try {
+      const opt = await dotloopCall({ action: "templates", profileId: id });
+      if (profileReq.current !== n) return;
+      if (!opt || opt.configured === false) { setApiReady(false); setApiOn(false); return; }
+      if (opt.connected === false) { setApiOn(false); setErr((opt && opt.error) || "Dotloop needs to be connected again."); return; }
+      const tpls = Array.isArray(opt.templates) ? opt.templates.filter((t) => t && t.id != null) : [];
+      setTemplates(tpls);
+      const req = opt.requiresTemplate === true;
+      setRequiresTemplate(req);
+      setTemplateId("");
+      if (opt.ok === false && opt.error) setErr(opt.error);
+    } catch (e) { if (profileReq.current === n) setErr(e.message || "Couldn't load Dotloop templates."); }
+  };
 
   const saveHook = () => {
     const v = hookInput.trim();
@@ -2353,9 +2403,16 @@ function SendToDotloop({ deal, side, inline }) {
     } catch (e) { setErr(e.message || "Couldn't reach the webhook."); } finally { setBusy(false); }
   };
 
+  // Every template Dotloop returned, in Dotloop's order, by its real
+  // name — never filtered by the transaction type picked above.
+  const visibleTemplates = templates;
+  const templateInList = visibleTemplates.some((t) => String(t.id) === String(templateId));
+  const shownTemplate = templateInList ? String(templateId) : "";
+
   const sendApi = async () => {
-    setErr(""); setDone("");
+    setErr(""); setDone(""); setLoopLink("");
     if (!loopName.trim()) return setErr("Give the loop a name — usually the property address.");
+    if ((requiresTemplate || templates.length > 0) && !shownTemplate) return setErr("Pick a loop template.");
     setBusy(true);
     try {
       const r = await dotloopCall({
@@ -2370,12 +2427,21 @@ function SendToDotloop({ deal, side, inline }) {
         closingDate: deal.close || "",
         clientName: clientName.trim(),
         clientEmail: email.trim(),
+        clientPhone: phone.trim(),
         clientRole: /buyer/i.test(side) ? "BUYER" : "SELLER",
+        profileId: profileId || undefined,
+        templateId: shownTemplate || undefined,
       });
       if (r && r.configured === false) { setApiReady(false); setApiOn(false); setErr("Dotloop is not available."); return; }
       if (!r || r.ok === false) { setErr((r && r.error) || "Couldn't create the loop."); return; }
-      const extra = r.detailSaved === false ? " Some deal fields still need a look in the loop." : "";
-      setDone("Loop created in your dotloop." + extra + (r.loopUrl ? " " + r.loopUrl : ""));
+      const extra = (r.detailSaved === false ? " Some deal fields still need a look in the loop." : "") + (r.phoneSaved === false ? " The phone number still needs to be added in the loop." : "");
+      setDone("Loop created in your dotloop." + extra);
+      // Continue in the loop itself: open Dotloop's own link, and if the
+      // browser blocks the new window, offer the same link as a button.
+      if (r.loopUrl) {
+        const w = window.open(r.loopUrl, "_blank", "noopener");
+        if (!w) setLoopLink(r.loopUrl);
+      }
     } catch (e) { setErr(e.message || "Couldn't create the loop."); } finally { setBusy(false); }
   };
 
@@ -2395,16 +2461,34 @@ function SendToDotloop({ deal, side, inline }) {
           {hook && <p style={{ fontFamily: SAN, fontSize: 12, color: C.faint, lineHeight: 1.5, marginTop: 0, marginBottom: 14 }}>Creates the loop directly in dotloop via your Zap — no FUB needed. <button onClick={clearHook} style={{ ...miniBtn(C.faint), fontSize: 12, textDecoration: "underline" }}>change webhook</button></p>}
           <Field label="Loop name"><input style={inputStyle} value={loopName} onChange={(e) => setLoopName(e.target.value)} placeholder="123 Oak St, Naperville IL" /></Field>
           <Field label="Transaction type"><Chips options={["Purchase", "Listing", "Lease"]} value={txType} onChange={setTxType} /></Field>
+          {apiOn && profiles.length > 1 && (
+            <Field label="Dotloop profile">
+              <select style={inputStyle} value={profileId} onChange={(e) => chooseDotloopProfile(e.target.value)}>
+                {profiles.map((p) => <option key={String(p.id)} value={String(p.id)}>{p.name || ("Profile " + p.id)}</option>)}
+              </select>
+            </Field>
+          )}
+          {apiOn && (visibleTemplates.length > 0 || requiresTemplate) && (
+            <Field label="Loop template">
+              <select style={inputStyle} value={shownTemplate} onChange={(e) => setTemplateId(e.target.value)}>
+                <option value="">Pick a loop template</option>
+                {visibleTemplates.map((t) => <option key={String(t.id)} value={String(t.id)}>{t.name || ("Template " + t.id)}</option>)}
+              </select>
+            </Field>
+          )}
+          {apiOn && requiresTemplate && visibleTemplates.length === 0 && <p style={{ fontFamily: SAN, fontSize: 12.5, color: C.amberDeep, lineHeight: 1.5 }}>This Dotloop profile needs a loop template, and none came back.</p>}
           <Field label="Client name"><input style={inputStyle} value={clientName} onChange={(e) => setClientName(e.target.value)} placeholder="Client name" /></Field>
           <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
             <div style={{ flex: "1 1 150px" }}><Field label="Client email"><input style={inputStyle} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="client@email.com" /></Field></div>
             <div style={{ flex: "1 1 130px" }}><Field label="Client phone"><input style={inputStyle} value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="555-123-4567" /></Field></div>
           </div>
           <p style={{ fontFamily: SAN, fontSize: 12, color: C.faint, lineHeight: 1.5 }}>Address, MLS #, prices, earnest, and closing go with the loop — then tap <b>Autofill</b> on the contract in dotloop to pull them into the form fields.</p>
+          {apiOn && <p style={{ fontFamily: SAN, fontSize: 12, color: C.faint, lineHeight: 1.5 }}>The client's phone is saved on that person in Dotloop. Financing stays with the Zapier button — Dotloop's API has no field for it.</p>}
           {err && <p style={{ fontFamily: SAN, fontSize: 13, color: C.amberDeep }}>{err}</p>}
           {done && <p style={{ fontFamily: SAN, fontSize: 13, color: C.moss, fontWeight: 600 }}>{done}</p>}
+          {loopLink && <p style={{ margin: "4px 0 10px" }}><a href={loopLink} target="_blank" rel="noreferrer" style={{ fontFamily: SAN, fontSize: 13.5, fontWeight: 700, color: "#fff", background: C.moss, borderRadius: 12, padding: "10px 18px", textDecoration: "none", display: "inline-block" }}>Open in Dotloop ↗</a></p>}
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-            {apiOn && <button onClick={sendApi} disabled={busy} style={{ fontFamily: SAN, fontSize: 14, fontWeight: 700, color: "#fff", background: busy ? C.faint : C.amber, border: "none", borderRadius: 12, padding: "11px 20px", cursor: busy ? "default" : "pointer" }}>{busy ? "Sending…" : "Create loop in your dotloop"}</button>}
+            {apiOn && <button onClick={sendApi} disabled={busy || !choicesReady} style={{ fontFamily: SAN, fontSize: 14, fontWeight: 700, color: "#fff", background: busy || !choicesReady ? C.faint : C.amber, border: "none", borderRadius: 12, padding: "11px 20px", cursor: busy || !choicesReady ? "default" : "pointer" }}>{busy ? "Sending…" : !choicesReady ? "Loading…" : "Create loop in your dotloop"}</button>}
             {hook && <button onClick={send} disabled={busy} style={{ fontFamily: SAN, fontSize: 14, fontWeight: 700, color: "#fff", background: busy ? C.faint : C.amber, border: "none", borderRadius: 12, padding: "11px 20px", cursor: busy ? "default" : "pointer" }}>{busy ? "Sending…" : "Create loop in dotloop"}</button>}
           </div>
         </div>
@@ -3200,7 +3284,7 @@ function MuseDrawer({ open, onClose, onKeyChange }) {
   const [acctResetId, setAcctResetId] = useState("");
   const [acctResetPw, setAcctResetPw] = useState("");
   const es = appLang() === "es";
-  useEffect(() => { if (open) { const k = museKey(); setHasKey(!!k); setTail(k ? k.slice(-4) : ""); setKey(""); setMsg(""); setErr(""); setUse(usageInfo()); const fk = fubKey(); setHasFub(!!fk); setFubTail(fk ? fk.slice(-4) : ""); setFubInput(""); setFubMsg(""); setFubErr(""); setFubOAuth(fubOAuthFlag()); fubStatus().then((st) => { if (st && st.via === "oauth" && st.connected) { setFubOAuth(true); setFubOAuthName(st.label || ""); } else if (st && "via" in st) { setFubOAuth(false); setFubOAuthName(""); } }); setQboOAuth(qboOAuthFlag()); setQboErr(""); setQboMsg(""); qboStatus().then((st) => { if (st && st.configured === false) { setQboConfigured(false); setQboOAuth(false); setQboOAuthName(""); } else if (st && st.connected) { setQboConfigured(true); setQboOAuth(true); setQboOAuthName(st.label || ""); } else if (st && "configured" in st) { setQboConfigured(true); setQboOAuth(false); setQboOAuthName(""); } }); setDlOAuth(dotloopOAuthFlag()); setDlErr(""); setDlMsg(""); setDlNotice(readDotloopNotice()); dotloopStatus().then((st) => { if (st && st.configured === false) { setDlConfigured(false); setDlOAuth(false); setDlName(""); } else if (st && st.connected) { setDlConfigured(true); setDlOAuth(true); setDlName(st.label || ""); } else if (st && "configured" in st) { setDlConfigured(true); setDlOAuth(false); setDlName(""); } }); loadBilling(); if (CA_ACCT === "owner") loadAccounts(); } }, [open ]);
+  useEffect(() => { if (open) { const k = museKey(); setHasKey(!!k); setTail(k ? k.slice(-4) : ""); setKey(""); setMsg(""); setErr(""); setUse(usageInfo()); const fk = fubKey(); setHasFub(!!fk); setFubTail(fk ? fk.slice(-4) : ""); setFubInput(""); setFubMsg(""); setFubErr(""); setFubOAuth(fubOAuthFlag()); fubStatus().then((st) => { if (st && st.via === "oauth" && st.connected) { setFubOAuth(true); setFubOAuthName(st.label || ""); } else if (st && "via" in st) { setFubOAuth(false); setFubOAuthName(""); } }); setQboOAuth(qboOAuthFlag()); setQboErr(""); setQboMsg(""); qboStatus().then((st) => { if (st && st.configured === false) { setQboConfigured(false); setQboOAuth(false); setQboOAuthName(""); } else if (st && st.connected) { setQboConfigured(true); setQboOAuth(true); setQboOAuthName(st.label || ""); } else if (st && "configured" in st) { setQboConfigured(true); setQboOAuth(false); setQboOAuthName(""); } }); setDlOAuth(dotloopOAuthFlag()); setDlErr(""); setDlMsg(""); setDlNotice(readDotloopNotice()); dotloopStatus().then((st) => { if (st && st.configured === false) { setDlConfigured(false); setDotloopOAuthFlag(false); if (st.connected) { setDlOAuth(true); setDlName(st.label || ""); } else { setDlOAuth(false); setDlName(""); } } else if (st && st.connected) { setDlConfigured(true); setDlOAuth(true); setDlName(st.label || ""); } else if (st && "configured" in st) { setDlConfigured(true); setDlOAuth(false); setDlName(""); } }); loadBilling(); if (CA_ACCT === "owner") loadAccounts(); } }, [open ]);
   if (!open) return null;
   const connect = () => {
     const v = key.trim();
@@ -3407,12 +3491,13 @@ function MuseDrawer({ open, onClose, onKeyChange }) {
           <p style={{ fontFamily: SAN, fontSize: 13, color: C.faint, lineHeight: 1.6, marginTop: 6 }}>{es ? "Conecta tu propia cuenta de Dotloop y CloseAssist puede abrir un loop desde la oferta en la que estás trabajando. Inicias sesión en el sitio de Dotloop y apruebas el acceso ahí. La conexión queda solo en tu cuenta." : "Connect your own Dotloop account and CloseAssist can open a loop from the offer you're working on. You sign in on Dotloop's site and approve access there. The connection stays on your account only."}</p>
           {CA_ACCT === "guest" ? (
             <p style={{ fontFamily: SAN, fontSize: 13, color: C.faint, lineHeight: 1.6 }}>{es ? "La sesión compartida de invitado no puede conectar una cuenta de Dotloop. Entra con tu propia cuenta de CloseAssist. El botón de Zapier para crear un loop sigue funcionando." : "The shared guest login can't connect a Dotloop account. Sign in with your own CloseAssist account. The Zapier loop button still works."}</p>
-          ) : dlConfigured === false ? (
+          ) : dlConfigured === false && !dlOAuth ? (
             <p style={{ fontFamily: SAN, fontSize: 13, color: C.faint, lineHeight: 1.6 }}>{es ? "Dotloop no está disponible en este CloseAssist todavía. El botón de Zapier para crear un loop sigue funcionando." : "Dotloop is not available on this CloseAssist yet. The Zapier loop button still works."}</p>
           ) : dlOAuth ? (
             <div>
+              {dlConfigured === false && <p style={{ fontFamily: SAN, fontSize: 13, color: C.faint, lineHeight: 1.6 }}>{es ? "Dotloop no está disponible en este CloseAssist ahora mismo. Puedes desconectar la cuenta que ya está vinculada. El botón de Zapier para crear un loop sigue funcionando." : "Dotloop is not available on this CloseAssist right now. You can disconnect the account already linked here. The Zapier loop button still works."}</p>}
               <p style={{ fontFamily: SAN, fontSize: 14, color: C.moss, fontWeight: 700 }}>✓ {es ? "Tu Dotloop está conectado" : "Your Dotloop is connected"}{dlName ? <span style={{ fontWeight: 400, color: C.faint }}> ({dlName})</span> : null}</p>
-              <p style={{ fontFamily: SAN, fontSize: 12, color: C.faint, lineHeight: 1.55 }}>{es ? "Conectado con tu cuenta de Dotloop — nunca vemos tu contraseña. CloseAssist permanece conectado hasta que lo desconectes aquí o lo revoques dentro de Dotloop." : "Connected with your Dotloop login — we never see your password. CloseAssist stays connected until you disconnect here or revoke it inside Dotloop."}</p>
+              {dlConfigured !== false && <p style={{ fontFamily: SAN, fontSize: 12, color: C.faint, lineHeight: 1.55 }}>{es ? "Conectado con tu cuenta de Dotloop — nunca vemos tu contraseña. CloseAssist permanece conectado hasta que lo desconectes aquí o lo revoques dentro de Dotloop." : "Connected with your Dotloop login — we never see your password. CloseAssist stays connected until you disconnect here or revoke it inside Dotloop."}</p>}
               <button onClick={disconnectDotloop} disabled={dlBusy} style={{ fontFamily: SAN, fontSize: 13, fontWeight: 700, color: C.amberDeep, background: "transparent", border: "1.5px solid " + C.amberDeep, borderRadius: 999, padding: "8px 16px", cursor: "pointer" }}>{es ? "Desconectar Dotloop" : "Disconnect Dotloop"}</button>
             </div>
           ) : (
