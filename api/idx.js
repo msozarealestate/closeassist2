@@ -4,6 +4,10 @@
 //   GET  /api/idx?agent=<slug>&where=&min=&max=&beds=&baths=&type=&status=&sort=&page=   -> JSON results
 //   GET  /api/idx?agent=<slug>&listing=<MLS #>                                          -> JSON listing
 //   POST /api/idx { action: "ask"|"showing", agent, listing, name, email, phone, ... }   -> CRM lead
+//   POST /api/idx { action: "save_search", agent, filters, name, email, emailOptIn, smsConsent }
+//        -> CRM person + saved search (only when IDX_ALERTS_ENABLED is also on)
+//   GET|POST /api/idx?unsub=<token>  listing-alert unsubscribe (one-click POST per
+//        RFC 8058; GET shows a confirm button). Always answers, even with the flags off.
 // OFF unless IDX_PUBLIC_ENABLED is set: every route answers 404 until then.
 // Reads only our local MRED replica + our Blob photo copies. No MLS Grid
 // request, no AI call happens on a visitor's request.
@@ -16,6 +20,7 @@ import { looksLikeSpam, rateLimit, clientIp } from "../lib/crm-intake.js";
 import { CrmError } from "../lib/crm-core.js";
 import { CONSENT_TEXT } from "./crm.js";
 import { readBody, defaultDeps, chicagoDay } from "../lib/present-http.js";
+import { alertsEnabled, recordSearchSignup, verifyUnsub, unsubscribePerson, EMAIL_OPT_IN_TEXT, SMS_CONSENT_TEXT } from "../lib/idx-alerts.js";
 
 export const config = { maxDuration: 20 };
 
@@ -25,12 +30,35 @@ function notFound(req, res, html) {
   return res.status(404).json({ error: "Not found.", code: "not_found" });
 }
 
+const escH = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+function unsubHtml(state, token) {
+  const msg = state === "done" ? "You're unsubscribed. You won't get any more listing alert emails from us."
+    : state === "bad" ? "This unsubscribe link isn't valid. Reply to any alert email and we'll take you off the list."
+    : "Stop getting listing alert emails?";
+  const form = state === "ask" ? `<form method="post" action="/api/idx?unsub=${encodeURIComponent(token)}"><button type="submit" style="font:inherit;font-weight:700;border:0;border-radius:10px;background:#1d2b2a;color:#fff;padding:12px 18px;cursor:pointer">Unsubscribe</button></form>` : "";
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Listing alerts</title></head><body style="font:16px/1.5 system-ui,sans-serif;background:#f7f5f0;color:#1d2b2a;padding:60px 20px;text-align:center"><h1 style="font-size:22px">${escH(msg)}</h1>${form}</body></html>`;
+}
+
 export function createIdxHandler(deps) {
   return async function handler(req, res) {
     const env = deps.env || process.env;
     const q = req.query || {};
     const isPage = q.view === "page";
     res.setHeader("X-Content-Type-Options", "nosniff");
+    // ── listing-alert unsubscribe: must keep working whatever the flags say ──
+    if (q.unsub !== undefined) {
+      res.setHeader("Cache-Control", "no-store");
+      res.setHeader("Content-Type", "text/html; charset=utf-8");
+      res.setHeader("X-Robots-Tag", "noindex");
+      const pid = verifyUnsub(env.APP_SECRET, String(q.unsub || ""));
+      if (!pid) return res.status(400).send(unsubHtml("bad"));
+      if (req.method === "GET") return res.status(200).send(unsubHtml("ask", String(q.unsub)));
+      if (req.method !== "POST") return res.status(405).send(unsubHtml("bad"));
+      const cfg0 = deps.storageConfig();
+      if (!cfg0.ok) return res.status(503).send(unsubHtml("bad"));
+      await unsubscribePerson(deps.makeRedis(cfg0), pid, { nowMs: deps.now(), via: "one-click link" });
+      return res.status(200).send(unsubHtml("done"));
+    }
     if (!idxEnabled(env)) return notFound(req, res, isPage);
     const agent = idxAgent(q.agent || (req.method === "POST" ? (readBody(req) || {}).agent : ""), deps.agents);
     if (!agent) return notFound(req, res, isPage);
@@ -51,6 +79,17 @@ export function createIdxHandler(deps) {
       const body = readBody(req) || {};
       if (looksLikeSpam(body, nowMs)) return res.status(200).json({ ok: true });   // honeypot / too fast: silently drop
       if (await rateLimit(redis, { ip, formId: `idx:${agent.slug}`, nowMs })) return res.status(429).json({ error: "Too many requests. Please wait a few minutes.", code: "rate_limited" });
+      if (body.action === "save_search") {
+        if (!alertsEnabled(env)) return res.status(404).json({ error: "Not found.", code: "not_found" });
+        try {
+          await recordSearchSignup(redis, { agent, body, nowMs, today: chicagoDay(nowMs) });
+          return res.status(200).json({ ok: true });
+        } catch (e) {
+          if (e instanceof CrmError) return res.status(e.status === 409 ? 400 : e.status).json({ error: e.status === 409 ? "We couldn't save that. Please email us instead." : e.message, code: e.code });
+          console.error("idx save_search error", e && e.message);
+          return res.status(500).json({ error: "Something went wrong.", code: "error" });
+        }
+      }
       const info = await syncInfo(redis);
       const recs = await displayableCached(redis, zips, { stamp: info.updatedAt, nowMs });
       const hit = findListing(recs, body.listing);
@@ -91,6 +130,7 @@ export function createIdxHandler(deps) {
         consentText: CONSENT_TEXT.en,
         stale,
         facets: facets(recs),
+        alerts: alertsEnabled(env) ? { optInText: EMAIL_OPT_IN_TEXT, smsText: SMS_CONSENT_TEXT } : null,
         mapEnabled: idxMapEnabled(env),
       };
       if (q.listing) {
