@@ -59,6 +59,21 @@ test("off by default: page, JSON and lead POST all 404 unless IDX_PUBLIC_ENABLED
   assert.equal(await redis.get("crm:people:all"), null);
 });
 
+test("public search serves prefix-covered ZIPs once sync prefixes are configured", async () => {
+  clearDisplayCache();
+  const redis = new PresentRedis();
+  await applyRecords(redis, [rec("9", { PostalCode: "60638", City: "Chicago", UnparsedAddress: "9 Sample St, Chicago, IL 60638" })], ["60098"], ["606"]);
+  await redis.set("mls:state", JSON.stringify({ phase: "replicate", updatedAt: NOW - 3600000 }));
+  const deps = presentDeps({ redis, env: { IDX_PUBLIC_ENABLED: "1" }, now: NOW, mls: { ok: true, token: "t", zips: ["60098"], zipPrefixes: ["606"] } }).deps;
+  const h = createIdxHandler(deps);
+  const res = await hit(h, { query: { agent: "miguel-soza", where: "60638" } });
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.total, 1);
+  assert.equal(res.body.results[0].zip, "60638");
+  const p = await page(h);
+  assert.ok(String(p.body).includes("Chicago metropolitan area"));
+});
+
 test("unknown agent slug 404s; Miguel's page is the first configured", async () => {
   const h = createIdxHandler(idxDeps(await seeded([rec("1")])));
   assert.equal((await page(h, { agent: "someone-else" })).statusCode, 404);

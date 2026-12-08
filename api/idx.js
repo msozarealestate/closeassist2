@@ -15,6 +15,7 @@ import { idxEnabled, displayableCached, syncInfo, isStale, search, facets, findL
 import { idxAgent } from "../lib/idx-agents.js";
 import { renderPage, notFoundHtml } from "../lib/idx-page.js";
 import { recordIdxLead } from "../lib/idx-leads.js";
+import { expandSyncZips } from "../lib/mls-grid.js";
 import { looksLikeSpam, rateLimit, clientIp } from "../lib/crm-intake.js";
 import { CrmError } from "../lib/crm-core.js";
 import { CONSENT_TEXT } from "./crm.js";
@@ -68,7 +69,9 @@ export function createIdxHandler(deps) {
     const redis = deps.makeRedis(cfg);
     const nowMs = deps.now();
     const ip = clientIp(req);
-    const zips = m.zips || [];
+    const prefixes = m.zipPrefixes || [];
+    const zips = await expandSyncZips(redis, m.zips || [], prefixes);
+    const areaLabel = prefixes.length ? `the Chicago metropolitan area (ZIP prefixes ${prefixes.join(", ")})` : null;
 
     // ── leads ──
     if (req.method === "POST") {
@@ -116,7 +119,7 @@ export function createIdxHandler(deps) {
     if (isPage) {
       const boot = {
         agent: publicAgent(agent),
-        notices: notices({ agent, updatedAt: info.updatedAt, zips }),
+        notices: notices({ agent, updatedAt: info.updatedAt, zips, areaLabel }),
         consentText: CONSENT_TEXT.en,
         stale,
         facets: facets(recs),
