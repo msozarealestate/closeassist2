@@ -229,9 +229,10 @@ test("saved searches: create, edit, pause, delete; only your own; email only aft
   assert.equal(me.searches[0].filters.where, "60098");
   assert.equal((await post(h, { action: "portal_search_save", search: { id, frequency: "daily" } }, b.cookie)).statusCode, 404);
   assert.equal((await post(h, { action: "portal_search_delete", searchId: id }, b.cookie)).statusCode, 404);
-  // the portal alone doesn't opt anyone in to email
-  assert.equal(me.alerts.ok, false);
-  assert.equal(me.alerts.status, "not_opted_in");
+  // first portal sign-in opted them in (Miguel, 2026-12-08)
+  assert.equal(me.alerts.ok, true);
+  me = (await post(h, { action: "portal_alerts", optIn: false }, a.cookie)).body.me;
+  assert.equal(me.alerts.status, "unsubscribed");
   me = (await post(h, { action: "portal_alerts", optIn: true }, a.cookie)).body.me;
   assert.equal(me.alerts.ok, true);
   me = (await post(h, { action: "portal_alerts", optIn: false }, a.cookie)).body.me;
@@ -241,7 +242,7 @@ test("saved searches: create, edit, pause, delete; only your own; email only aft
   assert.equal(await redis.get(ssKey(id)), null);
 });
 
-test("alerts for a portal client only go out after they opt in (cron end to end, dry run)", async () => {
+test("alerts for a portal client go out after the first sign-in opted them in (cron end to end, dry run)", async () => {
   const redis = await seeded([rec("1")]);
   const { h, sent } = setup(redis);
   const { cookie } = await signIn(h, sent);
@@ -255,7 +256,10 @@ test("alerts for a portal client only go out after they opt in (cron end to end,
   await applyRecords(redis, [rec("5")], ["60098"]);
   await redis.set("mls:state", JSON.stringify({ phase: "replicate", updatedAt: NOW }));
   await run(NOW + 60000);
-  assert.equal(mails.length, 0, "not opted in yet");
+  assert.equal(mails.length, 1, "first sign-in opted them in");
+  assert.ok(mails[0].html.includes("signed in to your saved homes page"));
+  assert.ok(mails[0].html.includes("Unsubscribe with one click"));
+
 });
 
 test("account page is no-store, has no personal data, and shows the required listing notices", async () => {
@@ -320,4 +324,69 @@ test("no AI, no MLS Grid call, no token use in the portal code", () => {
   }
   assert.equal(parseCookie("a=1; idx_portal=abc; b=2"), "abc");
   assert.ok(crypto);
+});
+
+test("first portal sign-in opts the person into email alerts (source + time); exceptions: No contact consent, previously unsubscribed", async () => {
+  const redis = await seeded();
+  const { h, sent } = setup(redis);
+  await signIn(h, sent, "new@example.com");
+  let [pid] = await redis.smembers("crm:people:all");
+  let p = await getPersonUnchecked(redis, pid);
+  assert.equal(p.idxAlerts.emailOptIn.source, "portal");
+  assert.equal(p.idxAlerts.emailOptIn.at, NOW);
+  assert.equal(p.idxAlerts.portalFirstSignInAt, NOW);
+  assert.equal(emailStatus(p).ok, true);
+  assert.ok((await getActivity(redis, pid)).some((a) => /First sign-in to the client portal\. Opted in/.test(a.text)));
+
+  // a CRM contact tagged "No contact consent"
+  const nc = await upsertPerson(redis, { account: "owner", input: { first: "No", last: "Contact", emails: ["nocontact@example.com"], tags: ["No contact consent"] }, by: "owner", nowMs: NOW - 1000 });
+  await signIn(h, sent, "nocontact@example.com");
+  p = await getPersonUnchecked(redis, nc.person.id);
+  assert.ok(!(p.idxAlerts && p.idxAlerts.emailOptIn));
+  assert.equal(emailStatus(p).ok, false);
+  assert.ok(p.tags.includes("No contact consent"));
+
+  // someone who unsubscribed earlier (one-click link), never opted in
+  const un = await upsertPerson(redis, { account: "owner", input: { first: "Un", last: "Sub", emails: ["unsub@example.com"] }, by: "owner", nowMs: NOW - 1000 });
+  await (await import("../lib/idx-alerts.js")).unsubscribePerson(redis, un.person.id, { nowMs: NOW - 500 });
+  await signIn(h, sent, "unsub@example.com");
+  p = await getPersonUnchecked(redis, un.person.id);
+  assert.ok(!(p.idxAlerts && p.idxAlerts.emailOptIn));
+
+  // later sign-ins don't change anything: opt out in the portal, sign in again -> stays off
+  await portalOptOut(h, sent, "new@example.com");
+});
+async function portalOptOut(h, sent, email) {
+  const { cookie } = await signIn(h, sent, email);
+  const me = (await post(h, { action: "portal_alerts", optIn: false }, cookie)).body.me;
+  assert.equal(me.alerts.status, "unsubscribed");
+  const again = await signIn(h, sent, email);
+  const me2 = (await post(h, { action: "portal_me" }, again.cookie)).body.me;
+  assert.equal(me2.alerts.status, "unsubscribed", "a later sign-in doesn't re-opt them in");
+}
+
+test("portal sign-in email: postal address + one-click unsubscribe in the footer, one-click headers, no 'Reply STOP'", async () => {
+  const redis = await seeded();
+  const { h, sent } = setup(redis);
+  await post(h, { action: "portal_link", email: "client@example.com" });
+  const m = sent[0];
+  for (const body of [m.html, m.text]) {
+    assert.ok(body.includes("121 E Commercial St, Suite B, Wood Dale, IL 60191"));
+    assert.ok(body.includes("unsubscribe with one click") || body.includes("Unsubscribe from listing alert emails with one click"));
+    assert.ok(!/reply stop/i.test(body));
+  }
+  assert.ok(m.html.includes("https://withsoza.com/api/idx?unsub="));
+  assert.equal(m.headers["List-Unsubscribe-Post"], "List-Unsubscribe=One-Click");
+});
+
+test("unsubscribe from the sign-in email's one-click link stops alerts", async () => {
+  const redis = await seeded();
+  const { h, sent } = setup(redis);
+  await post(h, { action: "portal_link", email: "client@example.com" });
+  const tok = /unsub=([A-Za-z0-9_.-]+)/.exec(sent[0].html)[1];
+  const r = await hit(h, { method: "POST", query: { unsub: tok }, body: "List-Unsubscribe=One-Click" });
+  assert.equal(r.statusCode, 200);
+  const [pid] = await redis.smembers("crm:people:all");
+  const p = await getPersonUnchecked(redis, pid);
+  assert.ok(p.idxAlerts.unsubscribedAt);
 });

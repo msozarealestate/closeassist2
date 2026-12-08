@@ -25,7 +25,7 @@ import { looksLikeSpam, rateLimit, clientIp } from "../lib/crm-intake.js";
 import { CrmError } from "../lib/crm-core.js";
 import { CONSENT_TEXT } from "./crm.js";
 import { readBody, defaultDeps, chicagoDay } from "../lib/present-http.js";
-import { portalEnabled, portalPost, consumeLink, createSession, cookieHeader } from "../lib/idx-portal.js";
+import { portalEnabled, portalPost, consumeLink, createSession, cookieHeader, firstSignInOptIn } from "../lib/idx-portal.js";
 import { renderPortalPage } from "../lib/idx-portal-page.js";
 import { createEmailSender } from "../lib/email-send.js";
 import { alertsEnabled, recordSearchSignup, verifyUnsub, unsubscribePerson, EMAIL_OPT_IN_TEXT, SMS_CONSENT_TEXT } from "../lib/idx-alerts.js";
@@ -85,6 +85,7 @@ export function createIdxHandler(deps) {
         const slug = String(q.agent || "").toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 60) || "miguel-soza";
         return res.status(400).send(pageHtml("This link has expired or was already used.", `<p><a href="/homes/${slug}/account">Ask for a new sign-in link</a></p>`));
       }
+      try { await firstSignInOptIn(redis1, rec.pid, { nowMs: deps.now() }); } catch (e) { console.error("portal first sign-in", e && e.message); }
       const session = await createSession(redis1, rec.pid, deps.now());
       res.setHeader("Set-Cookie", cookieHeader(session));
       res.setHeader("Location", `/homes/${encodeURIComponent(rec.agent)}/account`);

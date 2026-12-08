@@ -26,3 +26,10 @@ Only IDX-eligible Active/Coming Soon records, via the public page's `isIdxDispla
 
 ## Env
 `IDX_PORTAL_ENABLED` (+ `IDX_PUBLIC_ENABLED`), `IDX_CANONICAL_BASE_URL` (default https://withsoza.com; used in the sign-in link), `RESEND_API_KEY` + `ALERTS_FROM_EMAIL` (sign-in emails stay dry-run, i.e. nobody can receive a link, until these exist). Redis keys: `idx:pl:*`, `idx:ps:*`, `idx:plrl:*`, `idx:prl:*`, `idx:fav:<pid>`, `idx:favs:<pid>`, `idx:notes:<pid>`.
+
+## Email opt-in on first sign-in and opt-out (updated 2026-12-08)
+- The first time a person **uses** a magic link (actually signs in), they are opted into listing alert emails with `emailOptIn = { at, source: "portal", text }`. Exceptions: the CRM tag "No contact consent", or a previous unsubscribe (`idxAlerts.unsubscribedAt`). `idxAlerts.portalFirstSignInAt` marks that it happened, so later sign-ins never re-opt anyone in. Logged on the CRM timeline.
+- A person who only *requests* a link but never uses it is not opted in.
+- Sign-in email footer: brokerage postal address (121 E Commercial St, Suite B, Wood Dale, IL 60191) and "unsubscribe with one click" (same tokenized link as alerts) + `List-Unsubscribe` headers.
+- No "Reply STOP": replies go to Miguel's Gmail and nothing in the app receives inbound email.
+- The public search signup keeps its explicit, unchecked opt-in checkbox. SMS consent stays separate and unused.
