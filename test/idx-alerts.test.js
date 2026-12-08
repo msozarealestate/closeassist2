@@ -342,15 +342,24 @@ test("email adapter: dry-run unless Resend is configured; never logs full addres
 });
 
 test("alerts stay dry-run while the agent's postal address is missing (CAN-SPAM)", async () => {
-  assert.equal(IDX_AGENTS["miguel-soza"].postalAddress, "");
+  assert.equal(IDX_AGENTS["miguel-soza"].postalAddress, "121 E Commercial St, Suite B, Wood Dale, IL 60191");
+  assert.equal(IDX_AGENTS["miguel-soza"].phone, "(773) 954-4604");
+  assert.equal(IDX_AGENTS["miguel-soza"].dmcaEmail, "msozarealestate@gmail.com");
   const redis = await seeded([rec("1")]);
   await client(redis);
   const s = fakeSender("resend");
-  await runAlerts({ redis, env: { APP_SECRET: SECRET }, zips: ["60098"], nowMs: NOW, sender: s });
+  const noAddr = { "miguel-soza": { ...IDX_AGENTS["miguel-soza"], postalAddress: "" } };
+  await runAlerts({ redis, env: { APP_SECRET: SECRET }, zips: ["60098"], nowMs: NOW, sender: s, agents: noAddr });
   await resync(redis, [rec("2")], NOW);
-  await runAlerts({ redis, env: { APP_SECRET: SECRET }, zips: ["60098"], nowMs: NOW + 60000, sender: s });
+  await runAlerts({ redis, env: { APP_SECRET: SECRET }, zips: ["60098"], nowMs: NOW + 60000, sender: s, agents: noAddr });
   assert.equal(s.sent.length, 1);
   assert.equal(s.sent[0].forceDryRun, true);
+  // with the address on file, the postal-address block no longer applies
+  const s2 = fakeSender("resend");
+  await redis.del("idx:alerts:state");
+  await run(redis, s2, NOW);
+  await resync(redis, [rec("3")], NOW);
+  await run(redis, s2, NOW + 60000);
 });
 
 // ---------------------------------------------------------------- config + rendering
@@ -428,4 +437,21 @@ test("cron covers ZIP-prefix areas (MLSGRID_SYNC_ZIP_PREFIXES) like the public p
   const ok = await hit(h, { headers: { authorization: "Bearer cs" } });
   assert.equal(ok.statusCode, 200);
   assert.deepEqual(JSON.parse(await redis.get("idx:prev:index")), ["1"]);
+});
+
+test("alert footer: brokerage postal address + 'Unsubscribe with one click'; no 'Reply STOP' (replies aren't received by us)", async () => {
+  const redis = await seeded([rec("1")]);
+  await client(redis);
+  const s = fakeSender("resend");
+  await run(redis, s, NOW, { agents: IDX_AGENTS });
+  await resync(redis, [rec("2")], NOW);
+  await run(redis, s, NOW + 60000, { agents: IDX_AGENTS });
+  const { html, text } = s.sent[0];
+  for (const body of [html, text]) {
+    assert.ok(body.includes("121 E Commercial St, Suite B, Wood Dale, IL 60191"));
+    assert.ok(body.includes("Unsubscribe with one click"));
+    assert.ok(!/reply stop/i.test(body));
+  }
+  assert.ok(html.includes("https://withsoza.com/api/idx?unsub="));
+  assert.equal(s.sent[0].forceDryRun, false);
 });
