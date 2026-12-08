@@ -118,6 +118,7 @@
             <button class="btn" type="button" id="mlsSearch" data-t="mlsSearch">Find comps</button>
             <button class="btn hidden" type="button" id="mlsSync" data-t="mlsSync">Sync MRED now</button>
             <button class="btn hidden" type="button" id="mlsReimport" data-t="mlsReimport">Reimport (full re-sweep)</button>
+            <button class="btn hidden" type="button" id="mlsGeocode" data-t="mlsGeocode">Geocode map pins</button>
           </div>
         </div>
         <p class="err" id="srcErr"></p>
@@ -284,7 +285,7 @@
       hintSample: "Invented homes in a made-up town, for practice and demos only. Never present these as real.",
       hintMls: "Comps come from your synced MRED listings (MLS Grid). Subject lookup uses the MLS number.",
       hintMlsOff: "MRED isn't connected yet. Once the MLS Grid token is added, this button turns on.",
-      mlsNumPh: "MLS # e.g. 12345678", zipPh: "ZIP", mlsLookup: "Load subject by MLS #", mlsSearch: "Find comps", mlsSync: "Sync MRED now", mlsReimport: "Reimport (full re-sweep)", mlsReimportArm: "Tap again to confirm reimport", mlsReimportDone: "Reimport started — the sync now re-walks the full window with the current ZIP settings. Use Sync MRED now to advance it; the hourly cron continues it.",
+      mlsNumPh: "MLS # e.g. 12345678", zipPh: "ZIP", mlsLookup: "Load subject by MLS #", mlsSearch: "Find comps", mlsSync: "Sync MRED now", mlsReimport: "Reimport (full re-sweep)", mlsReimportArm: "Tap again to confirm reimport", mlsReimportDone: "Reimport started — the sync now re-walks the full window with the current ZIP settings. Use Sync MRED now to advance it; the hourly cron continues it.", mlsGeocode: "Geocode map pins",
       sampleLabel: "SAMPLE DATA – not real listings",
       subject: "Subject property", address: "Address", sqft: "Sq ft", beds: "Beds", baths: "Baths", garage: "Garage", year: "Year built", lot: "Lot sq ft",
       comps: "Comparables", addComp: "+ Add comp",
@@ -347,7 +348,7 @@
       hintSample: "Casas inventadas en un pueblo ficticio, solo para practicar y hacer demos. Nunca las presentes como reales.",
       hintMls: "Los comparables vienen de tus listados MRED sincronizados (MLS Grid). El sujeto se busca por número de MLS.",
       hintMlsOff: "MRED aún no está conectado. Cuando se agregue el token de MLS Grid, este botón se activa.",
-      mlsNumPh: "N.º MLS ej. 12345678", zipPh: "Código postal", mlsLookup: "Cargar sujeto por N.º MLS", mlsSearch: "Buscar comparables", mlsSync: "Sincronizar MRED", mlsReimport: "Reimportar (barrido completo)", mlsReimportArm: "Toque de nuevo para confirmar la reimportación", mlsReimportDone: "Reimportación iniciada: la sincronización recorre de nuevo toda la ventana con los códigos postales actuales. Use Sincronizar MRED para avanzarla; el cron por hora la continúa.",
+      mlsNumPh: "N.º MLS ej. 12345678", zipPh: "Código postal", mlsLookup: "Cargar sujeto por N.º MLS", mlsSearch: "Buscar comparables", mlsSync: "Sincronizar MRED", mlsReimport: "Reimportar (barrido completo)", mlsReimportArm: "Toque de nuevo para confirmar la reimportación", mlsReimportDone: "Reimportación iniciada: la sincronización recorre de nuevo toda la ventana con los códigos postales actuales. Use Sincronizar MRED para avanzarla; el cron por hora la continúa.", mlsGeocode: "Geocodificar pines del mapa",
       sampleLabel: "DATOS DE MUESTRA – no son propiedades reales",
       subject: "Propiedad sujeto", address: "Dirección", sqft: "Pies²", beds: "Recámaras", baths: "Baños", garage: "Garaje", year: "Año de construcción", lot: "Terreno pies²",
       comps: "Comparables", addComp: "+ Agregar comparable",
@@ -485,6 +486,7 @@
     $("mlsTools").classList.toggle("hidden", S.source !== "mls" || !CONFIG.mls.connected);
     $("mlsSync").classList.toggle("hidden", CONFIG.account !== "owner");
     $("mlsReimport").classList.toggle("hidden", CONFIG.account !== "owner");
+    $("mlsGeocode").classList.toggle("hidden", CONFIG.account !== "owner");
     var showBanner = anySample();
     ["sampleBanner1", "sampleBanner2"].forEach(function (id) { $(id).textContent = t("sampleLabel"); $(id).classList.toggle("hidden", !showBanner); });
   }
@@ -547,6 +549,14 @@
     $("srcErr").textContent = t("running");
     api("/api/mls-sync", { action: "reimport" }).then(function () { $("srcErr").textContent = t("mlsReimportDone"); })
       .catch(function (e) { $("srcErr").textContent = e.message; });
+  };
+  $("mlsGeocode").onclick = function () {
+    $("srcErr").textContent = t("running");
+    api("/api/mls-sync", { action: "geopin" }).then(function (j) {
+      var p = j.geopin || {};
+      var g = p.geo || {};
+      $("srcErr").textContent = p.skipped ? "Map is off (IDX_MAP_ENABLED)." : "Refetched " + (p.refetched || 0) + " addresses; geocoded " + (g.hits || 0) + " of " + (g.tried || 0) + " tried" + (g.remaining ? " — " + g.remaining + " still waiting; run again to continue." : " — all caught up.");
+    }).catch(function (e) { $("srcErr").textContent = e.message; });
   };
   $("mlsSync").onclick = function () {
     $("srcErr").textContent = t("running");
