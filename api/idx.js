@@ -6,6 +6,11 @@
 //   POST /api/idx { action: "ask"|"showing", agent, listing, name, email, phone, ... }   -> CRM lead
 //   POST /api/idx { action: "save_search", agent, filters, name, email, emailOptIn, smsConsent }
 //        -> CRM person + saved search (only when IDX_ALERTS_ENABLED is also on)
+//   GET|POST /api/idx?portal_login=<token>  magic-link sign-in (GET shows a button so
+//        mail scanners can't use the link up; POST signs in and redirects). IDX_PORTAL_ENABLED.
+//   POST /api/idx { action: "portal_*" }  client portal (cookie session): portal_link, portal_me,
+//        portal_state, portal_fav, portal_note, portal_showing, portal_search_save/delete, portal_alerts, portal_logout
+//   GET  /homes/<slug>/account            the client page (no-store)
 //   GET|POST /api/idx?unsub=<token>  listing-alert unsubscribe (one-click POST per
 //        RFC 8058; GET shows a confirm button). Always answers, even with the flags off.
 // OFF unless IDX_PUBLIC_ENABLED is set: every route answers 404 until then.
@@ -20,6 +25,9 @@ import { looksLikeSpam, rateLimit, clientIp } from "../lib/crm-intake.js";
 import { CrmError } from "../lib/crm-core.js";
 import { CONSENT_TEXT } from "./crm.js";
 import { readBody, defaultDeps, chicagoDay } from "../lib/present-http.js";
+import { portalEnabled, portalPost, consumeLink, createSession, cookieHeader } from "../lib/idx-portal.js";
+import { renderPortalPage } from "../lib/idx-portal-page.js";
+import { createEmailSender } from "../lib/email-send.js";
 import { alertsEnabled, recordSearchSignup, verifyUnsub, unsubscribePerson, EMAIL_OPT_IN_TEXT, SMS_CONSENT_TEXT } from "../lib/idx-alerts.js";
 
 export const config = { maxDuration: 20 };
@@ -59,6 +67,29 @@ export function createIdxHandler(deps) {
       await unsubscribePerson(deps.makeRedis(cfg0), pid, { nowMs: deps.now(), via: "one-click link" });
       return res.status(200).send(unsubHtml("done"));
     }
+    // ── client portal magic link ──
+    if (q.portal_login !== undefined) {
+      res.setHeader("Cache-Control", "no-store");
+      res.setHeader("Content-Type", "text/html; charset=utf-8");
+      res.setHeader("X-Robots-Tag", "noindex");
+      res.setHeader("Referrer-Policy", "no-referrer");
+      if (!idxEnabled(env) || !portalEnabled(env)) return res.status(404).send(notFoundHtml());
+      const pageHtml = (msg, form) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Sign in</title></head><body style="font:16px/1.5 system-ui,sans-serif;background:#f7f5f0;color:#1d2b2a;padding:60px 20px;text-align:center"><h1 style="font-size:22px">${escH(msg)}</h1>${form || ""}</body></html>`;
+      if (req.method === "GET") return res.status(200).send(pageHtml("Open your saved homes?", `<form method="post" action="/api/idx?portal_login=${encodeURIComponent(String(q.portal_login))}"><button type="submit" style="font:inherit;font-weight:700;border:0;border-radius:10px;background:#1d2b2a;color:#fff;padding:12px 18px;cursor:pointer">Open my homes</button></form>`));
+      if (req.method !== "POST") return res.status(405).send(pageHtml("Not allowed."));
+      const cfg1 = deps.storageConfig();
+      if (!cfg1.ok) return res.status(503).send(pageHtml("Please try again in a minute."));
+      const redis1 = deps.makeRedis(cfg1);
+      const rec = await consumeLink(redis1, String(q.portal_login));
+      if (!rec) {
+        const slug = String(q.agent || "").toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 60) || "miguel-soza";
+        return res.status(400).send(pageHtml("This link has expired or was already used.", `<p><a href="/homes/${slug}/account">Ask for a new sign-in link</a></p>`));
+      }
+      const session = await createSession(redis1, rec.pid, deps.now());
+      res.setHeader("Set-Cookie", cookieHeader(session));
+      res.setHeader("Location", `/homes/${encodeURIComponent(rec.agent)}/account`);
+      return res.status(303).send("");
+    }
     if (!idxEnabled(env)) return notFound(req, res, isPage);
     const agent = idxAgent(q.agent || (req.method === "POST" ? (readBody(req) || {}).agent : ""), deps.agents);
     if (!agent) return notFound(req, res, isPage);
@@ -78,6 +109,16 @@ export function createIdxHandler(deps) {
       res.setHeader("Cache-Control", "no-store");
       const body = readBody(req) || {};
       if (looksLikeSpam(body, nowMs)) return res.status(200).json({ ok: true });   // honeypot / too fast: silently drop
+      if (String(body.action || "").startsWith("portal_")) {
+        if (!portalEnabled(env)) return res.status(404).json({ error: "Not found.", code: "not_found" });
+        // sign-in link requests are the only portal call that is open to bots: same spam floor + IP budget as the other forms
+        if (body.action === "portal_link" && (await rateLimit(redis, { ip, formId: `idx:${agent.slug}`, nowMs }))) return res.status(429).json({ error: "Too many requests. Please wait a few minutes.", code: "rate_limited" });
+        return portalPost({
+          redis, env, agent, body, req, res, nowMs, today: chicagoDay(nowMs),
+          sender: deps.makeEmailSender ? deps.makeEmailSender(redis) : createEmailSender({ env, redis }),
+          loadRecs: async () => { const i = await syncInfo(redis); return displayableCached(redis, zips, { stamp: i.updatedAt, nowMs }); },
+        });
+      }
       if (await rateLimit(redis, { ip, formId: `idx:${agent.slug}`, nowMs })) return res.status(429).json({ error: "Too many requests. Please wait a few minutes.", code: "rate_limited" });
       if (body.action === "save_search") {
         if (!alertsEnabled(env)) return res.status(404).json({ error: "Not found.", code: "not_found" });
@@ -116,6 +157,12 @@ export function createIdxHandler(deps) {
     const recs = stale ? [] : await displayableCached(redis, zips, { stamp: info.updatedAt, nowMs });
     res.setHeader("Cache-Control", "public, max-age=0, s-maxage=60, stale-while-revalidate=120");
 
+    if (isPage && String(q.listing || "").toLowerCase() === "account") {
+      if (!portalEnabled(env)) return notFound(req, res, true);
+      res.setHeader("Cache-Control", "no-store");
+      res.setHeader("Content-Type", "text/html; charset=utf-8");
+      return res.send(renderPortalPage({ agent: publicAgent(agent), notices: notices({ agent, updatedAt: info.updatedAt, zips, areaLabel }) }));
+    }
     if (isPage) {
       const boot = {
         agent: publicAgent(agent),
@@ -123,6 +170,7 @@ export function createIdxHandler(deps) {
         consentText: CONSENT_TEXT.en,
         stale,
         facets: facets(recs),
+        portal: portalEnabled(env),
         alerts: alertsEnabled(env) ? { optInText: EMAIL_OPT_IN_TEXT, smsText: SMS_CONSENT_TEXT } : null,
       };
       if (q.listing) {

@@ -373,6 +373,7 @@
     }
   };
   Object.assign(T.en, {
+    hmFavs: "Saved homes", hmSaved: "saved", hmNone: "None yet.", hmNotes: "Notes", hmShow: "Showing requests", hmPortal: "This client has signed in to their own homes page.",
     homesT: "Homes & listing alerts", ssAdd: "+ Set up a saved search for this client", ssWhere: "City or ZIP", ssMin: "Min price", ssMax: "Max price", ssBeds: "Beds (min)", ssBaths: "Baths (min)", ssStatus: "Status", ssFreq: "Email", ssSave: "Save search", ssOptNote: "Emails only go out after the client opts in on your search page.", ssOptedIn: "opted in", ssSms: "text consent on file (texts not sent yet)", ssLast: "Last alert", ssDry: "dry run", ssList: "Saved searches", ssOpen: "Open on site", ssNone: "No saved searches yet.", ssInstant: "Also email right away when a favorite home changes (never 9 p.m.–8 a.m. CT)", ssDelQ: "Delete this saved search?", ssDel: "Delete",
     snapT: "Lead snapshot", snapRegen: "Regenerate", snapSample: "SAMPLE — made-up demo data, not a real property", snapHome: "Their home", snapVisited: "Open house they visited",
     snapUpdated: "Updated {when}", vEstimate: "Value", vHistory: "Price & listing history", vNext: "Suggested next step", est_cma: "Comp-based estimate", est_agent: "Your estimate",
@@ -387,6 +388,7 @@
     bdgNone: "No MLS data yet", bdgYou: "You: {a}–{b}", bdgSold: "Sold {a}", bdgHist: "MLS history",
   });
   Object.assign(T.es, {
+    hmFavs: "Casas guardadas", hmSaved: "guardada", hmNone: "Ninguna aún.", hmNotes: "Notas", hmShow: "Solicitudes de visita", hmPortal: "Este cliente ya entró a su página de casas.",
     homesT: "Casas y alertas", ssAdd: "+ Crear una búsqueda guardada para este cliente", ssWhere: "Ciudad o código postal", ssMin: "Precio mínimo", ssMax: "Precio máximo", ssBeds: "Recámaras (mín.)", ssBaths: "Baños (mín.)", ssStatus: "Estado", ssFreq: "Correo", ssSave: "Guardar búsqueda", ssOptNote: "Solo se envían correos cuando el cliente acepta en su página de búsqueda.", ssOptedIn: "aceptó", ssSms: "consentimiento de texto guardado (aún no se envían textos)", ssLast: "Última alerta", ssDry: "prueba", ssList: "Búsquedas guardadas", ssOpen: "Ver en el sitio", ssNone: "Aún no hay búsquedas guardadas.", ssInstant: "También enviar en cuanto cambie una casa favorita (nunca de 9 p.m. a 8 a.m. CT)", ssDelQ: "¿Eliminar esta búsqueda guardada?", ssDel: "Eliminar",
     snapT: "Resumen del prospecto", snapRegen: "Regenerar", snapSample: "MUESTRA — datos de demostración, no es una propiedad real", snapHome: "Su casa", snapVisited: "Casa abierta que visitó",
     snapUpdated: "Actualizado {when}", vEstimate: "Valor", vHistory: "Historial de precio y listado", vNext: "Siguiente paso sugerido", est_cma: "Estimado con comparables", est_agent: "Tu estimado",
@@ -565,6 +567,15 @@
       return "<div class='row spread' style='border-top:1px solid var(--line);padding:8px 0'><div><b>" + esc(s.name) + "</b><div class='muted'>" + esc(FREQ[s.frequency] || s.frequency) + (s.lastSentAt ? " · " + esc(t("ssLast")) + " " + esc(fmtTs(s.lastSentAt)) : "") + " · <a href='" + esc(s.url) + "' target='_blank' rel='noopener'>" + esc(t("ssOpen")) + "</a></div></div>" +
         "<div class='row'><select data-ssfreq='" + esc(s.id) + "' style='width:auto'>" + ["daily", "weekly", "paused"].map(function (f) { return "<option value='" + f + "'" + (f === s.frequency ? " selected" : "") + ">" + esc(FREQ[f]) + "</option>"; }).join("") + "</select><button class='btn sm danger' data-ssdel='" + esc(s.id) + "'>" + esc(t("ssDel")) + "</button></div></div>";
     }).join("") : "<div class='muted'>" + esc(t("ssNone")) + "</div>";
+    if (a.homes) {
+      var hm = a.homes;
+      h += "<h3>" + esc(t("hmFavs")) + " (" + hm.favorites.length + ")</h3>" + (hm.favorites.length ? hm.favorites.map(function (f) { return "<div style='border-top:1px solid var(--line);padding:6px 0'><b>MLS #" + esc(f.id) + "</b> — " + esc(f.address) + (f.price != null ? " · $" + Number(f.price).toLocaleString("en-US") : "") + " <span class='muted'>· " + esc(t("hmSaved")) + " " + esc(fmtTs(f.at)) + "</span>" + (f.note ? "<div class='muted'>📝 " + esc(f.note) + "</div>" : "") + "</div>"; }).join("") : "<div class='muted'>" + esc(t("hmNone")) + "</div>");
+      var favIds = hm.favorites.map(function (f) { return f.id; });
+      var loose = hm.notes.filter(function (n) { return favIds.indexOf(n.id) < 0; });
+      if (loose.length) h += "<h3>" + esc(t("hmNotes")) + "</h3>" + loose.map(function (n) { return "<div class='muted' style='padding:3px 0'>📝 MLS #" + esc(n.id) + ": " + esc(n.text) + "</div>"; }).join("");
+      h += "<h3>" + esc(t("hmShow")) + " (" + hm.showings.length + ")</h3>" + (hm.showings.length ? hm.showings.map(function (s) { return "<div style='border-top:1px solid var(--line);padding:6px 0'><b>MLS #" + esc(s.id) + "</b> — " + esc(s.address) + " <span class='muted'>· " + esc(fmtTs(s.at)) + "</span></div>"; }).join("") : "<div class='muted'>" + esc(t("hmNone")) + "</div>");
+      if (hm.portal) h += "<div class='muted' style='margin-top:6px'>" + esc(t("hmPortal")) + "</div>";
+    }
     h += "<label class='row muted' style='margin-top:8px'><input type='checkbox' id='ssInstant'" + (a.instantFavorites ? " checked" : "") + " /> <span>" + esc(t("ssInstant")) + "</span></label>";
     $("homesBody").innerHTML = h;
   }
