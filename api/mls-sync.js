@@ -9,11 +9,12 @@
 // Catch-up (initial import, or cursor > 2 days behind): 80 pages, $top 2000,
 // 270s budget. Once caught up: 12 pages. 80 req/hour and 1,920/day is about
 // 13% of our hourly cap and 5.5% of our daily cap.
-import { MLS_NOT_CONFIGURED, MlsError, syncRun, getSyncState, describeDrops, isCatchingUp } from "../lib/mls-grid.js";
+import { MLS_NOT_CONFIGURED, MlsError, syncRun, getSyncState, describeDrops, isCatchingUp, expandSyncZips, storeComp } from "../lib/mls-grid.js";
 import { PRESENT_NOT_CONFIGURED } from "../lib/present-redis.js";
 import { setCors, gate, readBody, defaultDeps } from "../lib/present-http.js";
-import { idxPhotoSyncEnabled } from "../lib/idx-public.js";
+import { idxPhotoSyncEnabled, idxMapEnabled, readDisplayable } from "../lib/idx-public.js";
 import { mirrorPhotos, createIdxBlob } from "../lib/idx-photos.js";
+import { geocodeBatch, geoKey, GEO_MISS_TTL_MS } from "../lib/geocode.js";
 
 export const config = { maxDuration: 300 };
 
@@ -35,6 +36,65 @@ export function cronRunOptions(st, now = Date.now()) {
 // runs only when IDX_PHOTO_SYNC or IDX_PUBLIC_ENABLED is on).
 export const CRON_PHOTO_LISTINGS = 15;
 export const MANUAL_PHOTO_LISTINGS = 3;
+// Listings geocoded per run for the IDX map (the MLS feed sends no
+// coordinates; see lib/geocode.js). Only runs while IDX_MAP_ENABLED is on.
+export const CRON_GEO_LIMIT = 40;
+export const MANUAL_GEO_LIMIT = 150;
+
+async function runGeocode(deps, { redis, zips, limit }) {
+  const env = deps.env || process.env;
+  if (!idxMapEnabled(env)) return null;
+  try {
+    const recs = await readDisplayable(redis, zips);
+    return await geocodeBatch({ redis, recs, fetchImpl: deps.fetchImpl, nowMs: deps.now ? deps.now() : Date.now(), limit });
+  } catch (err) {
+    console.error("idx geocode", err && err.message);
+    return { error: (err && err.code) || "error" };
+  }
+}
+
+export const CRON_REFETCH_LIMIT = 25;
+export const MANUAL_REFETCH_LIMIT = 60;
+
+// The feed leaves UnparsedAddress empty, so most replica records have no
+// street address to geocode. Refetch address-less displayable listings one
+// by one (the lookup selects the street parts), store them back, then run
+// the geocode batch over the refreshed set. A refetch that still returns
+// no address earns the geo miss marker, so it is retried monthly at most.
+async function runGeoPin(deps, { client, redis, zips, refetchLimit, geoLimit }) {
+  const env = deps.env || process.env;
+  if (!idxMapEnabled(env)) return null;
+  try {
+    const nowMs = deps.now ? deps.now() : Date.now();
+    let recs = await readDisplayable(redis, zips);
+    const lacking = recs.filter((x) => !String(x.c.address || "").trim());
+    let refetched = 0, refetchTried = 0, refetchErrors = 0;
+    if (lacking.length && client && client.lookupListing) {
+      const stored = await redis.mget(lacking.map((x) => geoKey(x.key)));
+      const targets = [];
+      lacking.forEach((x, i) => {
+        let g = null;
+        try { g = stored[i] ? JSON.parse(stored[i]) : null; } catch { g = null; }
+        if (g && g.miss && nowMs - (Number(g.at) || 0) < GEO_MISS_TTL_MS) return;
+        if (targets.length < refetchLimit) targets.push(x);
+      });
+      for (const x of targets) {
+        refetchTried++;
+        try {
+          const comp = await client.lookupListing(x.c.listingId || x.key);
+          if (comp && String(comp.address || "").trim()) { await storeComp(redis, comp); refetched++; }
+          else await redis.set(geoKey(x.key), JSON.stringify({ miss: true, at: nowMs }));
+        } catch { refetchErrors++; }
+      }
+      if (refetched) recs = await readDisplayable(redis, zips);
+    }
+    const geo = await geocodeBatch({ redis, recs, fetchImpl: deps.fetchImpl, nowMs, limit: geoLimit });
+    return { refetched, refetchTried, refetchErrors, geo };
+  } catch (err) {
+    console.error("idx geopin", err && err.message);
+    return { error: (err && err.code) || "error" };
+  }
+}
 
 async function runPhotos(deps, { client, redis, zips, maxListings }) {
   const env = deps.env || process.env;
@@ -77,7 +137,7 @@ export function createMlsSyncHandler(deps) {
       if (body.action === "status") {
         const state = await getSyncState(redis);
         return res.status(200).json({
-          state, zips: m.zips,
+          state, zips: m.zips, zipPrefixes: m.zipPrefixes || [],
           startDays: m.startDays, catchupAfter: m.catchupAfter || null,
           catchingUp: isCatchingUp(state),
         });
@@ -92,20 +152,33 @@ export function createMlsSyncHandler(deps) {
       }
       const client = deps.makeMlsClient(m, redis);
       if (body.action === "photos") {
-        const photos = await runPhotos(deps, { client, redis, zips: m.zips, maxListings: MANUAL_PHOTO_LISTINGS });
+        const photos = await runPhotos(deps, { client, redis, zips: await expandSyncZips(redis, m.zips, m.zipPrefixes || []), maxListings: MANUAL_PHOTO_LISTINGS });
         return res.status(200).json({ photos: photos || { skipped: "idx_photo_sync_off" } });
+      }
+      // Owner-only: geocode the next batch of displayable listings that the
+      // MLS feed left without coordinates, so the IDX map can pin them.
+      if (body.action === "geocode") {
+        const geo = await runGeocode(deps, { redis, zips: await expandSyncZips(redis, m.zips, m.zipPrefixes || []), limit: MANUAL_GEO_LIMIT });
+        return res.status(200).json({ geo: geo || { skipped: "idx_map_off" } });
+      }
+      // Owner-only: refetch address-less listings (the feed sends no
+      // UnparsedAddress) and geocode what comes back — the full pin pipeline.
+      if (body.action === "geopin") {
+        const geopin = await runGeoPin(deps, { client, redis, zips: await expandSyncZips(redis, m.zips, m.zipPrefixes || []), refetchLimit: MANUAL_REFETCH_LIMIT, geoLimit: MANUAL_GEO_LIMIT });
+        return res.status(200).json({ geopin: geopin || { skipped: "idx_map_off" } });
       }
       const st0 = await getSyncState(redis);
       const runOpts = isCron ? cronRunOptions(st0, deps.now ? deps.now() : Date.now()) : { pages: MANUAL_PAGES };
       const out = await syncRun({
-        client, redis, zips: m.zips, now: deps.now,
+        client, redis, zips: m.zips, zipPrefixes: m.zipPrefixes || [], now: deps.now,
         initialSinceDays: m.startDays, catchupAfter: m.catchupAfter || null,
         ...runOpts,
       });
-      const photos = isCron ? await runPhotos(deps, { client, redis, zips: m.zips, maxListings: CRON_PHOTO_LISTINGS }) : null;
+      const photos = isCron ? await runPhotos(deps, { client, redis, zips: await expandSyncZips(redis, m.zips, m.zipPrefixes || []), maxListings: CRON_PHOTO_LISTINGS }) : null;
+      const geo = isCron ? await runGeoPin(deps, { client, redis, zips: await expandSyncZips(redis, m.zips, m.zipPrefixes || []), refetchLimit: CRON_REFETCH_LIMIT, geoLimit: CRON_GEO_LIMIT }) : null;
       const jumped = out.jumped;
       const jumpNote = jumped ? ` Jumped cursor from ${jumped.from || "(start)"} to ${jumped.to} (MLSGRID_SYNC_CATCHUP_AFTER); existing records were kept.` : "";
-      return res.status(200).json({ fetched: out.fetched, kept: out.kept, removed: out.removed, phase: out.state.phase, more: !!out.state.next, total: out.state.count, dropped: out.dropped, zipHits: out.zipHits, noIdx: out.noIdx, seen: out.seen, through: out.state.cursor, jumped: jumped || null, summary: describeDrops(out) + jumpNote, ...(photos ? { photos } : {}) });
+      return res.status(200).json({ fetched: out.fetched, kept: out.kept, removed: out.removed, phase: out.state.phase, more: !!out.state.next, total: out.state.count, dropped: out.dropped, zipHits: out.zipHits, noIdx: out.noIdx, seen: out.seen, through: out.state.cursor, jumped: jumped || null, summary: describeDrops(out) + jumpNote, ...(photos ? { photos } : {}), ...(geo ? { geo } : {}) });
     } catch (err) {
       if (err instanceof MlsError) return res.status(err.status).json({ error: err.message, code: err.code });
       throw err;

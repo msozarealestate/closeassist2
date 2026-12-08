@@ -51,6 +51,7 @@ const API_ANALYZE = "/api/analyze";
 const API_LOGIN = "/api/login";
 const API_FUB = "/api/fub";
 const API_QBO = "/api/qbo";
+const API_DOTLOOP = "/api/dotloop";
 const API_BILLING = "/api/billing";
 const API_ACCOUNTS = "/api/accounts";
 const API_CONCIERGE = "/api/concierge";
@@ -76,6 +77,16 @@ function fubOAuthFlag() { try { return window.localStorage.getItem("ca-fub-oauth
 function setFubOAuthFlag(on, label) { try { if (on) { window.localStorage.setItem("ca-fub-oauth", "1"); if (label) window.localStorage.setItem("ca-fub-oauth-label", label); } else { window.localStorage.removeItem("ca-fub-oauth"); window.localStorage.removeItem("ca-fub-oauth-label"); } } catch (e) {} }
 function qboOAuthFlag() { try { return window.localStorage.getItem("ca-qbo-oauth") === "1"; } catch (e) { return false; } }
 function setQboOAuthFlag(on, label) { try { if (on) { window.localStorage.setItem("ca-qbo-oauth", "1"); if (label) window.localStorage.setItem("ca-qbo-oauth-label", label); } else { window.localStorage.removeItem("ca-qbo-oauth"); window.localStorage.removeItem("ca-qbo-oauth-label"); } } catch (e) {} }
+function dotloopOAuthFlag() { try { return window.localStorage.getItem("ca-dotloop-oauth") === "1"; } catch (e) { return false; } }
+function setDotloopOAuthFlag(on, label) { try { if (on) { window.localStorage.setItem("ca-dotloop-oauth", "1"); if (label) window.localStorage.setItem("ca-dotloop-oauth-label", label); } else { window.localStorage.removeItem("ca-dotloop-oauth"); window.localStorage.removeItem("ca-dotloop-oauth-label"); } } catch (e) {} }
+function readDotloopNotice() {
+  try {
+    const v = window.sessionStorage.getItem("ca-dotloop-notice");
+    window.sessionStorage.removeItem("ca-dotloop-notice");
+    if (v === "denied" || v === "error" || v === "unavailable") return v;
+    return "";
+  } catch (e) { return ""; }
+}
 function fubDestLabel() { return (fubOAuthFlag() || fubKey()) ? "your own Follow Up Boss account" : "the CloseAssist account — NOT your FUB (connect your FUB in the \u2728 Muse drawer to use yours)"; }
 // Free-tier usage cap: FREE_CAP AI uses/month on the shared backend key (on-device counter).
 const FREE_CAP = 50;
@@ -218,6 +229,33 @@ async function qboStatus() {
     const data = await res.json().catch(() => ({}));
     if (data && data.connected) setQboOAuthFlag(true, data.label || "");
     else if (data && "configured" in data) setQboOAuthFlag(false);
+    return data || {};
+  } catch (e) { return {}; }
+}
+
+async function dotloopCall(payload) {
+  const res = await fetch(API_DOTLOOP, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-app-token": TOKEN, "x-app-client": APP_CLIENT },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || ("Request failed (" + res.status + ")"));
+  return data;
+}
+
+// Dotloop connection status for the signed-in agent. The server keeps
+// the tokens; this only learns connected / not available / a display name.
+async function dotloopStatus() {
+  try {
+    const res = await fetch(API_DOTLOOP, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-app-token": TOKEN, "x-app-client": APP_CLIENT },
+      body: JSON.stringify({ action: "status" }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (data && data.connected) setDotloopOAuthFlag(true, data.label || "");
+    else if (data && "configured" in data) setDotloopOAuthFlag(false);
     return data || {};
   } catch (e) { return {}; }
 }
@@ -2254,14 +2292,22 @@ function SendToDotloop({ deal, side, inline }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [done, setDone] = useState("");
+  const [apiOn, setApiOn] = useState(false);
+  const [apiReady, setApiReady] = useState(null);
 
   useEffect(() => {
     if (open) {
       setHook(dotloopWebhook());
+      setApiOn(dotloopOAuthFlag());
       if (!loopName && deal.address) setLoopName(deal.address);
       const isBuyerSide = /buyer/i.test(side);
       const n = isBuyerSide ? deal.buyers : deal.sellers;
       if (n && !clientName) setClientName(n);
+      dotloopStatus().then((st) => {
+        if (st && st.configured === false) { setApiReady(false); setApiOn(false); }
+        else if (st && st.connected) { setApiReady(true); setApiOn(true); }
+        else if (st && "configured" in st) { setApiReady(true); setApiOn(false); }
+      }).catch(() => {});
     }
   }, [open ]);
 
@@ -2307,6 +2353,32 @@ function SendToDotloop({ deal, side, inline }) {
     } catch (e) { setErr(e.message || "Couldn't reach the webhook."); } finally { setBusy(false); }
   };
 
+  const sendApi = async () => {
+    setErr(""); setDone("");
+    if (!loopName.trim()) return setErr("Give the loop a name — usually the property address.");
+    setBusy(true);
+    try {
+      const r = await dotloopCall({
+        action: "create_loop",
+        loopName: loopName.trim(),
+        transactionType: txType,
+        address: deal.address || "",
+        mls: deal.mls || "",
+        listPrice: deal.list || "",
+        offerPrice: deal.offer || "",
+        earnest: deal.earnest || "",
+        closingDate: deal.close || "",
+        clientName: clientName.trim(),
+        clientEmail: email.trim(),
+        clientRole: /buyer/i.test(side) ? "BUYER" : "SELLER",
+      });
+      if (r && r.configured === false) { setApiReady(false); setApiOn(false); setErr("Dotloop is not available."); return; }
+      if (!r || r.ok === false) { setErr((r && r.error) || "Couldn't create the loop."); return; }
+      const extra = r.detailSaved === false ? " Some deal fields still need a look in the loop." : "";
+      setDone("Loop created in your dotloop." + extra + (r.loopUrl ? " " + r.loopUrl : ""));
+    } catch (e) { setErr(e.message || "Couldn't create the loop."); } finally { setBusy(false); }
+  };
+
   if (!open) {
     return <button onClick={() => setOpen(true)} style={{ marginTop: inline ? 0 : 18, fontFamily: SAN, fontSize: 13.5, fontWeight: 700, color: "#fff", background: C.amber, border: "none", borderRadius: 12, padding: "11px 18px", cursor: "pointer" }}>Send to dotloop ↗</button>;
   }
@@ -2317,17 +2389,10 @@ function SendToDotloop({ deal, side, inline }) {
         <span style={{ fontFamily: SER, fontWeight: 700, fontSize: 17, color: C.ink }}>Send to dotloop</span>
         <button onClick={() => setOpen(false)} style={{ fontFamily: SAN, fontSize: 12, color: C.faint, background: "none", border: "none", cursor: "pointer" }}>close ✕</button>
       </div>
-      {!hook ? (
+      {(hook || apiOn) && (
         <div>
-          <p style={{ fontFamily: SAN, fontSize: 12.5, color: C.faint, lineHeight: 1.55, marginTop: 0, marginBottom: 12 }}>One-time setup: create a Zap with a <b>Webhooks by Zapier</b> trigger (Catch Hook) → <b>dotloop</b> → <b>Create Loop</b>, then paste the webhook URL here. It stays on this device.</p>
-          <Field label="Zapier webhook URL"><input style={inputStyle} value={hookInput} onChange={(e) => setHookInput(e.target.value)} placeholder="https://hooks.zapier.com/hooks/catch/…" /></Field>
-          {err && <p style={{ fontFamily: SAN, fontSize: 13, color: C.amberDeep }}>{err}</p>}
-          {done && <p style={{ fontFamily: SAN, fontSize: 13, color: C.moss, fontWeight: 600 }}>{done}</p>}
-          <button onClick={saveHook} style={{ fontFamily: SAN, fontSize: 14, fontWeight: 700, color: "#fff", background: C.amber, border: "none", borderRadius: 12, padding: "11px 20px", cursor: "pointer" }}>Save webhook</button>
-        </div>
-      ) : (
-        <div>
-          <p style={{ fontFamily: SAN, fontSize: 12, color: C.faint, lineHeight: 1.5, marginTop: 0, marginBottom: 14 }}>Creates the loop directly in dotloop via your Zap — no FUB needed. <button onClick={clearHook} style={{ ...miniBtn(C.faint), fontSize: 12, textDecoration: "underline" }}>change webhook</button></p>
+          {apiOn && <p style={{ fontFamily: SAN, fontSize: 12, color: C.faint, lineHeight: 1.5, marginTop: 0, marginBottom: 14 }}>Creates the loop in the Dotloop account you connected.</p>}
+          {hook && <p style={{ fontFamily: SAN, fontSize: 12, color: C.faint, lineHeight: 1.5, marginTop: 0, marginBottom: 14 }}>Creates the loop directly in dotloop via your Zap — no FUB needed. <button onClick={clearHook} style={{ ...miniBtn(C.faint), fontSize: 12, textDecoration: "underline" }}>change webhook</button></p>}
           <Field label="Loop name"><input style={inputStyle} value={loopName} onChange={(e) => setLoopName(e.target.value)} placeholder="123 Oak St, Naperville IL" /></Field>
           <Field label="Transaction type"><Chips options={["Purchase", "Listing", "Lease"]} value={txType} onChange={setTxType} /></Field>
           <Field label="Client name"><input style={inputStyle} value={clientName} onChange={(e) => setClientName(e.target.value)} placeholder="Client name" /></Field>
@@ -2335,10 +2400,25 @@ function SendToDotloop({ deal, side, inline }) {
             <div style={{ flex: "1 1 150px" }}><Field label="Client email"><input style={inputStyle} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="client@email.com" /></Field></div>
             <div style={{ flex: "1 1 130px" }}><Field label="Client phone"><input style={inputStyle} value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="555-123-4567" /></Field></div>
           </div>
-          <p style={{ fontFamily: SAN, fontSize: 12, color: C.faint, lineHeight: 1.5 }}>Deal details (address, MLS #, prices, earnest, financing, closing) go automatically — then tap <b>Autofill</b> on the contract in dotloop to pull them into the form fields.</p>
+          <p style={{ fontFamily: SAN, fontSize: 12, color: C.faint, lineHeight: 1.5 }}>Address, MLS #, prices, earnest, and closing go with the loop — then tap <b>Autofill</b> on the contract in dotloop to pull them into the form fields.</p>
           {err && <p style={{ fontFamily: SAN, fontSize: 13, color: C.amberDeep }}>{err}</p>}
           {done && <p style={{ fontFamily: SAN, fontSize: 13, color: C.moss, fontWeight: 600 }}>{done}</p>}
-          <button onClick={send} disabled={busy} style={{ fontFamily: SAN, fontSize: 14, fontWeight: 700, color: "#fff", background: busy ? C.faint : C.amber, border: "none", borderRadius: 12, padding: "11px 20px", cursor: busy ? "default" : "pointer" }}>{busy ? "Sending…" : "Create loop in dotloop"}</button>
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+            {apiOn && <button onClick={sendApi} disabled={busy} style={{ fontFamily: SAN, fontSize: 14, fontWeight: 700, color: "#fff", background: busy ? C.faint : C.amber, border: "none", borderRadius: 12, padding: "11px 20px", cursor: busy ? "default" : "pointer" }}>{busy ? "Sending…" : "Create loop in your dotloop"}</button>}
+            {hook && <button onClick={send} disabled={busy} style={{ fontFamily: SAN, fontSize: 14, fontWeight: 700, color: "#fff", background: busy ? C.faint : C.amber, border: "none", borderRadius: 12, padding: "11px 20px", cursor: busy ? "default" : "pointer" }}>{busy ? "Sending…" : "Create loop in dotloop"}</button>}
+          </div>
+        </div>
+      )}
+      {!hook && (
+        <div style={{ marginTop: hook || apiOn ? 16 : 0 }}>
+          {apiReady === false && <p style={{ fontFamily: SAN, fontSize: 12.5, color: C.faint, lineHeight: 1.55, marginTop: 0 }}>Connecting a Dotloop account is not available. A Zapier webhook still works.</p>}
+          {apiReady === true && !apiOn && <p style={{ fontFamily: SAN, fontSize: 12.5, color: C.faint, lineHeight: 1.55, marginTop: 0 }}>Dotloop is not connected. Connect it from the Muse drawer, or paste a Zapier webhook here.</p>}
+          {apiOn && <p style={{ fontFamily: SAN, fontSize: 12.5, color: C.faint, lineHeight: 1.55, marginTop: 0 }}>Or keep using a Zapier webhook on this device.</p>}
+          <p style={{ fontFamily: SAN, fontSize: 12.5, color: C.faint, lineHeight: 1.55, marginTop: 0, marginBottom: 12 }}>One-time setup: create a Zap with a <b>Webhooks by Zapier</b> trigger (Catch Hook) → <b>dotloop</b> → <b>Create Loop</b>, then paste the webhook URL here. It stays on this device.</p>
+          <Field label="Zapier webhook URL"><input style={inputStyle} value={hookInput} onChange={(e) => setHookInput(e.target.value)} placeholder="https://hooks.zapier.com/hooks/catch/…" /></Field>
+          {!apiOn && err && <p style={{ fontFamily: SAN, fontSize: 13, color: C.amberDeep }}>{err}</p>}
+          {!apiOn && done && <p style={{ fontFamily: SAN, fontSize: 13, color: C.moss, fontWeight: 600 }}>{done}</p>}
+          <button onClick={saveHook} style={{ fontFamily: SAN, fontSize: 14, fontWeight: 700, color: "#fff", background: C.amber, border: "none", borderRadius: 12, padding: "11px 20px", cursor: "pointer" }}>Save webhook</button>
         </div>
       )}
     </div>
@@ -2952,7 +3032,7 @@ function LoginScreen({ onSuccess }) {
 // Commission Statement hard to find). Order + favorites persist per
 // account (home.order / home.favs) so each agent arranges their own
 // home screen.
-const HOME_ICONS = { crm: "👥", marketing: "🎨", video: "🎥", present: "📑", launchkit: "🚀", c2c: "📅", crmpro: "📇", openhouse: "📝", buyers: "🔑", sellers: "🏠",
+const HOME_ICONS = { crm: "👥", marketing: "🎨", video: "🎥", present: "📑", launchkit: "🚀", c2c: "📅", tour: "🧭", crmpro: "📇", openhouse: "📝", buyers: "🔑", sellers: "🏠",
   follow: "💬", obj: "🛡️", warm: "🔥", ref: "🤝", vm: "📞", rev: "⭐",
   content: "🗓️", engage: "🎯", mile: "🎉", hooks: "🎬", tot: "🔀", market: "📈", news: "📰",
   listing: "✍️", listpres: "🖥️", cma: "📊", price: "🏷️", open: "🚪", prep: "📋",
@@ -2986,6 +3066,9 @@ function HomeView({ profile, goTool, goCRM, goCRMSide, goMarketing, lang }) {
     // Contract-to-Close Tracker (PR #4): standalone /c2c.html. Deals are stored
     // per account server-side, so guests (shared login) don't get the tile.
     ...(CA_ACCT === "guest" ? [] : [{ id: "c2c", label: es ? "Del contrato al cierre" : "Contract-to-Close", color: C.moss, run: () => { window.location.href = "/c2c.html"; } }]),
+    // Showing Tour Planner: standalone /tour.html — tours are stored per
+    // account server-side (TOUR_PLANNER_ENABLED), so guests don't get the tile.
+    ...(CA_ACCT === "guest" ? [] : [{ id: "tour", label: es ? "Plan de visitas" : "Showing Tour Planner", color: C.moss, run: () => { window.location.href = "/tour.html"; } }]),
     // CloseAssist CRM (PR, phase 4): standalone /crm.html — server-side leads,
     // routing, smart lists, action plans; Open House sign-in creates QR forms.
     // Leads are stored per account, so the shared guest login doesn't get these tiles.
@@ -3095,6 +3178,13 @@ function MuseDrawer({ open, onClose, onKeyChange }) {
   const [qboBusy, setQboBusy] = useState(false);
   const [qboErr, setQboErr] = useState("");
   const [qboMsg, setQboMsg] = useState("");
+  const [dlOAuth, setDlOAuth] = useState(false);
+  const [dlName, setDlName] = useState("");
+  const [dlConfigured, setDlConfigured] = useState(true);
+  const [dlBusy, setDlBusy] = useState(false);
+  const [dlErr, setDlErr] = useState("");
+  const [dlMsg, setDlMsg] = useState("");
+  const [dlNotice, setDlNotice] = useState("");
   const [billPacks, setBillPacks] = useState([]);
   const [billBalance, setBillBalance] = useState(0);
   const [billTxns, setBillTxns] = useState([]);
@@ -3110,7 +3200,7 @@ function MuseDrawer({ open, onClose, onKeyChange }) {
   const [acctResetId, setAcctResetId] = useState("");
   const [acctResetPw, setAcctResetPw] = useState("");
   const es = appLang() === "es";
-  useEffect(() => { if (open) { const k = museKey(); setHasKey(!!k); setTail(k ? k.slice(-4) : ""); setKey(""); setMsg(""); setErr(""); setUse(usageInfo()); const fk = fubKey(); setHasFub(!!fk); setFubTail(fk ? fk.slice(-4) : ""); setFubInput(""); setFubMsg(""); setFubErr(""); setFubOAuth(fubOAuthFlag()); fubStatus().then((st) => { if (st && st.via === "oauth" && st.connected) { setFubOAuth(true); setFubOAuthName(st.label || ""); } else if (st && "via" in st) { setFubOAuth(false); setFubOAuthName(""); } }); setQboOAuth(qboOAuthFlag()); setQboErr(""); setQboMsg(""); qboStatus().then((st) => { if (st && st.configured === false) { setQboConfigured(false); setQboOAuth(false); setQboOAuthName(""); } else if (st && st.connected) { setQboConfigured(true); setQboOAuth(true); setQboOAuthName(st.label || ""); } else if (st && "configured" in st) { setQboConfigured(true); setQboOAuth(false); setQboOAuthName(""); } }); loadBilling(); if (CA_ACCT === "owner") loadAccounts(); } }, [open ]);
+  useEffect(() => { if (open) { const k = museKey(); setHasKey(!!k); setTail(k ? k.slice(-4) : ""); setKey(""); setMsg(""); setErr(""); setUse(usageInfo()); const fk = fubKey(); setHasFub(!!fk); setFubTail(fk ? fk.slice(-4) : ""); setFubInput(""); setFubMsg(""); setFubErr(""); setFubOAuth(fubOAuthFlag()); fubStatus().then((st) => { if (st && st.via === "oauth" && st.connected) { setFubOAuth(true); setFubOAuthName(st.label || ""); } else if (st && "via" in st) { setFubOAuth(false); setFubOAuthName(""); } }); setQboOAuth(qboOAuthFlag()); setQboErr(""); setQboMsg(""); qboStatus().then((st) => { if (st && st.configured === false) { setQboConfigured(false); setQboOAuth(false); setQboOAuthName(""); } else if (st && st.connected) { setQboConfigured(true); setQboOAuth(true); setQboOAuthName(st.label || ""); } else if (st && "configured" in st) { setQboConfigured(true); setQboOAuth(false); setQboOAuthName(""); } }); setDlOAuth(dotloopOAuthFlag()); setDlErr(""); setDlMsg(""); setDlNotice(readDotloopNotice()); dotloopStatus().then((st) => { if (st && st.configured === false) { setDlConfigured(false); setDlOAuth(false); setDlName(""); } else if (st && st.connected) { setDlConfigured(true); setDlOAuth(true); setDlName(st.label || ""); } else if (st && "configured" in st) { setDlConfigured(true); setDlOAuth(false); setDlName(""); } }); loadBilling(); if (CA_ACCT === "owner") loadAccounts(); } }, [open ]);
   if (!open) return null;
   const connect = () => {
     const v = key.trim();
@@ -3204,6 +3294,22 @@ function MuseDrawer({ open, onClose, onKeyChange }) {
     setQboOAuthFlag(false); setQboOAuth(false); setQboOAuthName(""); setQboBusy(false);
     setQboMsg(es ? "Desconectado — tu QuickBooks ya no está vinculado." : "Disconnected — your QuickBooks is no longer linked.");
   };
+  const connectDotloop = async () => {
+    setDlBusy(true); setDlErr(""); setDlMsg(""); setDlNotice("");
+    try {
+      const res = await fetch("/api/dotloop-auth", { method: "POST", headers: { "Content-Type": "application/json", "x-app-token": TOKEN, "x-app-client": APP_CLIENT }, body: "{}" });
+      const data = await res.json().catch(() => ({}));
+      if (data && data.configured === false) { setDlConfigured(false); setDlBusy(false); return; }
+      if (!res.ok || !data.configured) throw new Error(data.error || (es ? "No se pudo iniciar la conexión con Dotloop." : "Couldn't start the Dotloop login."));
+      window.location.href = "/api/dotloop-auth";
+    } catch (e) { setDlErr(e.message || (es ? "No se pudo iniciar la conexión con Dotloop." : "Couldn't start the Dotloop login.")); setDlBusy(false); }
+  };
+  const disconnectDotloop = async () => {
+    setDlBusy(true); setDlErr("");
+    try { await dotloopCall({ action: "disconnect" }); } catch (e) {}
+    setDotloopOAuthFlag(false); setDlOAuth(false); setDlName(""); setDlBusy(false);
+    setDlMsg(es ? "Desconectado — tu Dotloop ya no está vinculado." : "Disconnected — your Dotloop is no longer linked.");
+  };
   return (
     <div style={{ position: "fixed", inset: 0, zIndex: 50, display: "flex", justifyContent: "flex-end" }}>
       <div onClick={onClose} style={{ position: "absolute", inset: 0, background: "rgba(28,24,21,.4)" }} />
@@ -3295,6 +3401,31 @@ function MuseDrawer({ open, onClose, onKeyChange }) {
             </div>
           )}
           {qboMsg && <p style={{ fontFamily: SAN, fontSize: 13, color: C.moss, fontWeight: 600 }}>{qboMsg}</p>}
+        </div>
+        <div style={{ marginTop: 20, borderTop: "1.5px solid " + C.line, paddingTop: 18 }}>
+          <span style={{ fontFamily: SER, fontWeight: 700, fontSize: 19, color: C.ink }}>Dotloop</span>
+          <p style={{ fontFamily: SAN, fontSize: 13, color: C.faint, lineHeight: 1.6, marginTop: 6 }}>{es ? "Conecta tu propia cuenta de Dotloop y CloseAssist puede abrir un loop desde la oferta en la que estás trabajando. Inicias sesión en el sitio de Dotloop y apruebas el acceso ahí. La conexión queda solo en tu cuenta." : "Connect your own Dotloop account and CloseAssist can open a loop from the offer you're working on. You sign in on Dotloop's site and approve access there. The connection stays on your account only."}</p>
+          {CA_ACCT === "guest" ? (
+            <p style={{ fontFamily: SAN, fontSize: 13, color: C.faint, lineHeight: 1.6 }}>{es ? "La sesión compartida de invitado no puede conectar una cuenta de Dotloop. Entra con tu propia cuenta de CloseAssist. El botón de Zapier para crear un loop sigue funcionando." : "The shared guest login can't connect a Dotloop account. Sign in with your own CloseAssist account. The Zapier loop button still works."}</p>
+          ) : dlConfigured === false ? (
+            <p style={{ fontFamily: SAN, fontSize: 13, color: C.faint, lineHeight: 1.6 }}>{es ? "Dotloop no está disponible en este CloseAssist todavía. El botón de Zapier para crear un loop sigue funcionando." : "Dotloop is not available on this CloseAssist yet. The Zapier loop button still works."}</p>
+          ) : dlOAuth ? (
+            <div>
+              <p style={{ fontFamily: SAN, fontSize: 14, color: C.moss, fontWeight: 700 }}>✓ {es ? "Tu Dotloop está conectado" : "Your Dotloop is connected"}{dlName ? <span style={{ fontWeight: 400, color: C.faint }}> ({dlName})</span> : null}</p>
+              <p style={{ fontFamily: SAN, fontSize: 12, color: C.faint, lineHeight: 1.55 }}>{es ? "Conectado con tu cuenta de Dotloop — nunca vemos tu contraseña. CloseAssist permanece conectado hasta que lo desconectes aquí o lo revoques dentro de Dotloop." : "Connected with your Dotloop login — we never see your password. CloseAssist stays connected until you disconnect here or revoke it inside Dotloop."}</p>
+              <button onClick={disconnectDotloop} disabled={dlBusy} style={{ fontFamily: SAN, fontSize: 13, fontWeight: 700, color: C.amberDeep, background: "transparent", border: "1.5px solid " + C.amberDeep, borderRadius: 999, padding: "8px 16px", cursor: "pointer" }}>{es ? "Desconectar Dotloop" : "Disconnect Dotloop"}</button>
+            </div>
+          ) : (
+            <div>
+              <button onClick={connectDotloop} disabled={dlBusy} style={{ width: "100%", fontFamily: SAN, fontSize: 14, fontWeight: 700, color: "#fff", background: C.moss, border: "none", borderRadius: 12, padding: "12px", cursor: "pointer" }}>{dlBusy ? (es ? "Abriendo Dotloop…" : "Opening Dotloop…") : (es ? "Conectar Dotloop" : "Connect Dotloop")}</button>
+              <p style={{ fontFamily: SAN, fontSize: 12, color: C.faint, lineHeight: 1.55 }}>{es ? "Iniciarás sesión en el sitio de Dotloop y aprobarás CloseAssist ahí — nunca vemos tu contraseña." : "You'll log in on Dotloop's own site and approve CloseAssist there — we never see your password."}</p>
+              {dlErr && <p style={{ fontFamily: SAN, fontSize: 13, color: C.amberDeep }}>{dlErr}</p>}
+            </div>
+          )}
+          {dlNotice === "denied" && <p style={{ fontFamily: SAN, fontSize: 13, color: C.amberDeep }}>{es ? "No se aprobó el acceso a Dotloop." : "Dotloop access was not approved."}</p>}
+          {dlNotice === "error" && <p style={{ fontFamily: SAN, fontSize: 13, color: C.amberDeep }}>{es ? "Dotloop no terminó de conectarse. Inténtalo de nuevo." : "Dotloop didn't finish connecting. Try again."}</p>}
+          {dlNotice === "unavailable" && <p style={{ fontFamily: SAN, fontSize: 13, color: C.amberDeep }}>{es ? "Dotloop no está disponible." : "Dotloop is not available."}</p>}
+          {dlMsg && <p style={{ fontFamily: SAN, fontSize: 13, color: C.moss, fontWeight: 600 }}>{dlMsg}</p>}
         </div>
         <div style={{ marginTop: 20, borderTop: "1.5px solid " + C.line, paddingTop: 18 }}>
           <span style={{ fontFamily: SER, fontWeight: 700, fontSize: 19, color: C.ink }}>{es ? "Créditos" : "Credits"}</span>
@@ -4872,7 +5003,7 @@ function App() {
   // ?fub= / ?qbo= markers out of the URL, and if a login just
   // succeeded, open the Muse drawer so the connected state is the
   // first thing seen.
-  useEffect(() => { if (!authed) return; (async () => { try { const p = new URLSearchParams(window.location.search); const f = p.get("fub"); const qb = p.get("qbo"); const bl = p.get("billing"); await fubStatus(); if (qb) await qboStatus(); if (f || qb || bl) { window.history.replaceState({}, "", window.location.pathname); if (f === "connected" || qb === "connected" || bl) setDrawer("muse"); } } catch {} })(); }, [authed]);
+  useEffect(() => { if (!authed) return; (async () => { try { const p = new URLSearchParams(window.location.search); const f = p.get("fub"); const qb = p.get("qbo"); const dl = p.get("dotloop"); const bl = p.get("billing"); await fubStatus(); if (qb) await qboStatus(); if (dl) { await dotloopStatus(); if (dl !== "connected") { try { window.sessionStorage.setItem("ca-dotloop-notice", dl); } catch (e) {} } } if (f || qb || bl || dl) { window.history.replaceState({}, "", window.location.pathname); if (f === "connected" || qb === "connected" || bl || dl) setDrawer("muse"); } } catch {} })(); }, [authed]);
   useEffect(() => {
     const onLogout = () => { try { window.localStorage.removeItem("ca-acct"); } catch {} try { window.location.reload(); } catch (e) { setAuthed(false); } };
     window.addEventListener("closeassist-logout", onLogout);

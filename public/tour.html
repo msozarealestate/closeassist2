@@ -204,7 +204,7 @@
       $("share").classList.remove("hidden"); $("print").classList.remove("hidden");
       $("title").value = t.title || ""; $("date").value = t.date || ""; $("start").value = t.startTime || "10:00"; $("per").value = t.minutesPerShowing || 30;
       var sel = $("person"); if (t.personId) sel.value = t.personId;
-      plan = { schedule: { stops: t.stops, endTime: t.endTime, driveMinutes: t.minutesPerShowing * t.stops.length }, driveNote: x.j.driveNote, missing: [], unroutable: [] };
+      plan = { schedule: { stops: t.stops, endTime: t.endTime, driveMinutes: t.driveMinutes, showingMinutes: t.minutesPerShowing * t.stops.length }, driveNote: x.j.driveNote, missing: [], unroutable: [] };
       renderPlan(); stOnTour();
       window.scrollTo({ top: 0, behavior: "smooth" });
     });
