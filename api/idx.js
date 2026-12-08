@@ -16,7 +16,7 @@
 // OFF unless IDX_PUBLIC_ENABLED is set: every route answers 404 until then.
 // Reads only our local MRED replica + our Blob photo copies. No MLS Grid
 // request, no AI call happens on a visitor's request.
-import { idxEnabled, displayableCached, syncInfo, isStale, search, facets, findListing, toCard, toDetail, notices, publicAgent, readRateLimit } from "../lib/idx-public.js";
+import { idxEnabled, idxMapEnabled, displayableCached, syncInfo, isStale, search, mapPins, facets, findListing, toCard, toDetail, notices, publicAgent, readRateLimit } from "../lib/idx-public.js";
 import { idxAgent } from "../lib/idx-agents.js";
 import { renderPage, notFoundHtml } from "../lib/idx-page.js";
 import { recordIdxLead } from "../lib/idx-leads.js";
@@ -158,6 +158,13 @@ export function createIdxHandler(deps) {
     const recs = stale ? [] : await displayableCached(redis, zips, { stamp: info.updatedAt, nowMs });
     res.setHeader("Cache-Control", "public, max-age=0, s-maxage=60, stale-while-revalidate=120");
 
+    if (q.map) {
+      // Map pins: same displayable-only records, coordinates withheld when
+      // the seller withheld the address. Off unless IDX_MAP_ENABLED is set.
+      if (!idxMapEnabled(env)) return notFound(req, res, false);
+      const out = mapPins(recs, q);
+      return res.status(200).json({ pins: out.pins, total: out.total, stale, updatedAt: info.updatedAt });
+    }
     if (isPage && String(q.listing || "").toLowerCase() === "account") {
       if (!portalEnabled(env)) return notFound(req, res, true);
       res.setHeader("Cache-Control", "no-store");
@@ -173,6 +180,7 @@ export function createIdxHandler(deps) {
         facets: facets(recs),
         portal: portalEnabled(env),
         alerts: alertsEnabled(env) ? { optInText: EMAIL_OPT_IN_TEXT, smsText: SMS_CONSENT_TEXT } : null,
+        mapEnabled: idxMapEnabled(env),
       };
       if (q.listing) {
         const hit = findListing(recs, q.listing);
