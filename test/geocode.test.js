@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { buildAddress, censusGeocode, geocodeBatch, pickGeocodeCandidates, geoKey, GEO_MISS_TTL_MS } from "../lib/geocode.js";
 import { readDisplayable, mapPins, clearDisplayCache } from "../lib/idx-public.js";
-import { applyRecords } from "../lib/mls-grid.js";
+import { applyRecords, toComp, composeAddress, SELECT_FIELDS } from "../lib/mls-grid.js";
 import { createMlsSyncHandler } from "../api/mls-sync.js";
 import { PresentRedis, presentDeps, tokenFor } from "./present-helpers.js";
 import { mockReq, mockRes } from "./helpers.js";
@@ -84,6 +84,38 @@ test("geocodeBatch fills side keys; readDisplayable + mapPins then pin the listi
   // After the miss TTL, the unmatched listing is retried.
   const later = await pickGeocodeCandidates(redis, after, { nowMs: NOW + GEO_MISS_TTL_MS + 1, limit: 40 });
   assert.ok(later.candidates.some((c) => c.key === "9"));
+});
+
+test("composeAddress: street parts fill in when UnparsedAddress is empty; SELECT_FIELDS asks for them", () => {
+  for (const f of ["StreetNumber", "StreetName", "StreetSuffix", "StreetDirPrefix", "StreetDirSuffix", "UnitNumber"]) assert.ok(SELECT_FIELDS.includes(f), f);
+  assert.equal(composeAddress({ UnparsedAddress: "", StreetNumber: "4840", StreetName: "Luna", StreetSuffix: "Ave" }), "4840 Luna Ave");
+  assert.equal(composeAddress({ UnparsedAddress: "", StreetNumber: "10", StreetDirPrefix: "N", StreetName: "State", StreetSuffix: "St", UnitNumber: "4B" }), "10 N State St #4B");
+  assert.equal(composeAddress({ UnparsedAddress: "9 Full Address Rd", StreetName: "Ignored" }), "9 Full Address Rd");
+  assert.equal(toComp(rec("7", { UnparsedAddress: "", StreetNumber: "7", StreetName: "Sample", StreetSuffix: "St" })).address, "7 Sample St");
+});
+
+test("mls-sync geopin action: refetches an address-less listing, then geocodes it", async () => {
+  clearDisplayCache();
+  const redis = new PresentRedis();
+  await applyRecords(redis, [rec("5", { UnparsedAddress: "" })], ["60098"]);
+  const before = await readDisplayable(redis, ["60098"]);
+  assert.equal(before[0].c.address, "");
+  // The lookup returns the same listing with its street parts populated.
+  const client = { lookupListing: async () => toComp(rec("5", { UnparsedAddress: "", StreetNumber: "5", StreetName: "Sample", StreetSuffix: "St" })) };
+  const { deps } = presentDeps({ redis, mls: { ok: true, token: "t", zips: ["60098"] }, mlsClient: client, env: { IDX_MAP_ENABLED: "1" } });
+  deps.fetchImpl = fakeFetch;
+  deps.now = () => NOW;
+  const h = createMlsSyncHandler(deps);
+  const r = mockRes(); await h(mockReq({ body: { action: "geopin" } }), r);
+  assert.equal(r.statusCode, 200);
+  assert.equal(r.body.geopin.refetched, 1);
+  assert.equal(r.body.geopin.geo.hits, 1);
+  const after = await readDisplayable(redis, ["60098"]);
+  assert.equal(after[0].c.address, "5 Sample St");
+  assert.equal(after[0].c.lat, 42.3);
+  // Second run: the address is on file now, so nothing is refetched.
+  const r2 = mockRes(); await h(mockReq({ body: { action: "geopin" } }), r2);
+  assert.equal(r2.body.geopin.refetchTried, 0);
 });
 
 test("mls-sync geocode action: owner-only, gated on IDX_MAP_ENABLED", async () => {

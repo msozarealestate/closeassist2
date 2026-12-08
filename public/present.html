@@ -552,9 +552,10 @@
   };
   $("mlsGeocode").onclick = function () {
     $("srcErr").textContent = t("running");
-    api("/api/mls-sync", { action: "geocode" }).then(function (j) {
-      var g = j.geo || {};
-      $("srcErr").textContent = g.skipped ? "Map is off (IDX_MAP_ENABLED)." : "Geocoded " + (g.hits || 0) + " of " + (g.tried || 0) + " tried" + (g.remaining ? " — " + g.remaining + " still waiting; run again to continue." : " — all caught up.");
+    api("/api/mls-sync", { action: "geopin" }).then(function (j) {
+      var p = j.geopin || {};
+      var g = p.geo || {};
+      $("srcErr").textContent = p.skipped ? "Map is off (IDX_MAP_ENABLED)." : "Refetched " + (p.refetched || 0) + " addresses; geocoded " + (g.hits || 0) + " of " + (g.tried || 0) + " tried" + (g.remaining ? " — " + g.remaining + " still waiting; run again to continue." : " — all caught up.");
     }).catch(function (e) { $("srcErr").textContent = e.message; });
   };
   $("mlsSync").onclick = function () {
