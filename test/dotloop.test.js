@@ -29,6 +29,26 @@ const tokenFor = (acct) => sign(SECRET, undefined, acct);
 const cookieHeader = (res) => String(res.headers["set-cookie"] || "").split(";")[0];
 const location = (res) => res.headers.location || "";
 
+// Runs the real connect flow: POST start (records the state nonce), GET
+// redirect (the authorize URL carries the state), and the callback with
+// the cookie the start set. Returns the callback response.
+async function connectViaFlow({ redis, fetchImpl, acct = "u_a", code = "one-time-code" }) {
+  const auth = createDotloopAuthHandler({ env: envOn(), now: () => NOW, redis });
+  const post = mockRes();
+  await auth(mockReq({ token: tokenFor(acct), body: {} }), post);
+  assert.equal(post.statusCode, 200);
+  const get = mockRes();
+  await auth(mockReq({ method: "GET", token: null, client: null, headers: { cookie: cookieHeader(post) } }), get);
+  assert.equal(get.statusCode, 302);
+  const state = new URL(location(get)).searchParams.get("state");
+  const cb = mockRes();
+  await createDotloopCallbackHandler({ env: envOn(), fetchImpl, now: () => NOW, redis })(
+    mockReq({ method: "GET", token: null, client: null, headers: { cookie: cookieHeader(get) }, query: { code, state } }),
+    cb,
+  );
+  return cb;
+}
+
 function jsonRes(status, data) {
   return { ok: status >= 200 && status < 300, status, text: async () => JSON.stringify(data) };
 }
@@ -181,7 +201,7 @@ test("connect: state, exact redirect, encrypted storage, and no secret in the br
     { match: (u) => u.endsWith("/account"), respond: () => jsonRes(200, { data: { id: 7, firstName: "Ada", lastName: "Agent", email: "ada@example.com", defaultProfileId: 9 } }) },
     { match: (u) => u.endsWith("/profile"), respond: () => jsonRes(200, { data: [{ id: 9, type: "COMPANY", name: "Office" }, { id: 10, type: "INDIVIDUAL", name: "Ada" }] }) },
   ]);
-  const auth = createDotloopAuthHandler({ env: envOn(), now: () => NOW });
+  const auth = createDotloopAuthHandler({ env: envOn(), now: () => NOW, redis });
 
   const guest = mockRes();
   await auth(mockReq({ token: tokenFor("guest"), body: {} }), guest);
@@ -230,7 +250,7 @@ test("connect: state, exact redirect, encrypted storage, and no secret in the br
   assert.equal(calls.length, 0);
 
   const ok = mockRes();
-  await cb(mockReq({ method: "GET", token: null, client: null, headers: { host: "evil.example" }, query: { code: "one-time-code", state } }), ok);
+  await cb(mockReq({ method: "GET", token: null, client: null, headers: { host: "evil.example", cookie: cookieHeader(get) }, query: { code: "one-time-code", state } }), ok);
   assert.match(location(ok), /\/app\.html\?dotloop=connected$/);
   const tokenCall = calls.find((c) => c.url.includes("/oauth/token"));
   const tokenUrl = new URL(tokenCall.url);
@@ -272,15 +292,58 @@ test("callback stores nothing when Dotloop rejects the code", async () => {
   const { fetchImpl } = scriptedFetch([
     { match: () => true, respond: () => jsonRes(400, { error: "invalid_grant" }) },
   ]);
-  const state = signState(SECRET, "u_a", NOW);
-  const res = mockRes();
-  await createDotloopCallbackHandler({ env: envOn(), fetchImpl, now: () => NOW, redis })(
-    mockReq({ method: "GET", token: null, client: null, query: { code: "one-time-code", state } }),
-    res,
-  );
+  const res = await connectViaFlow({ redis, fetchImpl });
   assert.match(location(res), /dotloop=error/);
   assert.equal(await redis.get(connectionKey("u_a")), null);
   assertClean(location(res));
+});
+
+test("callback only finishes in the browser that started it, and only once", async () => {
+  const redis = new MemoryRedis();
+  const { fetchImpl, calls } = scriptedFetch([
+    { match: (u) => u.includes("/oauth/token"), respond: () => jsonRes(200, { access_token: "access-1", refresh_token: "refresh-1", expires_in: 43200 }) },
+    { match: (u) => u.endsWith("/account"), respond: () => jsonRes(200, { data: { id: 7, firstName: "Ada", lastName: "Agent", defaultProfileId: 10 } }) },
+    { match: (u) => u.endsWith("/profile"), respond: () => jsonRes(200, { data: [{ id: 10, type: "INDIVIDUAL" }] }) },
+  ]);
+  const tokenCalls = () => calls.filter((c) => c.url.includes("/oauth/token")).length;
+  const auth = createDotloopAuthHandler({ env: envOn(), now: () => NOW, redis });
+  const post = mockRes();
+  await auth(mockReq({ token: tokenFor("u_a"), body: {} }), post);
+  assert.equal(post.statusCode, 200);
+  const get = mockRes();
+  await auth(mockReq({ method: "GET", token: null, client: null, headers: { cookie: cookieHeader(post) } }), get);
+  assert.equal(get.statusCode, 302);
+  const state = new URL(location(get)).searchParams.get("state");
+  const cookie = cookieHeader(get);
+  const cb = createDotloopCallbackHandler({ env: envOn(), fetchImpl, now: () => NOW, redis });
+
+  // Another browser: a perfectly valid state, but no state cookie.
+  const noCookie = mockRes();
+  await cb(mockReq({ method: "GET", token: null, client: null, query: { code: "one-time-code", state } }), noCookie);
+  assert.match(location(noCookie), /dotloop=error/);
+  assert.equal(tokenCalls(), 0);
+  assert.equal(await redis.get(connectionKey("u_a")), null);
+
+  // A state this server never issued, with a cookie forged to match it:
+  // the signature verifies, but no nonce was recorded for it.
+  const forged = signState(SECRET, "u_a", NOW);
+  const forgedRes = mockRes();
+  await cb(mockReq({ method: "GET", token: null, client: null, headers: { cookie: "ca_dl_st=" + encodeURIComponent(forged) }, query: { code: "one-time-code", state: forged } }), forgedRes);
+  assert.match(location(forgedRes), /dotloop=error/);
+  assert.equal(tokenCalls(), 0);
+  assert.equal(await redis.get(connectionKey("u_a")), null);
+
+  // The browser that started the flow finishes it.
+  const ok = mockRes();
+  await cb(mockReq({ method: "GET", token: null, client: null, headers: { cookie }, query: { code: "one-time-code", state } }), ok);
+  assert.match(location(ok), /dotloop=connected/);
+  assert.equal(tokenCalls(), 1);
+
+  // The same state and cookie cannot finish a second time.
+  const replay = mockRes();
+  await cb(mockReq({ method: "GET", token: null, client: null, headers: { cookie }, query: { code: "one-time-code", state } }), replay);
+  assert.match(location(replay), /dotloop=error/);
+  assert.equal(tokenCalls(), 1);
 });
 
 test("refresh replaces an expired access token and create_loop stays on this agent", async () => {
@@ -290,11 +353,7 @@ test("refresh replaces an expired access token and create_loop stays on this age
     { match: (u) => u.endsWith("/account"), respond: () => jsonRes(200, { data: { id: 7, firstName: "Ada", lastName: "Agent", defaultProfileId: 10 } }) },
     { match: (u) => u.endsWith("/profile"), respond: () => jsonRes(200, { data: [{ id: 10, type: "INDIVIDUAL" }] }) },
   ]);
-  const state = signState(SECRET, "u_a", NOW);
-  await createDotloopCallbackHandler({ env: envOn(), fetchImpl: loginFetch.fetchImpl, now: () => NOW, redis })(
-    mockReq({ method: "GET", token: null, client: null, query: { code: "one-time-code", state } }),
-    mockRes(),
-  );
+  await connectViaFlow({ redis, fetchImpl: loginFetch.fetchImpl });
 
   let loopHits = 0;
   const { fetchImpl, calls } = scriptedFetch([
@@ -385,11 +444,7 @@ test("a 401 on create refreshes once and retries", async () => {
       return jsonRes(201, { data: { id: 3, name: "Loop", loopUrl: "http://evil.example/loop" } });
     } },
   ]);
-  const state = signState(SECRET, "u_a", NOW);
-  await createDotloopCallbackHandler({ env: envOn(), fetchImpl, now: () => NOW, redis })(
-    mockReq({ method: "GET", token: null, client: null, query: { code: "one-time-code", state } }),
-    mockRes(),
-  );
+  await connectViaFlow({ redis, fetchImpl });
   const res = mockRes();
   await createDotloopHandler({ env: envOn(), fetchImpl, now: () => NOW, redis })(
     mockReq({ token: tokenFor("u_a"), body: { action: "create_loop", loopName: "Loop", transactionType: "Lease" } }),
@@ -411,11 +466,7 @@ test("a failed refresh does not drop the stored refresh token or return it", asy
     { match: (u) => u.endsWith("/profile"), respond: () => jsonRes(200, { data: [{ id: 10, type: "INDIVIDUAL" }] }) },
     { match: (u) => u.includes("grant_type=refresh_token"), respond: () => jsonRes(400, { error: "invalid_grant" }) },
   ]);
-  const state = signState(SECRET, "u_a", NOW);
-  await createDotloopCallbackHandler({ env: envOn(), fetchImpl, now: () => NOW, redis })(
-    mockReq({ method: "GET", token: null, client: null, query: { code: "one-time-code", state } }),
-    mockRes(),
-  );
+  await connectViaFlow({ redis, fetchImpl });
   const api = createDotloopHandler({ env: envOn(), fetchImpl, now: () => NOW + 90_000, redis });
   const res = mockRes();
   await api(mockReq({ token: tokenFor("u_a"), body: { action: "create_loop", loopName: "123 Oak", transactionType: "Purchase" } }), res);
@@ -441,11 +492,7 @@ test("detail-patch failure still reports the loop, and disconnect revokes then d
       return jsonRes(200, {});
     } },
   ]);
-  const state = signState(SECRET, "owner", NOW);
-  await createDotloopCallbackHandler({ env: envOn(), fetchImpl, now: () => NOW, redis })(
-    mockReq({ method: "GET", token: null, client: null, query: { code: "one-time-code", state } }),
-    mockRes(),
-  );
+  await connectViaFlow({ redis, fetchImpl, acct: "owner" });
   const api = createDotloopHandler({ env: envOn(), fetchImpl, now: () => NOW, redis });
   const created = mockRes();
   await api(mockReq({ token: tokenFor("owner"), body: { action: "create_loop", loopName: "Loop", transactionType: "Purchase", offerPrice: "100" } }), created);

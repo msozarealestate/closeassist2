@@ -1,18 +1,22 @@
 // Dotloop OAuth — step 1.
 // The signed-in app POSTs here. We answer { configured:false } when
 // DOTLOOP_ENABLED is off or the client credentials are missing, so the
-// page can say Dotloop is not available. When it is on, we set a
-// short-lived HttpOnly cookie holding the signed state (the CloseAssist
-// account, a nonce, and an expiry) and the browser navigates to GET
-// this same path, which redirects to Dotloop. The client id is only on
-// that redirect, which Dotloop requires. The client secret is never
-// sent to the browser.
+// page can say Dotloop is not available. When it is on, we record the
+// state's nonce in Redis (the callback consumes it, so a flow can only
+// be finished once), set a short-lived HttpOnly cookie holding the
+// signed state (the CloseAssist account, a nonce, and an expiry), and
+// the browser navigates to GET this same path, which redirects to
+// Dotloop. The cookie is scoped to /api so the callback can compare it
+// against the returned state: only the browser that started the flow
+// can finish it. The client id is only on that redirect, which Dotloop
+// requires. The client secret is never sent to the browser.
 //
 // Requires env: APP_SECRET, and (only when the feature is on)
-// DOTLOOP_ENABLED, DOTLOOP_CLIENT_ID, DOTLOOP_CLIENT_SECRET.
+// DOTLOOP_ENABLED, DOTLOOP_CLIENT_ID, DOTLOOP_CLIENT_SECRET, and Redis.
 
 import { accountOf } from "../lib/auth.js";
 import { accountCanConnect, authorizeUrl, dotloopReady, signState, verifyState } from "../lib/dotloop.js";
+import { createDotloopRedis, redisConfig, saveStateNonce } from "../lib/dotloop-store.js";
 
 export const config = { maxDuration: 10 };
 
@@ -29,7 +33,7 @@ function cors(req, res) {
 
 function stateCookie(value, maxAge) {
   return STATE_COOKIE + "=" + encodeURIComponent(value)
-    + "; Path=/api/dotloop-auth; Max-Age=" + maxAge
+    + "; Path=/api; Max-Age=" + maxAge
     + "; HttpOnly; Secure; SameSite=Lax";
 }
 
@@ -49,8 +53,8 @@ function back(res, q) {
   return res.status(302).end();
 }
 
-export function createDotloopAuthHandler({ env = process.env, now = () => Date.now() } = {}) {
-  return function handler(req, res) {
+export function createDotloopAuthHandler({ env = process.env, now = () => Date.now(), redis, fetchImpl = globalThis.fetch } = {}) {
+  return async function handler(req, res) {
     cors(req, res);
     if (req.method === "OPTIONS") return res.status(200).end();
 
@@ -60,7 +64,10 @@ export function createDotloopAuthHandler({ env = process.env, now = () => Date.n
       const st = verifyState(secret, readStateCookie(req), now());
       if (!st) return back(res, "dotloop=error");
       const url = authorizeUrl(String(env.DOTLOOP_CLIENT_ID).trim(), readStateCookie(req));
-      res.setHeader("Set-Cookie", stateCookie("", 0));
+      // Keep the cookie alive for the callback (it is compared there and
+      // cleared there) with whatever time the state has left.
+      const remain = Math.max(1, Math.floor((st.exp - now()) / 1000));
+      res.setHeader("Set-Cookie", stateCookie(readStateCookie(req), remain));
       res.setHeader("Location", url);
       return res.status(302).end();
     }
@@ -80,6 +87,17 @@ export function createDotloopAuthHandler({ env = process.env, now = () => Date.n
     }
 
     const state = signState(secret, acct, now());
+    const issued = verifyState(secret, state, now());
+    const store = redis || (() => {
+      const cfg = redisConfig(env);
+      return cfg.ok ? createDotloopRedis({ url: cfg.url, token: cfg.token, fetchImpl }) : null;
+    })();
+    if (!issued || !store) return res.status(503).json({ error: "Dotloop is not available right now." });
+    try {
+      await saveStateNonce(store, issued.n, acct, 15 * 60);
+    } catch {
+      return res.status(503).json({ error: "Dotloop is not available right now." });
+    }
     res.setHeader("Set-Cookie", stateCookie(state, 15 * 60));
     return res.status(200).json({ configured: true });
   };
