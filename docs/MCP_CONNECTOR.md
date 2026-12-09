@@ -3,9 +3,18 @@
 Status: **draft, behind a flag.** Everything in this document is off
 unless the owner sets `MCP_ACCOUNT_CONNECTOR_ENABLED` to a truthy
 value (`1`, `true`, `yes`, or `on`). With the flag off, the OAuth
-endpoints and the account tools answer 404 and `/api/mcp` behaves
-exactly as it did before (the original six tools, drafting tools keyed
-by the caller's own Anthropic key).
+endpoints, the metadata handler, and the account endpoint answer 404
+and `/api/mcp` behaves exactly as it did before (the original six
+tools, drafting tools keyed by the caller's own Anthropic key).
+
+**The connector URL is `https://closeassist.app/api/mcp-account`** —
+the account connector's own endpoint. It is OAuth-first: any request
+without a valid bearer token (including `initialize` and
+`tools/list`) answers `401` with a `WWW-Authenticate` header pointing
+at the resource metadata, which is what makes Claude/ChatGPT start
+sign-in. The legacy `/api/mcp` endpoint is unchanged and keeps
+serving the key-based tools; it is no longer the URL to give out for
+account connections.
 
 ## What this is
 
@@ -36,20 +45,35 @@ ChatGPT developer-mode apps expect it:
 1. The client discovers the authorization server from
    `https://closeassist.app/.well-known/oauth-authorization-server`
    and the protected resource from
-   `https://closeassist.app/.well-known/oauth-protected-resource`.
-   (These are static files under `public/.well-known/`, generated from
-   the builders in `lib/mcp-oauth.js`.)
+   `https://closeassist.app/.well-known/oauth-protected-resource/api/mcp-account`
+   (the bare `/oauth-protected-resource` path answers too). These are
+   **not static files**: `vercel.json` rewrites the well-known paths
+   to `api/oauth-metadata.js`, which returns the JSON built by
+   `lib/mcp-oauth.js` with `Content-Type: application/json` and
+   `Access-Control-Allow-Origin: *` (404 when the flag is off). The
+   protected-resource document names
+   `https://closeassist.app/api/mcp-account` as the resource.
+   `/.well-known/openid-configuration` returns the same
+   authorization-server metadata — this is an OAuth-only server (no
+   OpenID Connect ID tokens), and some clients probe that path first.
 2. The client registers itself dynamically
    (`POST /api/oauth-register`, RFC 7591) — a public client, no
-   client secret; PKCE is the proof.
+   client secret; PKCE is the proof. Registrations are rate-limited
+   per IP (20/hour) and **expire after 90 days**; an expired client
+   is refused at authorize and token time and must re-register.
 3. The agent's browser is sent to `GET /api/oauth-authorize`, which
    validates the client, redirect URI, and PKCE challenge, then hands
    off to the consent page at `/oauth-authorize.html`.
 4. On that page the agent logs in with their **existing CloseAssist
    account** (same email/password as the app) and sees an **Allow
-   access** consent screen naming the client and what it can do.
-   Only **active** agent accounts can connect — pending or disabled
-   accounts are refused, here and at every later token use.
+   access** consent screen naming the client, what it can do, and —
+   prominently — the **host of the redirect URI** they will be sent
+   back to. Only **active** agent accounts can connect — pending or
+   disabled accounts are refused, here and at every later token use;
+   the page checks eligibility before showing consent and, for an
+   ineligible account, shows the reason in plain words with a **Use a
+   different account** button. The **owner** account can also connect,
+   as itself. The shared guest login cannot.
 5. Approval mints a one-time authorization code (10 minutes, PKCE
    S256). The client exchanges it at `POST /api/oauth-token` for a
    short-lived access token (1 hour) and a refresh token (30 days,
@@ -75,14 +99,15 @@ Revoking:
   draft deliberately does not edit. The API action above works today;
   the button is a small follow-up.
 
-Rate limits: token endpoint — 60 requests per client per 10 minutes;
-account tool calls — 600 per account per hour.
+Rate limits: registration — 20 per IP per hour; token endpoint — 60
+requests per client per 10 minutes; account tool calls — 600 per
+account per hour. Registered clients expire after 90 days.
 
 ## Add it in Claude (custom connector)
 
 1. In Claude, go to **Settings → Connectors → Add custom connector**.
 2. Name: `CloseAssist`. Remote MCP server URL:
-   `https://closeassist.app/api/mcp`
+   `https://closeassist.app/api/mcp-account`
 3. Add it. Claude discovers the OAuth server from the well-known
    metadata, registers itself, and opens the CloseAssist sign-in page
    in your browser.
@@ -98,7 +123,7 @@ account tool calls — 600 per account per hour.
 1. In ChatGPT, go to **Settings → Connectors → Advanced** and turn on
    **Developer mode** (workspace admins may need to allow it).
 2. **Create** a new app/connector. MCP server URL:
-   `https://closeassist.app/api/mcp`. Authentication: **OAuth**
+   `https://closeassist.app/api/mcp-account`. Authentication: **OAuth**
    (ChatGPT discovers the endpoints from the well-known metadata and
    registers itself dynamically).
 3. ChatGPT opens the CloseAssist sign-in page; log in with your agent
@@ -150,27 +175,29 @@ in the CloseAssist app. Wiring the render queue is a follow-up.
 
 ## Files
 
+- `api/mcp-account.js` — the account connector's own MCP endpoint
+  (OAuth-first; 401 + `WWW-Authenticate` before anything else; serves
+  only the account tools). This is the URL for Claude/ChatGPT.
 - `lib/mcp-oauth.js` — OAuth core (registration, codes, tokens,
   revocation, rate limits, metadata) + the endpoint handler factories.
 - `api/oauth-register.js`, `api/oauth-authorize.js`,
   `api/oauth-token.js`, `api/oauth-revoke.js` — the endpoints.
+- `api/oauth-metadata.js` — discovery metadata handler; `vercel.json`
+  rewrites the four well-known paths to it (`?doc=` selects the
+  document). There are no static `.well-known` files.
 - `public/oauth-authorize.html` — login + "Allow access" consent page.
-- `public/.well-known/oauth-protected-resource.json`,
-  `public/.well-known/oauth-authorization-server.json` — discovery
-  metadata (static, so no routing changes are needed).
+  Served with `X-Frame-Options: DENY` and
+  `Content-Security-Policy: frame-ancestors 'none'` via the `headers`
+  block in `vercel.json`, so it cannot be framed/clickjacked.
 - `lib/mcp-account-tools.js` — the account tools, built on the
   existing CRM / contract-to-close / billing libraries.
-- `api/mcp.js` — minimum edits: registers the account tools and the
-  OAuth gate when the flag is on; untouched behavior when off.
+- `api/mcp.js` — the legacy endpoint: registers the account tools and
+  the OAuth gate when the flag is on; untouched behavior when off.
+  Its account-tool 401 uses the same `WWW-Authenticate` value as
+  `/api/mcp-account`.
 - `test/mcp-connector.test.js` — flow, scoping, flag, annotation, and
-  no-MLS tests.
-
-**Routing note:** Vercel serves `public/` at the site root, so the
-well-known files land on the standard paths without a `vercel.json`
-change. If a future Vercel plan/config stops serving dot-directories
-from `public/`, the fallback is two rewrites in `vercel.json` pointing
-the well-known paths at API handlers that return the same JSON from
-`lib/mcp-oauth.js`. Not done in this draft.
+  no-MLS tests. `test/mcp-connector-fixes.test.js` — the endpoint,
+  discovery, owner, hardening, and video-length tests.
 
 ## Later: OpenAI's public app review
 

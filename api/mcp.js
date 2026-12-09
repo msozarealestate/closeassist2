@@ -15,7 +15,7 @@ export const config = { maxDuration: 60 };
 // app↔MCP parity test (testenv/round3_parity.mjs) fails if they drift.
 import { CACalcs } from "./_calcs.js";
 import { textModel, claudeExtras, anthropicVersion } from "../lib/ai-models.js";
-import { connectorEnabled, authenticate, hitRateLimit, ISSUER } from "../lib/mcp-oauth.js";
+import { connectorEnabled, authenticate, hitRateLimit, ISSUER, wwwAuthenticateHeader } from "../lib/mcp-oauth.js";
 import { ACCOUNT_TOOLS, ACCOUNT_TOOL_MAP } from "../lib/mcp-account-tools.js";
 import { presentStorageConfig, createPresentRedis } from "../lib/present-redis.js";
 import { dayOf } from "../lib/crm-core.js";
@@ -343,7 +343,7 @@ async function handleAccountCall(msg, headers, deps) {
   if (!session) {
     return {
       status: 401,
-      wwwAuthenticate: `Bearer resource_metadata="${ISSUER}/.well-known/oauth-protected-resource", scope="closeassist"`,
+      wwwAuthenticate: wwwAuthenticateHeader(),
       reply: err(id, -32001, "This tool needs a connected CloseAssist account. Connect the account in your MCP client (OAuth sign-in) and try again."),
     };
   }

@@ -39,7 +39,7 @@
     <!-- Step 1: log in -->
     <div id="loginCard" class="card hidden">
       <h2 style="margin:0 0 4px; font-size:18px;">Log in</h2>
-      <p class="sub">Only active CloseAssist agent accounts can connect. If your account is still waiting for approval, finish that first in CloseAssist.</p>
+      <p class="sub">Only active CloseAssist accounts can connect. If your account is still waiting for approval, finish that first in CloseAssist.</p>
       <label for="liEmail">Email</label>
       <input type="email" id="liEmail" autocomplete="email" />
       <label for="liPass">Password</label>
@@ -48,10 +48,20 @@
       <div class="msg" id="loginMsg"></div>
     </div>
 
+    <!-- Step 1b: signed in, but this account cannot connect -->
+    <div id="noticeCard" class="card hidden">
+      <h2 style="margin:0 0 8px; font-size:18px;">This account can't connect</h2>
+      <p class="sub" id="noticeText" style="margin:0 0 6px;"></p>
+      <div class="row">
+        <button class="btn ghost" id="switchBtn">Use a different account</button>
+      </div>
+    </div>
+
     <!-- Step 2: consent -->
     <div id="consentCard" class="card hidden">
       <h2 style="margin:0 0 8px; font-size:18px;">Allow access?</h2>
       <p class="sub"><b id="clientName">An AI assistant</b> will be able to, acting as you:</p>
+      <p class="sub" style="background:#fffbeb; border:1px solid #fde68a; border-radius:9px; padding:10px 12px;">After you allow access, you will be sent back to <b id="redirectHost"></b>. Only continue if that is the app you started from.</p>
       <div class="scope">
         • See your contract-to-close deals, deadlines, and checklists<br/>
         • See your CRM contacts and follow-ups that are due<br/>
@@ -63,6 +73,7 @@
       <div class="row">
         <button class="btn" id="allowBtn">Allow access</button>
         <button class="btn ghost" id="denyBtn">Cancel</button>
+        <button class="btn ghost" id="switchBtn2">Use a different account</button>
       </div>
       <div class="msg" id="consentMsg"></div>
     </div>
@@ -104,10 +115,44 @@
     showMsg("loginMsg", out.j.error || "Could not log in.", out.j.code === "account_pending" ? "info" : "err");
   }
 
+  function showLogin() {
+    el("consentCard").classList.add("hidden");
+    el("noticeCard").classList.add("hidden");
+    el("loginCard").classList.remove("hidden");
+  }
+
+  function showNotice(text) {
+    el("loginCard").classList.add("hidden");
+    el("consentCard").classList.add("hidden");
+    el("noticeText").textContent = text || "This account can't connect.";
+    el("noticeCard").classList.remove("hidden");
+  }
+
+  function doSwitch() {
+    lsSet(TOKEN_KEY, "");
+    el("liPass").value = "";
+    showMsg("loginMsg", "", "");
+    showLogin();
+  }
+
+  function showRedirectHost() {
+    var host = "";
+    try { host = new URL(OAUTH.redirect_uri).host; } catch (e) { host = ""; }
+    el("redirectHost").textContent = host || OAUTH.redirect_uri;
+  }
+
   async function showConsent() {
+    // Check eligibility BEFORE the consent screen: an account that
+    // cannot connect gets a plain-words reason and a switch button,
+    // not a consent screen that fails at the last step.
+    var chk = await post("/api/oauth-authorize", { action: "eligibility" }, appHeaders());
+    if (chk.status === 401) { showLogin(); return; }
+    if (chk.status === 200 && chk.j.eligible === false) { showNotice(chk.j.message); return; }
     var out = await post("/api/oauth-authorize", { action: "client", client_id: OAUTH.client_id });
     if (out.status === 200 && out.j.client_name) el("clientName").textContent = out.j.client_name;
+    showRedirectHost();
     el("loginCard").classList.add("hidden");
+    el("noticeCard").classList.add("hidden");
     el("consentCard").classList.remove("hidden");
   }
 
@@ -125,6 +170,7 @@
         state: OAUTH.state,
       }, appHeaders());
       if (out.status === 200 && out.j.redirect) { location.href = out.j.redirect; return; }
+      if (out.status === 403) { showNotice(out.j.error_description || "This account can't connect."); return; }
       showMsg("consentMsg", out.j.error_description || out.j.error || "Could not connect. Please try again.", "err");
     } finally {
       btn.disabled = false; btn.textContent = "Allow access";
@@ -145,6 +191,8 @@
   el("loginBtn").addEventListener("click", doLogin);
   el("allowBtn").addEventListener("click", doAllow);
   el("denyBtn").addEventListener("click", doDeny);
+  el("switchBtn").addEventListener("click", doSwitch);
+  el("switchBtn2").addEventListener("click", doSwitch);
 
   if (!OAUTH.client_id || !OAUTH.redirect_uri || !OAUTH.code_challenge) {
     el("badParams").classList.remove("hidden");

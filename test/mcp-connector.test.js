@@ -255,11 +255,12 @@ describe("OAuth sign-in flow", () => {
     assert.equal(last.statusCode, 429);
   });
 
-  test("well-known metadata files match the lib builders", async () => {
-    const pr = JSON.parse(await readFile(new URL("../public/.well-known/oauth-protected-resource.json", import.meta.url), "utf8"));
-    const as = JSON.parse(await readFile(new URL("../public/.well-known/oauth-authorization-server.json", import.meta.url), "utf8"));
-    assert.deepEqual(pr, protectedResourceMetadata());
-    assert.deepEqual(as, authorizationServerMetadata());
+  test("metadata builders point at the account-connector endpoint", () => {
+    // Discovery is served by api/oauth-metadata.js (see the fixes
+    // tests); the builders are the single source of that JSON.
+    assert.equal(protectedResourceMetadata().resource, "https://closeassist.app/api/mcp-account");
+    assert.deepEqual(protectedResourceMetadata().authorization_servers, ["https://closeassist.app"]);
+    assert.equal(authorizationServerMetadata().issuer, "https://closeassist.app");
   });
 });
 
