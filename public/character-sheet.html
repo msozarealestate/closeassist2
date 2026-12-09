@@ -80,6 +80,7 @@
           <span class="pill" id="balancePill">…</span>
         </div>
         <p class="hint" id="priceHint">Your first sheet is free. Each sheet after that is 0.5 credit.</p>
+        <p class="hint">Photos are resized in your browser before upload (no edits to what they show).</p>
 
         <label for="fFront">Front full-body photo — head to shoes <span class="req">* required</span></label>
         <input type="file" id="fFront" accept="image/jpeg,image/png,image/webp" />
@@ -117,6 +118,7 @@
 
 <script>
   var TOKEN_KEY = "closeassist-token";
+  var MAX_EDGE = 1600, MAX_PAYLOAD = 4 * 1024 * 1024;
   var APP_CLIENT = "closeassist-web";
   function ls(k) { try { return localStorage.getItem(k) || ""; } catch (e) { return ""; } }
   function lsSet(k, v) { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch (e) {} }
@@ -132,14 +134,24 @@
     return { status: res.status, j: j };
   }
 
+  // Downscale in the browser before upload, the same way the video page does:
+  // longest edge about 1600 px, sent as JPEG. Only the size changes; what the
+  // photo shows does not. Resolves null when no file is picked, rejects when
+  // the file cannot be decoded as an image.
   function readFile(input) {
-    return new Promise(function (resolve) {
-      var f = input.files && input.files[0];
-      if (!f) return resolve(null);
-      var r = new FileReader();
-      r.onload = function () { resolve({ data: String(r.result || "") }); };
-      r.onerror = function () { resolve(null); };
-      r.readAsDataURL(f);
+    var f = input.files && input.files[0];
+    if (!f) return Promise.resolve(null);
+    return new Promise(function (resolve, reject) {
+      var url = URL.createObjectURL(f), img = new Image();
+      img.onload = function () {
+        var w = img.naturalWidth, h = img.naturalHeight, k = Math.min(1, MAX_EDGE / Math.max(w, h));
+        var c = document.createElement("canvas"); c.width = Math.round(w * k); c.height = Math.round(h * k);
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url);
+        resolve({ data: c.toDataURL("image/jpeg", 0.85) });
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error("decode")); };
+      img.src = url;
     });
   }
 
@@ -202,17 +214,27 @@
     btn.disabled = true; btn.textContent = "Making your sheet…";
     try {
       var photos = {};
-      var front = await readFile(el("fFront")); if (front) photos.front = front;
-      var face = await readFile(el("fFace")); if (face) photos.face = face;
-      var left = await readFile(el("fLeft")); if (left) photos.leftProfile = left;
-      var right = await readFile(el("fRight")); if (right) photos.rightProfile = right;
-      var outfit = await readFile(el("fOutfit")); if (outfit) photos.outfit = outfit;
-      var out = await post("/api/character-sheet", {
+      try {
+        var front = await readFile(el("fFront")); if (front) photos.front = front;
+        var face = await readFile(el("fFace")); if (face) photos.face = face;
+        var left = await readFile(el("fLeft")); if (left) photos.leftProfile = left;
+        var right = await readFile(el("fRight")); if (right) photos.rightProfile = right;
+        var outfit = await readFile(el("fOutfit")); if (outfit) photos.outfit = outfit;
+      } catch (e) {
+        showMsg("makeMsg", "One of the photos could not be read as an image. Please pick JPEG, PNG, or WebP photos and try again.", "err");
+        return;
+      }
+      var payload = {
         action: "create",
         consent: el("consentBox").checked,
         outfitLabel: el("outfitLabel").value.trim(),
         photos: photos,
-      });
+      };
+      if (JSON.stringify(payload).length > MAX_PAYLOAD) {
+        showMsg("makeMsg", "These photos are still too large together, even after resizing. Try again with fewer photos, or with smaller or less detailed ones.", "err");
+        return;
+      }
+      var out = await post("/api/character-sheet", payload);
       if (out.status === 200 && out.j.ok) {
         showMsg("makeMsg", out.j.free ? "Done — that was your free first sheet." : "Done — 0.5 credit used. Your sheet is in the gallery below.", "ok");
         await refreshGallery();

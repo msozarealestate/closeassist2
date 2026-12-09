@@ -264,4 +264,23 @@ describe("standalone page separation", () => {
     assert.doesNotMatch(html, /location\s*\.\s*(href|replace|assign)/);
     assert.doesNotMatch(html, /\/api\/(crm|dotloop|video|tours|idx)/);
   });
+
+  test("the page resizes photos in the browser before upload", async () => {
+    const html = await readFile(new URL("../public/character-sheet.html", import.meta.url), "utf8");
+    // Same approach as public/video.html: longest edge ~1600 px, JPEG out,
+    // drawn through a canvas so only the size changes, never the content.
+    assert.match(html, /MAX_EDGE = 1600/);
+    assert.match(html, /Math\.min\(1, MAX_EDGE \/ Math\.max\(w, h\)\)/);
+    assert.match(html, /drawImage\(img, 0, 0, c\.width, c\.height\)/);
+    assert.match(html, /toDataURL\("image\/jpeg", 0\.85\)/);
+    assert.match(html, /resized in your browser before upload/);
+    // The photos are read through the resizing reader, not uploaded raw.
+    assert.match(html, /await readFile\(el\("fFront"\)\)/);
+    assert.match(html, /await readFile\(el\("fFace"\)\)/);
+    assert.doesNotMatch(html, /readAsDataURL/);
+    // An oversized combined request gets a clear message, not a silent fail.
+    assert.match(html, /MAX_PAYLOAD = 4 \* 1024 \* 1024/);
+    assert.match(html, /JSON\.stringify\(payload\)\.length > MAX_PAYLOAD/);
+    assert.match(html, /still too large together, even after resizing/);
+  });
 });
