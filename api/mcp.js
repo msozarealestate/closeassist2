@@ -15,6 +15,11 @@ export const config = { maxDuration: 60 };
 // app↔MCP parity test (testenv/round3_parity.mjs) fails if they drift.
 import { CACalcs } from "./_calcs.js";
 import { textModel, claudeExtras, anthropicVersion } from "../lib/ai-models.js";
+import { connectorEnabled, authenticate, hitRateLimit, ISSUER } from "../lib/mcp-oauth.js";
+import { ACCOUNT_TOOLS, ACCOUNT_TOOL_MAP } from "../lib/mcp-account-tools.js";
+import { presentStorageConfig, createPresentRedis } from "../lib/present-redis.js";
+import { dayOf } from "../lib/crm-core.js";
+import crypto from "node:crypto";
 
 const ANTHROPIC_URL = "https://api.anthropic.com/v1/messages";
 const MODEL = textModel();
@@ -248,7 +253,26 @@ function err(id, code, message) {
   return { jsonrpc: "2.0", id: id === undefined ? null : id, error: { code, message } };
 }
 
-async function handleMessage(msg, headers) {
+// Deps for the account connector (OAuth + account tools). Only used
+// when MCP_ACCOUNT_CONNECTOR_ENABLED is on; with the flag off the
+// handler below never touches storage and behaves exactly as before.
+export function defaultMcpDeps(env = process.env) {
+  return {
+    env,
+    storageConfig: () => presentStorageConfig(env),
+    makeRedis: (cfg) => createPresentRedis({ url: cfg.redisUrl, token: cfg.redisToken }),
+    now: () => Date.now(),
+    newId: () => crypto.randomUUID().replace(/-/g, "").slice(0, 16),
+    // The render hand-off to the listing-video job pipeline is not
+    // wired into the connector yet (a video also needs photo uploads,
+    // which stay in the app). A confirmed, live-providers call charges
+    // through the shared billing path and is refunded when the starter
+    // refuses — see docs/MCP_CONNECTOR.md.
+    startVideo: async () => { throw new Error("Live video rendering is not wired into the connector yet — start the video from the CloseAssist app, where the listing photos live."); },
+  };
+}
+
+async function handleMessage(msg, headers, deps) {
   const { id, method, params } = msg || {};
   if (!method) return err(id, -32600, "Invalid request.");
   if (method === "ping") return ok(id, {});
@@ -261,13 +285,21 @@ async function handleMessage(msg, headers) {
   }
   if (method === "notifications/initialized") return null; // notification: no reply
   if (method === "tools/list") {
-    return ok(id, {
-      tools: TOOLS.map((t) => ({
-        name: t.name,
-        description: t.description,
-        inputSchema: t.inputSchema,
-      })),
-    });
+    const tools = TOOLS.map((t) => ({
+      name: t.name,
+      description: t.description,
+      inputSchema: t.inputSchema,
+    }));
+    // Account tools exist only when the connector flag is on. They
+    // carry MCP annotations: read tools are marked read-only; tools
+    // that change data or spend credits are marked as writes so
+    // Claude/ChatGPT ask the user to confirm before running them.
+    if (deps && connectorEnabled(deps.env)) {
+      for (const t of ACCOUNT_TOOLS) {
+        tools.push({ name: t.name, description: t.description, inputSchema: t.inputSchema, annotations: t.annotations });
+      }
+    }
+    return ok(id, { tools });
   }
   if (method === "tools/call") {
     const name = params && params.name;
@@ -291,37 +323,93 @@ async function handleMessage(msg, headers) {
   return err(id, -32601, "Method not found: " + method + ".");
 }
 
-export default async function handler(req, res) {
-  res.setHeader("Access-Control-Allow-Origin", "*");
-  res.setHeader("Access-Control-Allow-Headers", "Content-Type, x-anthropic-key, mcp-session-id");
-  res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS, GET");
-  if (req.method === "OPTIONS") return res.status(200).end();
-  if (req.method === "GET") {
-    // Plain-GET info for humans curling the endpoint.
-    return res.status(200).json({
-      name: "closeassist",
-      version: "1.0.0",
-      transport: "mcp-streamable-http",
-      tools: TOOLS.map((t) => t.name),
-      note: "Connect with an MCP client. Drafting tools need an 'x-anthropic-key' header.",
-    });
+// One account-tool call: flag gate (404 when off), OAuth bearer auth
+// scoped to exactly one account, per-account rate limit, then the tool.
+// Returns { reply, status?, wwwAuthenticate? }.
+async function handleAccountCall(msg, headers, deps) {
+  const { id, params } = msg;
+  const name = params && params.name;
+  const args = (params && params.arguments) || {};
+  const tool = ACCOUNT_TOOL_MAP[name];
+  if (!connectorEnabled(deps.env)) {
+    return { status: 404, reply: err(id, -32602, "Unknown tool: " + name + ".") };
   }
-  if (req.method !== "POST") return res.status(405).json({ error: "Use POST." });
-
-  let body;
-  try { body = typeof req.body === "string" ? JSON.parse(req.body) : (req.body || {}); }
-  catch { return res.status(400).json(err(null, -32700, "Parse error.")); }
-
-  const headers = {};
-  for (const k of Object.keys(req.headers || {})) headers[k.toLowerCase()] = req.headers[k];
-
-  const messages = Array.isArray(body) ? body : [body];
-  const replies = [];
-  for (const m of messages) {
-    const r = await handleMessage(m, headers);
-    if (r) replies.push(r);
+  const cfg = deps.storageConfig();
+  if (!cfg.ok) return { status: 503, reply: err(id, -32603, "Connector storage is not connected yet.") };
+  const redis = deps.makeRedis(cfg);
+  const auth = String(headers["authorization"] || "");
+  const token = auth.toLowerCase().startsWith("bearer ") ? auth.slice(7).trim() : "";
+  const session = token ? await authenticate(redis, token, deps.now()) : null;
+  if (!session) {
+    return {
+      status: 401,
+      wwwAuthenticate: `Bearer resource_metadata="${ISSUER}/.well-known/oauth-protected-resource", scope="closeassist"`,
+      reply: err(id, -32001, "This tool needs a connected CloseAssist account. Connect the account in your MCP client (OAuth sign-in) and try again."),
+    };
   }
-  if (replies.length === 0) return res.status(202).end(); // notifications only
-  res.setHeader("Content-Type", "application/json");
-  return res.status(200).json(replies.length === 1 ? replies[0] : replies);
+  const allowed = await hitRateLimit(redis, "tools", session.account, { limit: 600, windowSeconds: 3600, now: deps.now() });
+  if (!allowed) return { status: 429, reply: err(id, -32002, "Rate limit reached for this account. Try again later.") };
+  try {
+    const text = await tool.run({
+      redis, account: session.account, env: deps.env, now: deps.now(),
+      today: dayOf(deps.now()), newId: deps.newId, startVideo: deps.startVideo,
+    }, args);
+    return { reply: ok(id, { content: [{ type: "text", text }] }) };
+  } catch (e) {
+    return { reply: err(id, -32603, e.message || "Tool failed.") };
+  }
 }
+
+export function createMcpHandler(deps = defaultMcpDeps()) {
+  return async function handler(req, res) {
+    const enabled = connectorEnabled(deps.env);
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    res.setHeader("Access-Control-Allow-Headers", enabled ? "Content-Type, x-anthropic-key, mcp-session-id, Authorization" : "Content-Type, x-anthropic-key, mcp-session-id");
+    res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS, GET");
+    if (req.method === "OPTIONS") return res.status(200).end();
+    if (req.method === "GET") {
+      // Plain-GET info for humans curling the endpoint.
+      const info = {
+        name: "closeassist",
+        version: "1.0.0",
+        transport: "mcp-streamable-http",
+        tools: TOOLS.map((t) => t.name),
+        note: "Connect with an MCP client. Drafting tools need an 'x-anthropic-key' header.",
+      };
+      if (enabled) {
+        info.tools = [...info.tools, ...ACCOUNT_TOOLS.map((t) => t.name)];
+        info.account_connector = { issuer: ISSUER, resource: "https://closeassist.app/api/mcp", sign_in: "OAuth 2.1 (PKCE) — see /.well-known/oauth-authorization-server" };
+        info.note = "Connect with an MCP client. Account tools need an OAuth-connected CloseAssist account; drafting tools need an 'x-anthropic-key' header.";
+      }
+      return res.status(200).json(info);
+    }
+    if (req.method !== "POST") return res.status(405).json({ error: "Use POST." });
+
+    let body;
+    try { body = typeof req.body === "string" ? JSON.parse(req.body) : (req.body || {}); }
+    catch { return res.status(400).json(err(null, -32700, "Parse error.")); }
+
+    const headers = {};
+    for (const k of Object.keys(req.headers || {})) headers[k.toLowerCase()] = req.headers[k];
+
+    const messages = Array.isArray(body) ? body : [body];
+    const replies = [];
+    let forcedStatus = 0;
+    for (const m of messages) {
+      if (m && m.method === "tools/call" && m.params && ACCOUNT_TOOL_MAP[m.params.name]) {
+        const r = await handleAccountCall(m, headers, deps);
+        if (r.status) forcedStatus = r.status;
+        if (r.wwwAuthenticate) res.setHeader("WWW-Authenticate", r.wwwAuthenticate);
+        if (r.reply) replies.push(r.reply);
+        continue;
+      }
+      const r = await handleMessage(m, headers, deps);
+      if (r) replies.push(r);
+    }
+    if (replies.length === 0) return res.status(202).end(); // notifications only
+    res.setHeader("Content-Type", "application/json");
+    return res.status(forcedStatus || 200).json(replies.length === 1 ? replies[0] : replies);
+  };
+}
+
+export default createMcpHandler();

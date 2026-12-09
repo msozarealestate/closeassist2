@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="robots" content="noindex" />
+<title>Connect your CloseAssist account</title>
+<style>
+  :root { --ink:#191423; --mut:#6f6880; --line:#e6e1f0; --violet:#6d28d9; --violet2:#7c3aed; --bg:#f6f4fb; --card:#fff; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; background:var(--bg); color:var(--ink); }
+  .wrap { max-width:520px; margin:0 auto; padding:28px 16px 60px; }
+  h1 { font-size:24px; margin:0 0 6px; }
+  .sub { color:var(--mut); font-size:14.5px; line-height:1.55; margin:0 0 18px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:20px; margin-bottom:16px; }
+  label { display:block; font-size:13px; font-weight:700; margin:14px 0 6px; }
+  input[type=email], input[type=password] { width:100%; padding:11px 12px; border:1px solid var(--line); border-radius:9px; font-size:15px; }
+  .btn { background:var(--violet); color:#fff; border:0; border-radius:9px; padding:12px 20px; font-size:15px; font-weight:800; cursor:pointer; }
+  .btn:hover { background:var(--violet2); }
+  .btn.ghost { background:#fff; color:var(--violet); border:1px solid var(--violet); }
+  .btn:disabled { opacity:.55; cursor:default; }
+  .msg { display:none; border-radius:9px; padding:10px 12px; font-size:13.5px; margin-top:14px; line-height:1.5; }
+  .msg.err { display:block; background:#fef2f2; color:#991b1b; border:1px solid #fecaca; }
+  .msg.info { display:block; background:#eff6ff; color:#1e40af; border:1px solid #bfdbfe; }
+  .scope { background:#faf8ff; border:1px solid var(--line); border-radius:10px; padding:12px 14px; font-size:14px; line-height:1.6; }
+  .hidden { display:none !important; }
+  .row { display:flex; gap:10px; margin-top:16px; flex-wrap:wrap; }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Connect your CloseAssist account</h1>
+    <p class="sub">An AI assistant app is asking to connect to your CloseAssist account. Log in with the same email and password you use in CloseAssist, then choose whether to allow access.</p>
+
+    <div id="badParams" class="card hidden">
+      <p class="sub" style="margin:0;">This connection link is incomplete or invalid. Start the connection again from your AI assistant app.</p>
+    </div>
+
+    <!-- Step 1: log in -->
+    <div id="loginCard" class="card hidden">
+      <h2 style="margin:0 0 4px; font-size:18px;">Log in</h2>
+      <p class="sub">Only active CloseAssist agent accounts can connect. If your account is still waiting for approval, finish that first in CloseAssist.</p>
+      <label for="liEmail">Email</label>
+      <input type="email" id="liEmail" autocomplete="email" />
+      <label for="liPass">Password</label>
+      <input type="password" id="liPass" autocomplete="current-password" />
+      <div class="row"><button class="btn" id="loginBtn">Log in</button></div>
+      <div class="msg" id="loginMsg"></div>
+    </div>
+
+    <!-- Step 2: consent -->
+    <div id="consentCard" class="card hidden">
+      <h2 style="margin:0 0 8px; font-size:18px;">Allow access?</h2>
+      <p class="sub"><b id="clientName">An AI assistant</b> will be able to, acting as you:</p>
+      <div class="scope">
+        • See your contract-to-close deals, deadlines, and checklists<br/>
+        • See your CRM contacts and follow-ups that are due<br/>
+        • Add notes and tasks to your contacts (it must ask you first)<br/>
+        • Start listing videos, which spend your credits (it must ask you first)<br/>
+        <br/>
+        It cannot see MLS listings, and it cannot connect as anyone else. You can disconnect it at any time from CloseAssist.
+      </div>
+      <div class="row">
+        <button class="btn" id="allowBtn">Allow access</button>
+        <button class="btn ghost" id="denyBtn">Cancel</button>
+      </div>
+      <div class="msg" id="consentMsg"></div>
+    </div>
+  </div>
+
+<script>
+  var APP_CLIENT = "closeassist-web";
+  var TOKEN_KEY = "closeassist-token";
+  var q = new URLSearchParams(location.search);
+  var OAUTH = {
+    client_id: q.get("client_id") || "",
+    redirect_uri: q.get("redirect_uri") || "",
+    state: q.get("state") || "",
+    code_challenge: q.get("code_challenge") || "",
+    code_challenge_method: q.get("code_challenge_method") || "",
+    scope: q.get("scope") || "closeassist",
+  };
+  function el(id) { return document.getElementById(id); }
+  function ls(k) { try { return localStorage.getItem(k) || ""; } catch (e) { return ""; } }
+  function lsSet(k, v) { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch (e) {} }
+  function showMsg(id, text, kind) { var m = el(id); m.textContent = text || ""; m.className = "msg" + (text ? " " + kind : ""); }
+
+  async function post(url, body, hdrs) {
+    var res = await fetch(url, { method: "POST", headers: hdrs || { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+    var j = {};
+    try { j = await res.json(); } catch (e) {}
+    return { status: res.status, j: j };
+  }
+  function appHeaders() { return { "Content-Type": "application/json", "x-app-token": ls(TOKEN_KEY), "x-app-client": APP_CLIENT }; }
+
+  async function doLogin() {
+    showMsg("loginMsg", "", "");
+    var out = await post("/api/accounts", { action: "login", email: el("liEmail").value.trim(), password: el("liPass").value }, { "Content-Type": "application/json", "x-app-client": APP_CLIENT });
+    if (out.status === 200 && out.j.token) {
+      lsSet(TOKEN_KEY, out.j.token);
+      showConsent();
+      return;
+    }
+    showMsg("loginMsg", out.j.error || "Could not log in.", out.j.code === "account_pending" ? "info" : "err");
+  }
+
+  async function showConsent() {
+    var out = await post("/api/oauth-authorize", { action: "client", client_id: OAUTH.client_id });
+    if (out.status === 200 && out.j.client_name) el("clientName").textContent = out.j.client_name;
+    el("loginCard").classList.add("hidden");
+    el("consentCard").classList.remove("hidden");
+  }
+
+  async function doAllow() {
+    showMsg("consentMsg", "", "");
+    var btn = el("allowBtn");
+    btn.disabled = true; btn.textContent = "Connecting…";
+    try {
+      var out = await post("/api/oauth-authorize", {
+        action: "approve",
+        client_id: OAUTH.client_id,
+        redirect_uri: OAUTH.redirect_uri,
+        code_challenge: OAUTH.code_challenge,
+        scope: OAUTH.scope,
+        state: OAUTH.state,
+      }, appHeaders());
+      if (out.status === 200 && out.j.redirect) { location.href = out.j.redirect; return; }
+      showMsg("consentMsg", out.j.error_description || out.j.error || "Could not connect. Please try again.", "err");
+    } finally {
+      btn.disabled = false; btn.textContent = "Allow access";
+    }
+  }
+
+  function doDeny() {
+    try {
+      var back = new URL(OAUTH.redirect_uri);
+      back.searchParams.set("error", "access_denied");
+      if (OAUTH.state) back.searchParams.set("state", OAUTH.state);
+      location.href = back.toString();
+    } catch (e) {
+      showMsg("consentMsg", "Connection cancelled. You can close this page.", "info");
+    }
+  }
+
+  el("loginBtn").addEventListener("click", doLogin);
+  el("allowBtn").addEventListener("click", doAllow);
+  el("denyBtn").addEventListener("click", doDeny);
+
+  if (!OAUTH.client_id || !OAUTH.redirect_uri || !OAUTH.code_challenge) {
+    el("badParams").classList.remove("hidden");
+  } else if (ls(TOKEN_KEY)) {
+    showConsent();
+  } else {
+    el("loginCard").classList.remove("hidden");
+  }
+</script>
+</body>
+</html>
