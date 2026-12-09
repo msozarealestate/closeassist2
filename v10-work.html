@@ -2301,6 +2301,8 @@ function SendToDotloop({ deal, side, inline }) {
   const [requiresTemplate, setRequiresTemplate] = useState(false);
   const [loopLink, setLoopLink] = useState("");
   const [choicesReady, setChoicesReady] = useState(false);
+  const [mlsAgentId, setMlsAgentId] = useP("dotloop.mlsAgent", "");
+  const [mlsLookupConfigured, setMlsLookupConfigured] = useState(false);
   const profileReq = useRef(0);
 
   const applyDotloopOptions = (opt, tx) => {
@@ -2314,6 +2316,8 @@ function SendToDotloop({ deal, side, inline }) {
     // Never preselect a template: the list is shown in Dotloop's own
     // order with Dotloop's own names, and the agent picks.
     setTemplateId("");
+    setMlsLookupConfigured(opt.mlsLookupConfigured === true);
+    if (opt.mlsAgentId && !mlsAgentId) setMlsAgentId(String(opt.mlsAgentId));
     if (opt.ok === false && opt.error) setErr(opt.error);
   };
 
@@ -2431,10 +2435,11 @@ function SendToDotloop({ deal, side, inline }) {
         clientRole: /buyer/i.test(side) ? "BUYER" : "SELLER",
         profileId: profileId || undefined,
         templateId: shownTemplate || undefined,
+        mlsAgentId: mlsAgentId.trim(),
       });
       if (r && r.configured === false) { setApiReady(false); setApiOn(false); setErr("Dotloop is not available."); return; }
       if (!r || r.ok === false) { setErr((r && r.error) || "Couldn't create the loop."); return; }
-      const extra = (r.detailSaved === false ? " Some deal fields still need a look in the loop." : "") + (r.phoneSaved === false ? " The phone number still needs to be added in the loop." : "");
+      const extra = (r.detailSaved === false ? " Some deal fields still need a look in the loop." : "") + (r.phoneSaved === false ? " The phone number still needs to be added in the loop." : "") + (r.mlsNote ? " " + r.mlsNote : "");
       setDone("Loop created in your dotloop." + extra);
       // Continue in the loop itself: open Dotloop's own link, and if the
       // browser blocks the new window, offer the same link as a button.
@@ -2477,12 +2482,18 @@ function SendToDotloop({ deal, side, inline }) {
             </Field>
           )}
           {apiOn && requiresTemplate && visibleTemplates.length === 0 && <p style={{ fontFamily: SAN, fontSize: 12.5, color: C.amberDeep, lineHeight: 1.5 }}>This Dotloop profile needs a loop template, and none came back.</p>}
+          {apiOn && (
+            <Field label="Your MLS agent id">
+              <input style={inputStyle} value={mlsAgentId} onChange={(e) => setMlsAgentId(e.target.value)} placeholder="The id your MLS gave you" />
+            </Field>
+          )}
           <Field label="Client name"><input style={inputStyle} value={clientName} onChange={(e) => setClientName(e.target.value)} placeholder="Client name" /></Field>
           <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
             <div style={{ flex: "1 1 150px" }}><Field label="Client email"><input style={inputStyle} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="client@email.com" /></Field></div>
             <div style={{ flex: "1 1 130px" }}><Field label="Client phone"><input style={inputStyle} value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="555-123-4567" /></Field></div>
           </div>
           <p style={{ fontFamily: SAN, fontSize: 12, color: C.faint, lineHeight: 1.5 }}>Address, MLS #, prices, earnest, and closing go with the loop — then tap <b>Autofill</b> on the contract in dotloop to pull them into the form fields.</p>
+          {apiOn && <p style={{ fontFamily: SAN, fontSize: 12, color: C.faint, lineHeight: 1.5 }}>Your MLS agent id is the id your MLS gave you, not the listing number. Dotloop looks up an MLS # only when it also has the MLS id used to search listings{mlsLookupConfigured ? "" : ", which is not set up yet"}.</p>}
           {apiOn && <p style={{ fontFamily: SAN, fontSize: 12, color: C.faint, lineHeight: 1.5 }}>The client's phone is saved on that person in Dotloop. Financing stays with the Zapier button — Dotloop's API has no field for it.</p>}
           {err && <p style={{ fontFamily: SAN, fontSize: 13, color: C.amberDeep }}>{err}</p>}
           {done && <p style={{ fontFamily: SAN, fontSize: 13, color: C.moss, fontWeight: 600 }}>{done}</p>}
