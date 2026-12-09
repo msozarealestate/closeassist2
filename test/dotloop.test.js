@@ -5,7 +5,7 @@ import { sign } from "../lib/auth.js";
 import { MemoryRedis, SECRET, mockReq, mockRes } from "./helpers.js";
 import {
   REDIRECT_URI, accountCanConnect, buildLoopIt, cleanPhone, dotloopReady, flagOn,
-  matchParticipant, open, pickProfile, publicProfiles, publicTemplates,
+  matchParticipant, open, parseAddress, pickProfile, publicProfiles, publicTemplates,
   resolveIndividualProfile, safeDotloopMessage, seal, signState, verifyState,
 } from "../lib/dotloop.js";
 import { connectionKey, loadConnection, saveConnection } from "../lib/dotloop-store.js";
@@ -197,7 +197,6 @@ test("loop payload maps the offer screen onto Loop-It fields", () => {
   assert.equal(buildLoopIt({ transactionType: "Lease", loopName: "Unit 4" }).body.transactionType, "LEASE_OFFER");
   assert.equal(buildLoopIt({ transactionType: "Purchase" }).error.includes("name"), true);
   assert.equal(buildLoopIt({ loopName: "X", transactionType: "Other" }).error.includes("transaction"), true);
-
   assert.equal(pickProfile(
     { data: { defaultProfileId: 9 } },
     [{ id: 9, type: "COMPANY" }, { id: 10, type: "INDIVIDUAL" }],
@@ -239,6 +238,82 @@ test("loop payload maps the offer screen onto Loop-It fields", () => {
     { id: 3, fullName: "Maya Chen", email: "maya@example.com", role: "BUYER" },
   ] }, { email: "maya@example.com", role: "BUYER" }), null);
 });
+
+test("parseAddress handles two-comma, one-comma, country suffix, and ZIP+4 forms", () => {
+  // The standard two-comma form that used to fail: city/state/zip came
+  // back blank and "Lake Avenue, Woodstock, IL 60098" landed in streetName.
+  assert.deepEqual(parseAddress("330 Lake Avenue, Woodstock, IL 60098"), {
+    streetNumber: "330", streetName: "Lake Avenue", city: "Woodstock", state: "IL", zip: "60098",
+  });
+  // The original one-comma form still parses.
+  assert.deepEqual(parseAddress("330 Lake Avenue, Woodstock IL 60098"), {
+    streetNumber: "330", streetName: "Lake Avenue", city: "Woodstock", state: "IL", zip: "60098",
+  });
+  // A trailing country is dropped, not parsed as part of the ZIP.
+  assert.deepEqual(parseAddress("330 Lake Avenue, Woodstock, IL 60098, USA"), {
+    streetNumber: "330", streetName: "Lake Avenue", city: "Woodstock", state: "IL", zip: "60098",
+  });
+  assert.deepEqual(parseAddress("330 Lake Avenue, Woodstock, IL 60098, US"), {
+    streetNumber: "330", streetName: "Lake Avenue", city: "Woodstock", state: "IL", zip: "60098",
+  });
+  // ZIP+4 survives in both comma forms.
+  assert.deepEqual(parseAddress("330 Lake Avenue, Woodstock, IL 60098-1234"), {
+    streetNumber: "330", streetName: "Lake Avenue", city: "Woodstock", state: "IL", zip: "60098-1234",
+  });
+  assert.deepEqual(parseAddress("123 Oak St, Naperville IL 60540-9876"), {
+    streetNumber: "123", streetName: "Oak St", city: "Naperville", state: "IL", zip: "60540-9876",
+  });
+});
+
+test("an MLS lookup keeps MRED's address fields off the detail PATCH; no lookup sends the parsed address", () => {
+  const searched = buildLoopIt({
+    loopName: "330 Lake",
+    transactionType: "Listing",
+    address: "330 Lake Avenue, Woodstock, IL 60098",
+    mls: "12810002",
+    mlsAgentId: "AGT-100",
+    mlsId: "789",
+  });
+  assert.equal(searched.mlsLookup, true);
+  // Only the MLS Number goes on the detail — no parsed street/city/state/
+  // zip and no Country, so the PATCH cannot overwrite the address fields
+  // Dotloop filled from MRED.
+  assert.deepEqual(searched.detail["Property Address"], { "MLS Number": "12810002" });
+  // The create body still carries the parsed address as before.
+  assert.equal(searched.body.streetName, "Lake Avenue");
+  assert.equal(searched.body.city, "Woodstock");
+
+  const plain = buildLoopIt({
+    loopName: "330 Lake",
+    transactionType: "Listing",
+    address: "330 Lake Avenue, Woodstock, IL 60098",
+    mls: "12810002",
+  });
+  assert.equal(plain.mlsLookup, false);
+  assert.deepEqual(plain.detail["Property Address"], {
+    "Street Number": "330",
+    "Street Name": "Lake Avenue",
+    City: "Woodstock",
+    "State/Prov": "IL",
+    "Zip/Postal Code": "60098",
+    "MLS Number": "12810002",
+    Country: "USA",
+  });
+});
+
+test("the offer screen syncs the Transaction type pill with the side and the picked template", () => {
+  const src = fs.readFileSync(new URL("../v10-work.html", import.meta.url), "utf8");
+  // Picking a template routes through the syncing chooser, not a bare
+  // setTemplateId, and the pill map covers the mappable template types.
+  assert.match(src, /onChange=\{\(e\) => chooseDotloopTemplate\(e\.target\.value\)\}/);
+  assert.match(src, /PURCHASE_OFFER: "Purchase"/);
+  assert.match(src, /LISTING_FOR_SALE: "Listing"/);
+  assert.match(src, /LEASE_OFFER: "Lease"/);
+  // On open, the pill is pulled back in line with the deal's side.
+  assert.match(src, /cur === "Listing" \? "Purchase" : cur/);
+  assert.match(src, /cur === "Purchase" \? "Listing" : cur/);
+});
+
 
 test("disabled: auth, callback, and status do not call Dotloop and do not crash", async () => {
   let called = 0;
