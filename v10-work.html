@@ -107,12 +107,18 @@ function bumpUsage() {
 }
 function capError() { return new Error("You've used your " + FREE_CAP + " free AI uses this month — connect your own Muse key for unlimited drafts (tap \u2728 Muse below)."); }
 // Best-effort split of "123 Oak St, Naperville IL 60540" for dotloop Autofill.
+// Also handles the standard two-comma form "330 Lake Avenue, Woodstock,
+// IL 60098", ZIP+4, and a trailing ", US" / ", USA" (same rules as
+// lib/dotloop.js parseAddress).
 function parseAddress(a) {
   const out = { street: "", city: "", state: "", zip: "" };
   if (!a) return out;
-  const m = String(a).match(/^(.*?),\s*([^,]+?)\s+([A-Za-z]{2})\s*(\d{5}(-\d{4})?)?\s*$/);
+  const s = String(a).trim().replace(/,\s*(?:US|USA)\s*$/i, "");
+  const m =
+    s.match(/^(.*?),\s*([^,]+?),\s*([A-Za-z]{2})\s*(\d{5}(?:-\d{4})?)?\s*$/) ||
+    s.match(/^(.*?),\s*([^,]+?)\s+([A-Za-z]{2})\s*(\d{5}(?:-\d{4})?)?\s*$/);
   if (m) { out.street = m[1].trim(); out.city = m[2].trim(); out.state = m[3].toUpperCase(); out.zip = m[4] || ""; return out; }
-  out.street = String(a).trim();
+  out.street = s;
   return out;
 }
 // Draft language: "en" or "es". Stored on-device; "es" appends a Spanish instruction to AI prompts.
@@ -2328,6 +2334,10 @@ function SendToDotloop({ deal, side, inline }) {
       setChoicesReady(false);
       if (!loopName && deal.address) setLoopName(deal.address);
       const isBuyerSide = /buyer/i.test(side);
+      // The type pill persists across deals: if it still shows the other
+      // side's type (Listing on a buyer deal, Purchase on a seller deal),
+      // pull it back in line with this deal's side. Lease is left alone.
+      setTxType((cur) => (isBuyerSide ? (cur === "Listing" ? "Purchase" : cur) : (cur === "Purchase" ? "Listing" : cur)));
       const n = isBuyerSide ? deal.buyers : deal.sellers;
       if (n && !clientName) setClientName(n);
       dotloopStatus().then(async (st) => {
@@ -2363,6 +2373,18 @@ function SendToDotloop({ deal, side, inline }) {
       setTemplateId("");
       if (opt.ok === false && opt.error) setErr(opt.error);
     } catch (e) { if (profileReq.current === n) setErr(e.message || "Couldn't load Dotloop templates."); }
+  };
+
+  // Picking a template also pulls the Transaction type pill in line with
+  // the template's own type, so a Buying template never creates a Listing
+  // loop (or the reverse) by mistake. Template types with no pill (Other)
+  // leave the pill where it is.
+  const TEMPLATE_TX_PILL = { PURCHASE_OFFER: "Purchase", LISTING_FOR_SALE: "Listing", LEASE_OFFER: "Lease", LISTING_FOR_LEASE: "Lease" };
+  const chooseDotloopTemplate = (id) => {
+    setTemplateId(id);
+    const t = templates.find((x) => String(x.id) === String(id));
+    const pill = t ? TEMPLATE_TX_PILL[t.transactionType] : "";
+    if (pill) setTxType(pill);
   };
 
   const saveHook = () => {
@@ -2475,7 +2497,7 @@ function SendToDotloop({ deal, side, inline }) {
           )}
           {apiOn && (visibleTemplates.length > 0 || requiresTemplate) && (
             <Field label="Loop template">
-              <select style={inputStyle} value={shownTemplate} onChange={(e) => setTemplateId(e.target.value)}>
+              <select style={inputStyle} value={shownTemplate} onChange={(e) => chooseDotloopTemplate(e.target.value)}>
                 <option value="">Pick a loop template</option>
                 {visibleTemplates.map((t) => <option key={String(t.id)} value={String(t.id)}>{t.name || ("Template " + t.id)}</option>)}
               </select>
