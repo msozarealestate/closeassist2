@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Character Sheet — your reusable on-screen character</title>
+<style>
+  :root { --ink:#1c1430; --violet:#7c3aed; --deep:#1b1035; --amber:#fbbf24; --mut:#6b6480; --line:#e4e0f0; --bg:#f7f5fc; --card:#fff; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; color:var(--ink); background:var(--bg); }
+  .hero { background:linear-gradient(135deg,#1b1035 0%,#3b1470 55%,#7c3aed 100%); color:#fff; padding:30px 20px 26px; }
+  .hero h1 { margin:0 0 8px; font-size:30px; line-height:1.1; font-weight:900; }
+  .hero h1 span { color:var(--amber); }
+  .hero p { margin:0; opacity:.92; font-size:14.5px; line-height:1.5; max-width:520px; }
+  .wrap { max-width:640px; margin:0 auto; padding:18px 16px 40px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:18px; margin-top:14px; }
+  .card h2 { margin:0 0 6px; font-size:17px; }
+  .card p.hint { margin:0 0 12px; color:var(--mut); font-size:13px; line-height:1.5; }
+  label { display:block; font-size:13px; font-weight:700; margin:12px 0 5px; }
+  label .req { color:#b91c1c; }
+  label .opt { color:var(--mut); font-weight:600; }
+  input[type=text], input[type=email], input[type=password] { width:100%; padding:11px 12px; border:1px solid var(--line); border-radius:10px; font-size:14.5px; background:#fff; color:var(--ink); }
+  input[type=file] { width:100%; font-size:13.5px; padding:9px 0; }
+  .btn { display:inline-block; border:0; cursor:pointer; background:var(--amber); color:#1b1035; font-weight:800; font-size:14.5px; padding:12px 20px; border-radius:999px; }
+  .btn:disabled { opacity:.55; cursor:default; }
+  .btn.ghost { background:transparent; border:1.5px solid var(--violet); color:var(--violet); }
+  .msg { font-size:13.5px; line-height:1.5; margin-top:12px; padding:11px 13px; border-radius:10px; display:none; }
+  .msg.err { display:block; background:#fef2f2; color:#991b1b; border:1px solid #fecaca; }
+  .msg.ok { display:block; background:#f0fdf4; color:#166534; border:1px solid #bbf7d0; }
+  .msg.info { display:block; background:#eff6ff; color:#1e40af; border:1px solid #bfdbfe; }
+  .consent { display:flex; gap:10px; align-items:flex-start; background:#faf8ff; border:1px solid var(--line); border-radius:12px; padding:13px; margin-top:16px; }
+  .consent input { width:19px; height:19px; margin-top:1px; flex:none; }
+  .consent span { font-size:13.5px; line-height:1.5; font-weight:600; }
+  .bar { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; }
+  .pill { font-size:12.5px; font-weight:700; background:#f3efff; color:var(--violet); border-radius:999px; padding:5px 11px; }
+  .grid { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:6px; }
+  .sheet { border:1px solid var(--line); border-radius:14px; overflow:hidden; background:#fff; }
+  .sheet img { width:100%; display:block; aspect-ratio:16/9; object-fit:cover; background:#808080; }
+  .sheet .meta { padding:10px 12px; display:flex; justify-content:space-between; align-items:center; gap:8px; }
+  .sheet .meta b { font-size:13.5px; }
+  .sheet a.dl { font-size:13px; font-weight:800; color:var(--violet); text-decoration:none; }
+  .hidden { display:none !important; }
+  .small { font-size:12.5px; color:var(--mut); line-height:1.5; }
+</style>
+</head>
+<body>
+  <div class="hero">
+    <h1>Your character sheet.<br/><span>One sheet, every video.</span></h1>
+    <p>Send a few photos of a person and get one studio sheet — front, back, and face close-up on plain grey — that becomes their reusable on-screen character.</p>
+  </div>
+
+  <div class="wrap">
+    <!-- Signed-out: account forms -->
+    <div id="authCard" class="card">
+      <h2>Log in</h2>
+      <p class="hint">Use your account email and password. New here? Sign up below — new accounts are reviewed by the owner before they can log in, so sign-up is not instant.</p>
+      <label for="liEmail">Email</label>
+      <input type="email" id="liEmail" autocomplete="email" />
+      <label for="liPass">Password</label>
+      <input type="password" id="liPass" autocomplete="current-password" />
+      <div style="margin-top:14px;"><button class="btn" id="loginBtn">Log in</button></div>
+      <div class="msg" id="loginMsg"></div>
+      <hr style="border:0; border-top:1px solid var(--line); margin:20px 0 4px;" />
+      <h2 style="margin-top:10px;">Sign up</h2>
+      <label for="suName">Your name</label>
+      <input type="text" id="suName" autocomplete="name" />
+      <label for="suEmail">Email</label>
+      <input type="email" id="suEmail" autocomplete="email" />
+      <label for="suPass">Password</label>
+      <input type="password" id="suPass" autocomplete="new-password" />
+      <div style="margin-top:14px;"><button class="btn ghost" id="signupBtn">Sign up</button></div>
+      <div class="msg" id="signupMsg"></div>
+    </div>
+
+    <!-- Signed-in: maker -->
+    <div id="appCard" class="hidden">
+      <div class="card">
+        <div class="bar">
+          <h2 style="margin:0;">Make a character sheet</h2>
+          <span class="pill" id="balancePill">…</span>
+        </div>
+        <p class="hint" id="priceHint">Your first sheet is free. Each sheet after that is 0.5 credit.</p>
+
+        <label for="fFront">Front full-body photo — head to shoes <span class="req">* required</span></label>
+        <input type="file" id="fFront" accept="image/jpeg,image/png,image/webp" />
+        <label for="fFace">Face close-up — clear, looking at the camera <span class="req">* required</span></label>
+        <input type="file" id="fFace" accept="image/jpeg,image/png,image/webp" />
+        <label for="fLeft">Left profile <span class="opt">(optional — helps the likeness)</span></label>
+        <input type="file" id="fLeft" accept="image/jpeg,image/png,image/webp" />
+        <label for="fRight">Right profile <span class="opt">(optional)</span></label>
+        <input type="file" id="fRight" accept="image/jpeg,image/png,image/webp" />
+        <label for="fOutfit">Separate outfit photo <span class="opt">(optional — a full-body photo in the outfit, if it differs from the front photo)</span></label>
+        <input type="file" id="fOutfit" accept="image/jpeg,image/png,image/webp" />
+        <label for="outfitLabel">Outfit name</label>
+        <input type="text" id="outfitLabel" placeholder="e.g. Navy blazer" maxlength="60" />
+        <p class="small">Sheets are saved one per outfit, so you can keep a sheet for each look.</p>
+
+        <div class="consent">
+          <input type="checkbox" id="consentBox" />
+          <span>The person in these photos agreed to have an AI likeness made of them, and the sheet keeps them exactly as they appear. <span class="req">* required</span></span>
+        </div>
+
+        <div style="margin-top:16px;"><button class="btn" id="makeBtn">Make my sheet</button></div>
+        <div class="msg" id="makeMsg"></div>
+      </div>
+
+      <div class="card">
+        <div class="bar">
+          <h2 style="margin:0;">My sheets</h2>
+          <button class="btn ghost" id="logoutBtn" style="padding:8px 14px; font-size:13px;">Log out</button>
+        </div>
+        <div class="grid" id="gallery"></div>
+        <p class="small" id="galleryEmpty">No sheets yet — your finished sheets will appear here, ready to download.</p>
+      </div>
+    </div>
+  </div>
+
+<script>
+  var TOKEN_KEY = "closeassist-token";
+  var APP_CLIENT = "closeassist-web";
+  function ls(k) { try { return localStorage.getItem(k) || ""; } catch (e) { return ""; } }
+  function lsSet(k, v) { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch (e) {} }
+  function token() { return ls(TOKEN_KEY); }
+  function headers() { return { "Content-Type": "application/json", "x-app-token": token(), "x-app-client": APP_CLIENT }; }
+  function el(id) { return document.getElementById(id); }
+  function showMsg(id, text, kind) { var m = el(id); m.textContent = text || ""; m.className = "msg" + (text ? " " + kind : ""); }
+
+  async function post(url, body, hdrs) {
+    var res = await fetch(url, { method: "POST", headers: hdrs || headers(), body: JSON.stringify(body || {}) });
+    var j = {};
+    try { j = await res.json(); } catch (e) {}
+    return { status: res.status, j: j };
+  }
+
+  function readFile(input) {
+    return new Promise(function (resolve) {
+      var f = input.files && input.files[0];
+      if (!f) return resolve(null);
+      var r = new FileReader();
+      r.onload = function () { resolve({ data: String(r.result || "") }); };
+      r.onerror = function () { resolve(null); };
+      r.readAsDataURL(f);
+    });
+  }
+
+  async function doLogin() {
+    showMsg("loginMsg", "", "");
+    var out = await post("/api/accounts", { action: "login", email: el("liEmail").value.trim(), password: el("liPass").value }, { "Content-Type": "application/json", "x-app-client": APP_CLIENT });
+    if (out.status === 200 && out.j.token) {
+      lsSet(TOKEN_KEY, out.j.token);
+      enterApp();
+      return;
+    }
+    showMsg("loginMsg", out.j.error || "Could not log in.", out.j.code === "account_pending" ? "info" : "err");
+  }
+
+  async function doSignup() {
+    showMsg("signupMsg", "", "");
+    var out = await post("/api/accounts", { action: "signup", name: el("suName").value.trim(), email: el("suEmail").value.trim(), password: el("suPass").value }, { "Content-Type": "application/json", "x-app-client": APP_CLIENT });
+    if (out.status === 200 && out.j.status === "pending") {
+      showMsg("signupMsg", "Thanks — your account was created and is waiting for the owner's approval. You'll be able to log in as soon as it's approved.", "info");
+      return;
+    }
+    showMsg("signupMsg", out.j.error || "Could not sign up.", "err");
+  }
+
+  async function refreshGallery() {
+    var out = await post("/api/character-sheet", { action: "list" });
+    if (out.status === 401) { lsSet(TOKEN_KEY, ""); showAuth(); return; }
+    if (out.status !== 200) { showMsg("makeMsg", out.j.error || "Could not load your sheets.", "err"); return; }
+    el("balancePill").textContent = "Balance: " + out.j.balanceCredits + " credits";
+    el("priceHint").textContent = out.j.freeSheetAvailable
+      ? "Your first sheet is free. Each sheet after that is 0.5 credit."
+      : "Each new sheet is 0.5 credit. Your free first sheet has been used.";
+    var g = el("gallery");
+    g.innerHTML = "";
+    (out.j.sheets || []).forEach(function (sh) {
+      var d = document.createElement("div");
+      d.className = "sheet";
+      var img = document.createElement("img");
+      img.src = sh.url; img.alt = sh.outfit || "Character sheet";
+      var meta = document.createElement("div");
+      meta.className = "meta";
+      var b = document.createElement("b");
+      b.textContent = sh.outfit || "Sheet";
+      var a = document.createElement("a");
+      a.className = "dl"; a.href = sh.url; a.textContent = "Download"; a.setAttribute("download", "");
+      meta.appendChild(b); meta.appendChild(a);
+      d.appendChild(img); d.appendChild(meta);
+      g.appendChild(d);
+    });
+    el("galleryEmpty").style.display = (out.j.sheets || []).length ? "none" : "block";
+  }
+
+  async function doMake() {
+    showMsg("makeMsg", "", "");
+    if (!el("consentBox").checked) {
+      showMsg("makeMsg", "Please tick the consent box first — a sheet can only be made with the person's agreement.", "err");
+      return;
+    }
+    var btn = el("makeBtn");
+    btn.disabled = true; btn.textContent = "Making your sheet…";
+    try {
+      var photos = {};
+      var front = await readFile(el("fFront")); if (front) photos.front = front;
+      var face = await readFile(el("fFace")); if (face) photos.face = face;
+      var left = await readFile(el("fLeft")); if (left) photos.leftProfile = left;
+      var right = await readFile(el("fRight")); if (right) photos.rightProfile = right;
+      var outfit = await readFile(el("fOutfit")); if (outfit) photos.outfit = outfit;
+      var out = await post("/api/character-sheet", {
+        action: "create",
+        consent: el("consentBox").checked,
+        outfitLabel: el("outfitLabel").value.trim(),
+        photos: photos,
+      });
+      if (out.status === 200 && out.j.ok) {
+        showMsg("makeMsg", out.j.free ? "Done — that was your free first sheet." : "Done — 0.5 credit used. Your sheet is in the gallery below.", "ok");
+        await refreshGallery();
+      } else {
+        showMsg("makeMsg", out.j.error || "The sheet could not be made. Nothing was charged.", "err");
+      }
+    } finally {
+      btn.disabled = false; btn.textContent = "Make my sheet";
+    }
+  }
+
+  function showAuth() { el("authCard").classList.remove("hidden"); el("appCard").classList.add("hidden"); }
+  function enterApp() { el("authCard").classList.add("hidden"); el("appCard").classList.remove("hidden"); refreshGallery(); }
+
+  el("loginBtn").addEventListener("click", doLogin);
+  el("signupBtn").addEventListener("click", doSignup);
+  el("makeBtn").addEventListener("click", doMake);
+  el("logoutBtn").addEventListener("click", function () { lsSet(TOKEN_KEY, ""); showAuth(); });
+  if (token()) enterApp(); else showAuth();
+</script>
+</body>
+</html>
