@@ -41,6 +41,37 @@
     {
       "source": "/homes/:agent/:listing",
       "destination": "/api/idx?view=page&agent=:agent&listing=:listing"
+    },
+    {
+      "source": "/.well-known/oauth-protected-resource/api/mcp-account",
+      "destination": "/api/oauth-metadata?doc=protected-resource"
+    },
+    {
+      "source": "/.well-known/oauth-protected-resource",
+      "destination": "/api/oauth-metadata?doc=protected-resource"
+    },
+    {
+      "source": "/.well-known/oauth-authorization-server",
+      "destination": "/api/oauth-metadata?doc=auth-server"
+    },
+    {
+      "source": "/.well-known/openid-configuration",
+      "destination": "/api/oauth-metadata?doc=openid"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/oauth-authorize.html",
+      "headers": [
+        {
+          "key": "X-Frame-Options",
+          "value": "DENY"
+        },
+        {
+          "key": "Content-Security-Policy",
+          "value": "frame-ancestors 'none'"
+        }
+      ]
     }
   ]
 }
