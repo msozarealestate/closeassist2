@@ -4,7 +4,7 @@ import { createMlsClient, startBackfill, backfillRun, getBackfillState, getSyncS
 import { PresentRedis } from "./present-helpers.js";
 
 const filterOf = (url) => decodeURIComponent(new URL(url).searchParams.get("$filter"));
-const rec = (k, over = {}) => ({ ListingKey: k, ListingId: `MRD${k}`, StandardStatus: "Active", PropertyType: "Residential", ListPrice: 305000, LivingArea: 1800, BedroomsTotal: 3, BathroomsFull: 2, BathroomsHalf: 0, PostalCode: "60638", UnparsedAddress: `${k} Main St`, ModificationTimestamp: `2026-11-0${k}T00:00:00.000Z`, MlgCanView: true, MlgCanUse: ["IDX"], ...over });
+const rec = (k, over = {}) => ({ ListingKey: k, ListingId: `MRD${k}`, StandardStatus: "Active", PropertyType: "Residential", ListPrice: 305000, LivingArea: 1800, BedroomsTotal: 3, BathroomsFull: 2, BathroomsHalf: 0, PostalCode: "60638", UnparsedAddress: `${k} Main St`, ModificationTimestamp: `2026-11-0${k}T00:00:00.000Z`, MlgCanView: true, MlgCanUse: ["IDX"], ListOfficeName: "Test Office", ...over });
 function fakeFetch(pages) {
   const calls = [];
   const fn = async (url, opts) => {
@@ -82,4 +82,45 @@ test("startBackfill clamps days and resets state", async () => {
   assert.equal(st.days, 400);
   const st2 = await startBackfill(r, { days: 0, now: () => NOW });
   assert.equal(st2.days, 180); // falsy -> default
+});
+
+import { applyRecords, rebuildIdxIndex, IDX_SET } from "../lib/mls-grid.js";
+import { readDisplayable } from "../lib/idx-public.js";
+
+test("displayable index: applyRecords indexes Active IDX listings, drops on status change/delete", async () => {
+  const r = new PresentRedis();
+  await applyRecords(r, [
+    rec("1"), // Active 60638, IDX -> indexed
+    rec("2", { StandardStatus: "Closed" }), // not displayable
+    rec("3", { PostalCode: "60098", MlgCanUse: ["VOW"] }), // no IDX permission
+  ], ["60098"], ["606"]);
+  assert.deepEqual(await r.smembers(IDX_SET), ["1"]);
+  // Status change to Closed removes it from the index.
+  await applyRecords(r, [rec("1", { StandardStatus: "Closed", ModificationTimestamp: "2026-11-09T00:00:00.000Z" })], ["60098"], ["606"]);
+  assert.deepEqual(await r.smembers(IDX_SET), []);
+  // Back to Active, then MlgCanView false delete also clears the index.
+  await applyRecords(r, [rec("1", { ModificationTimestamp: "2026-11-10T00:00:00.000Z" })], ["60098"], ["606"]);
+  assert.deepEqual(await r.smembers(IDX_SET), ["1"]);
+  await applyRecords(r, [rec("1", { MlgCanView: false, ModificationTimestamp: "2026-11-11T00:00:00.000Z" })], ["60098"], ["606"]);
+  assert.deepEqual(await r.smembers(IDX_SET), []);
+});
+
+test("rebuildIdxIndex seeds from replica; readDisplayable sees later ZIP prefixes", async () => {
+  const r = new PresentRedis();
+  // Simulate pre-index records written straight into ZIP sets, many 600xx
+  // non-displayable records ahead of one Chicago Active in sorted order.
+  for (let i = 0; i < 50; i++) {
+    const k = `s${i}`;
+    await r.set(`mls:l:${k}`, JSON.stringify({ source: "mls", listingId: `MRD${k}`, rawStatus: "Closed", canUse: ["IDX"], officeName: "Office", zip: "60098", city: "Woodstock", address: "1 Main St", modified: "2026-11-01T00:00:00.000Z" }));
+    await r.sadd("mls:zip:60098", k);
+  }
+  await r.set("mls:l:chi1", JSON.stringify({ source: "mls", listingId: "MRDchi1", rawStatus: "Active", canUse: ["IDX"], officeName: "Office", zip: "60638", city: "Chicago", address: "2 Main St", listPrice: 300000, modified: "2026-11-02T00:00:00.000Z" }));
+  await r.sadd("mls:zip:60638", "chi1");
+  await r.sadd("mls:zips", "60098"); await r.sadd("mls:zips", "60638");
+  const out = await rebuildIdxIndex(r, ["60098", "60638"]);
+  assert.equal(out.scanned, 51);
+  assert.equal(out.indexed, 1);
+  const recs = await readDisplayable(r, ["60098", "60638"]);
+  assert.equal(recs.length, 1);
+  assert.equal(recs[0].c.zip, "60638");
 });

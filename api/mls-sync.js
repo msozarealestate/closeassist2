@@ -9,7 +9,7 @@
 // Catch-up (initial import, or cursor > 2 days behind): 80 pages, $top 2000,
 // 270s budget. Once caught up: 12 pages. 80 req/hour and 1,920/day is about
 // 13% of our hourly cap and 5.5% of our daily cap.
-import { MLS_NOT_CONFIGURED, MlsError, syncRun, getSyncState, describeDrops, isCatchingUp, expandSyncZips, storeComp, getBackfillState, startBackfill, backfillRun, BACKFILL_DEFAULT_DAYS } from "../lib/mls-grid.js";
+import { MLS_NOT_CONFIGURED, MlsError, syncRun, getSyncState, describeDrops, isCatchingUp, expandSyncZips, storeComp, getBackfillState, startBackfill, backfillRun, BACKFILL_DEFAULT_DAYS, IDX_SET, rebuildIdxIndex } from "../lib/mls-grid.js";
 import { PRESENT_NOT_CONFIGURED } from "../lib/present-redis.js";
 import { setCors, gate, readBody, defaultDeps } from "../lib/present-http.js";
 import { idxPhotoSyncEnabled, idxMapEnabled, readDisplayable } from "../lib/idx-public.js";
@@ -141,6 +141,7 @@ export function createMlsSyncHandler(deps) {
           startDays: m.startDays, catchupAfter: m.catchupAfter || null,
           catchingUp: isCatchingUp(state),
           backfill: await getBackfillState(redis),
+          idxIndex: (await redis.smembers(IDX_SET)).length,
         });
       }
       // Owner-only: start the import over (keeps the records we have and
@@ -152,6 +153,13 @@ export function createMlsSyncHandler(deps) {
         return res.status(200).json({ ok: true, phase: "initial" });
       }
       const client = deps.makeMlsClient(m, redis);
+      // Owner-only: reseed the public-IDX displayable index from the replica
+      // (no MLS Grid calls). Needed once for records loaded before the
+      // index existed; applyRecords keeps it current after that.
+      if (body.action === "idxindex") {
+        const zips = await expandSyncZips(redis, m.zips, m.zipPrefixes || []);
+        return res.status(200).json({ idxIndex: await rebuildIdxIndex(redis, zips) });
+      }
       // Owner-only: targeted backfill — replay a bounded modification window
       // to load areas the initial import missed (replication alone never
       // delivers unmodified existing listings). Starts fresh unless
@@ -195,6 +203,12 @@ export function createMlsSyncHandler(deps) {
       // An active backfill rides the cron after the normal replication pass
       // (which stays first so freshness never waits on the backfill).
       let backfill = null;
+      if (isCron && !(await redis.smembers(IDX_SET)).length) {
+        // Index not seeded yet (records predate it): rebuild from the
+        // replica so the public search can see every synced area.
+        try { await rebuildIdxIndex(redis, await expandSyncZips(redis, m.zips, m.zipPrefixes || [])); }
+        catch (err) { console.error("mls-idx-index", err && err.message); }
+      }
       if (isCron) {
         const bf = await getBackfillState(redis);
         if (bf && bf.active) {
