@@ -9,7 +9,7 @@
 // Catch-up (initial import, or cursor > 2 days behind): 80 pages, $top 2000,
 // 270s budget. Once caught up: 12 pages. 80 req/hour and 1,920/day is about
 // 13% of our hourly cap and 5.5% of our daily cap.
-import { MLS_NOT_CONFIGURED, MlsError, syncRun, getSyncState, describeDrops, isCatchingUp, expandSyncZips, storeComp, getBackfillState, startBackfill, backfillRun, BACKFILL_DEFAULT_DAYS, IDX_SET, rebuildIdxIndex } from "../lib/mls-grid.js";
+import { MLS_NOT_CONFIGURED, MlsError, syncRun, getSyncState, describeDrops, isCatchingUp, expandSyncZips, storeComp, getBackfillState, startBackfill, backfillRun, BACKFILL_DEFAULT_DAYS, IDX_SET, IDX_SEEDED_KEY, rebuildIdxIndex } from "../lib/mls-grid.js";
 import { PRESENT_NOT_CONFIGURED } from "../lib/present-redis.js";
 import { setCors, gate, readBody, defaultDeps } from "../lib/present-http.js";
 import { idxPhotoSyncEnabled, idxMapEnabled, readDisplayable } from "../lib/idx-public.js";
@@ -173,7 +173,7 @@ export function createMlsSyncHandler(deps) {
         if (body.startOnly) return res.status(200).json({ backfill: bf, started: true });
         const out = await backfillRun({
           client, redis, zips: m.zips, zipPrefixes: m.zipPrefixes || [],
-          pages: CATCHUP_PAGES, budgetMs: CATCHUP_BUDGET_MS, top: CATCHUP_TOP, now: deps.now,
+          pages: CATCHUP_PAGES, budgetMs: 120000, top: CATCHUP_TOP, now: deps.now,
         });
         return res.status(200).json({ backfill: out ? out.state : bf, fetched: out ? out.fetched : 0, kept: out ? out.kept : 0, removed: out ? out.removed : 0 });
       }
@@ -203,9 +203,10 @@ export function createMlsSyncHandler(deps) {
       // An active backfill rides the cron after the normal replication pass
       // (which stays first so freshness never waits on the backfill).
       let backfill = null;
-      if (isCron && !(await redis.smembers(IDX_SET)).length) {
-        // Index not seeded yet (records predate it): rebuild from the
-        // replica so the public search can see every synced area.
+      if (isCron && !(await redis.get(IDX_SEEDED_KEY))) {
+        // Index not seeded yet (records predate it, or an earlier seed
+        // only partially landed): rebuild from the replica so the public
+        // search can see every synced area. Flag set only on completion.
         try { await rebuildIdxIndex(redis, await expandSyncZips(redis, m.zips, m.zipPrefixes || [])); }
         catch (err) { console.error("mls-idx-index", err && err.message); }
       }
@@ -215,7 +216,7 @@ export function createMlsSyncHandler(deps) {
           try {
             backfill = await backfillRun({
               client, redis, zips: m.zips, zipPrefixes: m.zipPrefixes || [],
-              pages: CATCHUP_PAGES, budgetMs: 200000, top: CATCHUP_TOP, now: deps.now,
+              pages: CATCHUP_PAGES, budgetMs: 120000, top: CATCHUP_TOP, now: deps.now,
             });
           } catch (err) { console.error("mls-backfill", err && err.message); backfill = { error: (err && err.code) || "error" }; }
         }

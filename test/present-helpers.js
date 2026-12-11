@@ -11,8 +11,8 @@ export class PresentRedis extends MemoryRedis {
   async mset(pairs) { for (const [k, v] of pairs) this.kv.set(k, String(v)); return "OK"; }
   async mget(keys) { return keys.map((k) => (this.kv.has(k) ? this.kv.get(k) : null)); }
   _s(k) { if (!this.sets.has(k)) this.sets.set(k, new Set()); return this.sets.get(k); }
-  async sadd(k, m) { this._s(k).add(m); return 1; }
-  async srem(k, m) { return this._s(k).delete(m) ? 1 : 0; }
+  async sadd(k, ...ms) { let n = 0; for (const m of ms) { if (!this._s(k).has(m)) n++; this._s(k).add(m); } return n; }
+  async srem(k, ...ms) { let n = 0; for (const m of ms) if (this._s(k).delete(m)) n++; return n; }
   async smembers(k) { return [...this._s(k)]; }
   async del(k) { this.kv.delete(k); if (this._lists) this._lists.delete(k); this.sets.delete(k); return 1; }
 }
