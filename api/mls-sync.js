@@ -9,7 +9,7 @@
 // Catch-up (initial import, or cursor > 2 days behind): 80 pages, $top 2000,
 // 270s budget. Once caught up: 12 pages. 80 req/hour and 1,920/day is about
 // 13% of our hourly cap and 5.5% of our daily cap.
-import { MLS_NOT_CONFIGURED, MlsError, syncRun, getSyncState, describeDrops, isCatchingUp, expandSyncZips, storeComp } from "../lib/mls-grid.js";
+import { MLS_NOT_CONFIGURED, MlsError, syncRun, getSyncState, describeDrops, isCatchingUp, expandSyncZips, storeComp, getBackfillState, startBackfill, backfillRun, BACKFILL_DEFAULT_DAYS } from "../lib/mls-grid.js";
 import { PRESENT_NOT_CONFIGURED } from "../lib/present-redis.js";
 import { setCors, gate, readBody, defaultDeps } from "../lib/present-http.js";
 import { idxPhotoSyncEnabled, idxMapEnabled, readDisplayable } from "../lib/idx-public.js";
@@ -140,6 +140,7 @@ export function createMlsSyncHandler(deps) {
           state, zips: m.zips, zipPrefixes: m.zipPrefixes || [],
           startDays: m.startDays, catchupAfter: m.catchupAfter || null,
           catchingUp: isCatchingUp(state),
+          backfill: await getBackfillState(redis),
         });
       }
       // Owner-only: start the import over (keeps the records we have and
@@ -151,6 +152,22 @@ export function createMlsSyncHandler(deps) {
         return res.status(200).json({ ok: true, phase: "initial" });
       }
       const client = deps.makeMlsClient(m, redis);
+      // Owner-only: targeted backfill — replay a bounded modification window
+      // to load areas the initial import missed (replication alone never
+      // delivers unmodified existing listings). Starts fresh unless
+      // {continue:true} resumes the active one; the hourly cron keeps
+      // running it until done. Never touches the replication cursor.
+      if (body.action === "backfill") {
+        let bf = await getBackfillState(redis);
+        if (!body.continue || !bf || !bf.active) {
+          bf = await startBackfill(redis, { days: body.days || BACKFILL_DEFAULT_DAYS, now: deps.now });
+        }
+        const out = await backfillRun({
+          client, redis, zips: m.zips, zipPrefixes: m.zipPrefixes || [],
+          pages: CATCHUP_PAGES, budgetMs: CATCHUP_BUDGET_MS, top: CATCHUP_TOP, now: deps.now,
+        });
+        return res.status(200).json({ backfill: out ? out.state : bf, fetched: out ? out.fetched : 0, kept: out ? out.kept : 0, removed: out ? out.removed : 0 });
+      }
       if (body.action === "photos") {
         const photos = await runPhotos(deps, { client, redis, zips: await expandSyncZips(redis, m.zips, m.zipPrefixes || []), maxListings: MANUAL_PHOTO_LISTINGS });
         return res.status(200).json({ photos: photos || { skipped: "idx_photo_sync_off" } });
@@ -174,11 +191,25 @@ export function createMlsSyncHandler(deps) {
         initialSinceDays: m.startDays, catchupAfter: m.catchupAfter || null,
         ...runOpts,
       });
+      // An active backfill rides the cron after the normal replication pass
+      // (which stays first so freshness never waits on the backfill).
+      let backfill = null;
+      if (isCron) {
+        const bf = await getBackfillState(redis);
+        if (bf && bf.active) {
+          try {
+            backfill = await backfillRun({
+              client, redis, zips: m.zips, zipPrefixes: m.zipPrefixes || [],
+              pages: CATCHUP_PAGES, budgetMs: 200000, top: CATCHUP_TOP, now: deps.now,
+            });
+          } catch (err) { console.error("mls-backfill", err && err.message); backfill = { error: (err && err.code) || "error" }; }
+        }
+      }
       const photos = isCron ? await runPhotos(deps, { client, redis, zips: await expandSyncZips(redis, m.zips, m.zipPrefixes || []), maxListings: CRON_PHOTO_LISTINGS }) : null;
       const geo = isCron ? await runGeoPin(deps, { client, redis, zips: await expandSyncZips(redis, m.zips, m.zipPrefixes || []), refetchLimit: CRON_REFETCH_LIMIT, geoLimit: CRON_GEO_LIMIT }) : null;
       const jumped = out.jumped;
       const jumpNote = jumped ? ` Jumped cursor from ${jumped.from || "(start)"} to ${jumped.to} (MLSGRID_SYNC_CATCHUP_AFTER); existing records were kept.` : "";
-      return res.status(200).json({ fetched: out.fetched, kept: out.kept, removed: out.removed, phase: out.state.phase, more: !!out.state.next, total: out.state.count, dropped: out.dropped, zipHits: out.zipHits, noIdx: out.noIdx, seen: out.seen, through: out.state.cursor, jumped: jumped || null, summary: describeDrops(out) + jumpNote, ...(photos ? { photos } : {}), ...(geo ? { geo } : {}) });
+      return res.status(200).json({ fetched: out.fetched, kept: out.kept, removed: out.removed, phase: out.state.phase, more: !!out.state.next, total: out.state.count, dropped: out.dropped, zipHits: out.zipHits, noIdx: out.noIdx, seen: out.seen, through: out.state.cursor, jumped: jumped || null, summary: describeDrops(out) + jumpNote, ...(photos ? { photos } : {}), ...(geo ? { geo } : {}), ...(backfill ? { backfill: backfill.state || backfill } : {}) });
     } catch (err) {
       if (err instanceof MlsError) return res.status(err.status).json({ error: err.message, code: err.code });
       throw err;
