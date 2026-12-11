@@ -162,6 +162,7 @@ export function createMlsSyncHandler(deps) {
         if (!body.continue || !bf || !bf.active) {
           bf = await startBackfill(redis, { days: body.days || BACKFILL_DEFAULT_DAYS, now: deps.now });
         }
+        if (body.startOnly) return res.status(200).json({ backfill: bf, started: true });
         const out = await backfillRun({
           client, redis, zips: m.zips, zipPrefixes: m.zipPrefixes || [],
           pages: CATCHUP_PAGES, budgetMs: CATCHUP_BUDGET_MS, top: CATCHUP_TOP, now: deps.now,
