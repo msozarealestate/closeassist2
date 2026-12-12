@@ -3,6 +3,9 @@
 //   GET  /homes/<slug>/<MLS #>     -> HTML, listing detail
 //   GET  /api/idx?agent=<slug>&where=&min=&max=&beds=&baths=&type=&status=&sort=&page=   -> JSON results
 //   GET  /api/idx?agent=<slug>&listing=<MLS #>                                          -> JSON listing
+//   POST /api/idx { action: "track", agent, visitorId, event: "search"|"listing_view", ... }
+//        -> anonymous site-activity tracking (lib/idx-tracking.js; localStorage
+//           visitorId, no cookies, so it works through the withsoza.com proxy)
 //   POST /api/idx { action: "ask"|"showing", agent, listing, name, email, phone, ... }   -> CRM lead
 //   POST /api/idx { action: "save_search", agent, filters, name, email, emailOptIn, smsConsent }
 //        -> CRM person + saved search (only when IDX_ALERTS_ENABLED is also on)
@@ -25,7 +28,8 @@ import { looksLikeSpam, rateLimit, clientIp } from "../lib/crm-intake.js";
 import { CrmError } from "../lib/crm-core.js";
 import { CONSENT_TEXT } from "./crm.js";
 import { readBody, defaultDeps, chicagoDay } from "../lib/present-http.js";
-import { portalEnabled, portalPost, consumeLink, createSession, cookieHeader, firstSignInOptIn } from "../lib/idx-portal.js";
+import { portalEnabled, portalPost, consumeLink, createSession, cookieHeader, firstSignInOptIn, parseCookie, readSession } from "../lib/idx-portal.js";
+import { recordTrackEvent, linkVisitorToContact, linkVisitorByToken, issueLinkToken, trackRateLimited } from "../lib/idx-tracking.js";
 import { renderPortalPage } from "../lib/idx-portal-page.js";
 import { createEmailSender } from "../lib/email-send.js";
 import { alertsEnabled, recordSearchSignup, verifyUnsub, unsubscribePerson, EMAIL_OPT_IN_TEXT, SMS_CONSENT_TEXT } from "../lib/idx-alerts.js";
@@ -88,7 +92,11 @@ export function createIdxHandler(deps) {
       try { await firstSignInOptIn(redis1, rec.pid, { nowMs: deps.now() }); } catch (e) { console.error("portal first sign-in", e && e.message); }
       const session = await createSession(redis1, rec.pid, deps.now());
       res.setHeader("Set-Cookie", cookieHeader(session));
-      res.setHeader("Location", `/homes/${encodeURIComponent(rec.agent)}/account`);
+      // The withsoza.com proxy strips Set-Cookie, so also hand the page a
+      // linking-only token in the URL fragment (never sent to a server; the
+      // page moves it to localStorage and strips it). Not portal auth.
+      const lt = issueLinkToken(env.APP_SECRET, { agentSlug: rec.agent, contactId: rec.pid, nowMs: deps.now() });
+      res.setHeader("Location", `/homes/${encodeURIComponent(rec.agent)}/account${lt ? `#ca-lt=${lt}` : ""}`);
       return res.status(303).send("");
     }
     if (!idxEnabled(env)) return notFound(req, res, isPage);
@@ -105,12 +113,46 @@ export function createIdxHandler(deps) {
     const zips = await expandSyncZips(redis, m.zips || [], prefixes);
     const areaLabel = prefixes.length ? `the Chicago metropolitan area (ZIP prefixes ${prefixes.join(", ")})` : null;
 
-    // ── leads ──
+    // ── leads + site-activity tracking ──
     if (req.method === "POST") {
       res.setHeader("Cache-Control", "no-store");
       const body = readBody(req) || {};
+      if (body.action === "track") {
+        // Best-effort analytics: always 200, never blocks search/forms.
+        try {
+          if (!(await trackRateLimited(redis, { ip, visitorId: body.visitorId, nowMs }))) {
+            if (body.linkToken) await linkVisitorByToken(redis, { secret: env.APP_SECRET, agentSlug: agent.slug, visitorId: body.visitorId, linkToken: body.linkToken, nowMs });
+            const payload = { ...body };
+            if (body.event === "listing_view") {
+              // Only displayable (Active/Coming Soon, IDX-eligible) listings are
+              // tracked, with fields from our replica — never client-supplied.
+              const info = await syncInfo(redis);
+              const recs = await displayableCached(redis, zips, { stamp: info.updatedAt, nowMs });
+              const hit = findListing(recs, body.listingId ?? body.listing);
+              if (!hit) return res.status(200).json({ ok: true });
+              const card = toCard(hit.c, hit.photos);
+              Object.assign(payload, {
+                listingId: card.id,
+                address: card.addressHidden ? `${card.city} (address withheld)` : [card.street, card.city].filter(Boolean).join(", "),
+                city: card.city, price: card.price, office: card.office,
+              });
+            }
+            await recordTrackEvent(redis, { agentSlug: agent.slug, body: payload, userAgent: req.headers && req.headers["user-agent"], nowMs });
+          }
+        } catch (e) { console.error("idx track error", e && e.message); }
+        return res.status(200).json({ ok: true });
+      }
       if (looksLikeSpam(body, nowMs)) return res.status(200).json({ ok: true });   // honeypot / too fast: silently drop
       if (String(body.action || "").startsWith("portal_")) {
+        // A signed-in client (magic-link session) browsing /homes: link this
+        // browser's anonymous visitorId to their contact. Best-effort only.
+        if (body.visitorId && portalEnabled(env)) {
+          try {
+            const pid = await readSession(redis, parseCookie(req.headers && req.headers.cookie));
+            if (pid) await linkVisitorToContact(redis, { agentSlug: agent.slug, visitorId: body.visitorId, contactId: pid, nowMs });
+            else if (body.linkToken) await linkVisitorByToken(redis, { secret: env.APP_SECRET, agentSlug: agent.slug, visitorId: body.visitorId, linkToken: body.linkToken, nowMs });
+          } catch (e) { console.error("idx portal link error", e && e.message); }
+        }
         if (!portalEnabled(env)) return res.status(404).json({ error: "Not found.", code: "not_found" });
         // sign-in link requests are the only portal call that is open to bots: same spam floor + IP budget as the other forms
         if (body.action === "portal_link" && (await rateLimit(redis, { ip, formId: `idx:${agent.slug}`, nowMs }))) return res.status(429).json({ error: "Too many requests. Please wait a few minutes.", code: "rate_limited" });
@@ -124,7 +166,8 @@ export function createIdxHandler(deps) {
       if (body.action === "save_search") {
         if (!alertsEnabled(env)) return res.status(404).json({ error: "Not found.", code: "not_found" });
         try {
-          await recordSearchSignup(redis, { agent, body, nowMs, today: chicagoDay(nowMs) });
+          const signup = await recordSearchSignup(redis, { agent, body, nowMs, today: chicagoDay(nowMs) });
+          if (body.visitorId && signup.person) await linkVisitorToContact(redis, { agentSlug: agent.slug, visitorId: body.visitorId, contactId: signup.person.id, nowMs });
           return res.status(200).json({ ok: true });
         } catch (e) {
           if (e instanceof CrmError) return res.status(e.status === 409 ? 400 : e.status).json({ error: e.status === 409 ? "We couldn't save that. Please email us instead." : e.message, code: e.code });
@@ -138,7 +181,8 @@ export function createIdxHandler(deps) {
       if (!hit) return res.status(404).json({ error: "That home isn't available on this site anymore.", code: "not_found" });
       try {
         const lang = body.lang === "es" ? "es" : "en";
-        await recordIdxLead(redis, { agent, card: toCard(hit.c, hit.photos), body, kind: String(body.action || ""), consentText: CONSENT_TEXT[lang], nowMs, today: chicagoDay(nowMs) });
+        const lead = await recordIdxLead(redis, { agent, card: toCard(hit.c, hit.photos), body, kind: String(body.action || ""), consentText: CONSENT_TEXT[lang], nowMs, today: chicagoDay(nowMs) });
+        if (body.visitorId && lead.person) await linkVisitorToContact(redis, { agentSlug: agent.slug, visitorId: body.visitorId, contactId: lead.person.id, nowMs });
         return res.status(200).json({ ok: true });
       } catch (e) {
         if (e instanceof CrmError) return res.status(e.status === 409 ? 400 : e.status).json({ error: e.status === 409 ? "We couldn't save that. Please email us instead." : e.message, code: e.code });
