@@ -32,6 +32,10 @@
     "api/idx-alerts.js": {
       "maxDuration": 60
     },
+    "api/slide-tour.js": {
+      "maxDuration": 120,
+      "includeFiles": "lib/assets/**"
+    },
     "api/kit-bundle.js": {
       "maxDuration": 60
     }
