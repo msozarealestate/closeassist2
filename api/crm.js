@@ -23,6 +23,9 @@ import { setCors, gate, readBody, chicagoDay } from "../lib/present-http.js";
 import { defaultDeps } from "../lib/crm-http.js";
 import { portalEnabled, portalSummaryFor } from "../lib/idx-portal.js";
 import { alertsEnabled, alertsSummaryFor, saveSearch, getSearch, deleteSearch } from "../lib/idx-alerts.js";
+import { idxEnabled } from "../lib/idx-public.js";
+import { IDX_AGENTS } from "../lib/idx-agents.js";
+import { getAgentActivitySummary, getContactActivity } from "../lib/idx-tracking.js";
 
 export const config = { maxDuration: 30 };
 
@@ -190,7 +193,7 @@ export function createCrmHandler(deps) {
         return res.status(200).json({
           me: account, meName, isOwner, today, settings: { ...settings, hookHash: undefined }, plans: await allPlans(redis, account), builtinLists: BUILTIN_LISTS,
           agents: isOwner ? team : [{ id: account, name: meName }], fub: { connected: !!fub.connected, sync: settings.fubSync }, consent: CONSENT_TEXT,
-          idxAlerts: alertsEnabled(env) || portalEnabled(env), idxPortal: portalEnabled(env),
+          idxAlerts: alertsEnabled(env) || portalEnabled(env), idxPortal: portalEnabled(env), idxTracking: idxEnabled(env),
         });
       }
 
@@ -264,6 +267,38 @@ export function createCrmHandler(deps) {
         } else if (action !== "idxAlerts") return res.status(400).json({ error: "Unknown action.", code: "bad_action" });
         const fresh = await getPerson(redis, id, account);
         return res.status(200).json({ alerts: { ...(await alertsSummaryFor(redis, fresh, env)), ...(portalEnabled(env) ? { homes: await portalSummaryFor(redis, fresh) } : {}) } });
+      }
+
+      // ── home-search site activity (lib/idx-tracking.js) ──
+      // Member-gated like every CRM read above; guests never reach here.
+      // An agent sees only their own /homes page; the owner sees every page.
+      if (action === "idxActivity" || action === "idxContactActivity") {
+        const pages = Object.values(IDX_AGENTS).filter((a) => isOwner || a.account === account);
+        if (action === "idxActivity") {
+          const summaries = [];
+          for (const a of pages) {
+            summaries.push({
+              slug: a.slug, name: a.name,
+              d7: await getAgentActivitySummary(redis, a.slug, { days: 7, nowMs }),
+              d30: await getAgentActivitySummary(redis, a.slug, { days: 30, nowMs }),
+            });
+          }
+          return res.status(200).json({ activity: summaries[0] || null, pages: summaries });
+        }
+        const p = await getPerson(redis, id, account);   // visibility gate
+        const merged = { listingsViewed: [], searches: [], totalViews: 0, totalSearches: 0, lastAt: null };
+        for (const a of Object.values(IDX_AGENTS)) {
+          const act = await getContactActivity(redis, a.slug, p.id, { nowMs });
+          merged.listingsViewed.push(...act.listingsViewed.map((l) => ({ ...l, agentSlug: a.slug })));
+          merged.searches.push(...act.searches);
+          merged.totalViews += act.totalViews;
+          merged.totalSearches += act.totalSearches;
+          if (act.lastAt && (!merged.lastAt || act.lastAt > merged.lastAt)) merged.lastAt = act.lastAt;
+        }
+        merged.listingsViewed.sort((x, y) => y.lastAt - x.lastAt);
+        merged.searches.sort((x, y) => y.ts - x.ts);
+        merged.searches = merged.searches.slice(0, 30);
+        return res.status(200).json({ searchActivity: merged });
       }
 
       if (action === "assign") {

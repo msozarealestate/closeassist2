@@ -192,6 +192,11 @@
         </details>
         <p class="err" id="homesErr"></p>
       </div>
+      <div class="card hidden" id="searchActCard">
+        <div class="row spread"><div><h2 data-t="saT">Home search activity</h2><div class="muted" id="searchActSub"></div></div></div>
+        <div id="searchActBody"></div>
+        <p class="err" id="searchActErr"></p>
+      </div>
       <div class="pgrid">
         <div>
           <div class="card">
@@ -220,6 +225,15 @@
             <ul class="tl" id="pTl" style="margin-top:8px"></ul>
           </div>
         </div>
+      </div>
+    </section>
+
+    <!-- SITE ACTIVITY -->
+    <section id="v-site" class="hidden">
+      <div class="card">
+        <div class="row spread"><div><h2 data-t="siteT">Site activity</h2><div class="muted" id="siteSub"></div></div></div>
+        <div id="siteBody"></div>
+        <p class="err" id="siteErr"></p>
       </div>
     </section>
 
@@ -402,6 +416,26 @@
     k_sqft: "Pies²", k_beds: "Recámaras", k_baths: "Baños", k_yearBuilt: "Año de construcción", k_estLow: "Tu valor (mínimo)", k_estHigh: "Tu valor (máximo)", k_lastSoldPrice: "Último precio de venta", k_lastSoldDate: "Fecha de última venta",
     bdgNone: "Aún sin datos del MLS", bdgYou: "Tú: {a}–{b}", bdgSold: "Vendida {a}", bdgHist: "Historial MLS",
   });
+  Object.assign(T.en, {
+    t_site: "Site activity", siteT: "Site activity", siteSub: "Searches and listing views on your home search page (/homes).",
+    saT: "Home search activity", saSub: "Homes this person viewed and searches they ran on your site.",
+    saSearches7: "Searches (7d)", saSearches30: "Searches (30d)", saViews7: "Listing views (7d)", saViews30: "Listing views (30d)", saVisitors30: "Visitors (30d)",
+    saTopTowns: "Top searched towns / ZIPs", saTopHomes: "Most-viewed homes", saPrices: "Price ranges searched", saSources: "Traffic sources", saRecent: "Recent activity",
+    saNone: "No site activity yet. Share your /homes link and activity will show up here.",
+    saAnon: "Anonymous visitor", saSearched: "searched", saViewed: "viewed", saResults: "{n} results", saViews: "{n} views", saLast: "last {when}",
+    saViewedHomes: "Homes viewed", saRecentSearches: "Recent searches", saNoContact: "No linked site activity yet. When this person asks about a home, saves a search, or signs in from your site, their searches and viewed homes will appear here.",
+    saAllAreas: "All areas", saUpTo: "up to {p}", saFrom: "{p}+",
+  });
+  Object.assign(T.es, {
+    t_site: "Actividad del sitio", siteT: "Actividad del sitio", siteSub: "Búsquedas y vistas de casas en tu página de búsqueda (/homes).",
+    saT: "Actividad de búsqueda", saSub: "Casas que esta persona vio y búsquedas que hizo en tu sitio.",
+    saSearches7: "Búsquedas (7 d)", saSearches30: "Búsquedas (30 d)", saViews7: "Vistas de casas (7 d)", saViews30: "Vistas de casas (30 d)", saVisitors30: "Visitantes (30 d)",
+    saTopTowns: "Ciudades / códigos más buscados", saTopHomes: "Casas más vistas", saPrices: "Rangos de precio buscados", saSources: "Fuentes de tráfico", saRecent: "Actividad reciente",
+    saNone: "Aún no hay actividad. Comparte tu enlace /homes y la actividad aparecerá aquí.",
+    saAnon: "Visitante anónimo", saSearched: "buscó", saViewed: "vio", saResults: "{n} resultados", saViews: "{n} vistas", saLast: "última {when}",
+    saViewedHomes: "Casas vistas", saRecentSearches: "Búsquedas recientes", saNoContact: "Aún no hay actividad vinculada. Cuando esta persona pregunte por una casa, guarde una búsqueda o inicie sesión en tu sitio, sus búsquedas y casas vistas aparecerán aquí.",
+    saAllAreas: "Todas las zonas", saUpTo: "hasta {p}", saFrom: "desde {p}",
+  });
   var STAGE_ES = { Lead: "Prospecto", Active: "Activo", "Under Contract": "Bajo contrato", Closed: "Cerrado", "Past Client": "Cliente anterior", Nurture: "Seguimiento", Trash: "Descartado" };
   function t(k, v) { var s = (T[lang] && T[lang][k]) || T.en[k] || k; if (v) Object.keys(v).forEach(function (x) { s = s.split("{" + x + "}").join(v[x]); }); return s; }
   function L(o) { return o ? (o[lang] || o.en || "") : ""; }
@@ -432,16 +466,17 @@
 
   // ---------- tabs ----------
   function renderTabs() {
-    var tabs = ["today", "people"].concat(B.isOwner ? ["routing"] : []).concat(["oh", "settings"]);
+    var tabs = ["today", "people"].concat(B.idxTracking ? ["site"] : []).concat(B.isOwner ? ["routing"] : []).concat(["oh", "settings"]);
     $("tabs").innerHTML = tabs.map(function (k) { return "<button class='tab" + (VIEW === k || (VIEW === "person" && k === "people") || (VIEW === "add" && k === "people") ? " on" : "") + "' data-v='" + k + "'>" + esc(t("t_" + k)) + (k === "today" && B._due ? "<span class='n'>" + B._due + "</span>" : "") + "</button>"; }).join("");
   }
   $("tabs").onclick = function (e) { var b = e.target.closest("[data-v]"); if (b) go(b.getAttribute("data-v")); };
   function go(v) {
     VIEW = v; showErr("");
-    ["today", "people", "person", "routing", "oh", "settings", "add"].forEach(function (k) { $("v-" + k).classList.toggle("hidden", k !== v); });
+    ["today", "people", "person", "site", "routing", "oh", "settings", "add"].forEach(function (k) { $("v-" + k).classList.toggle("hidden", k !== v); });
     renderTabs();
     if (v === "today") loadToday();
     if (v === "people") loadPeople();
+    if (v === "site") loadSite();
     if (v === "routing") loadRouting();
     if (v === "oh") loadOh();
     if (v === "settings") renderSettings();
@@ -545,7 +580,7 @@
     if (p.consent === undefined && (p.tags || []).indexOf("No contact consent") >= 0) c += "<div class='od' style='width:100%'>" + esc(t("noConsent")) + "</div>";
     $("pContact").innerHTML = c;
     $("pForm").innerHTML = formHtml(p, "pf_");
-    renderTasks(); renderTl(); loadSnap(); loadHomes();
+    renderTasks(); renderTl(); loadSnap(); loadHomes(); loadSearchActivity();
     $("planSel").innerHTML = B.plans.map(function (pl) { return "<option value='" + esc(pl.id) + "'>" + esc(L(pl.name)) + " (" + pl.steps.length + ")</option>"; }).join("");
     $("drOut").classList.add("hidden"); $("drCh").value = "text";
   }
@@ -594,6 +629,89 @@
     $("ssSave").disabled = true;
     api({ action: "idxSearchSave", id: CUR.id, search: { filters: filters, frequency: $("ssFreq").value } }).then(function (j) { HOMES = j.alerts; renderHomes(); $("ssNew").open = false; ["ssWhere", "ssMin", "ssMax"].forEach(function (k) { $(k).value = ""; }); }).catch(function (e2) { $("homesErr").textContent = e2.message; }).then(function () { $("ssSave").disabled = false; });
   };
+  // ---------- site activity + per-contact home search activity ----------
+  // All strings below are rendered with textContent (never innerHTML):
+  // search terms, addresses and names are visitor/listing supplied.
+  function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
+  function moneyTxt(n) { return n == null ? "" : "$" + Number(n).toLocaleString("en-US"); }
+  function searchTxt(s) {
+    var p = [s.where || t("saAllAreas")];
+    if (s.minPrice != null && s.maxPrice != null) p.push(moneyTxt(s.minPrice) + "–" + moneyTxt(s.maxPrice));
+    else if (s.maxPrice != null) p.push(t("saUpTo", { p: moneyTxt(s.maxPrice) }));
+    else if (s.minPrice != null) p.push(t("saFrom", { p: moneyTxt(s.minPrice) }));
+    if (s.beds) p.push(s.beds + "+ bd");
+    if (s.baths) p.push(s.baths + "+ ba");
+    if (s.homeType) p.push(s.homeType);
+    if (s.resultCount != null) p.push(t("saResults", { n: s.resultCount }));
+    return p.join(" · ");
+  }
+  function listingLine(l, extra) {
+    var d = el("div"); d.style.cssText = "border-top:1px solid var(--line);padding:6px 0";
+    var b = el("b", null, "MLS #" + l.listingId); d.appendChild(b);
+    d.appendChild(document.createTextNode(" — " + (l.address || l.city || "") + (l.price != null ? " · " + moneyTxt(l.price) : "")));
+    var meta = [l.office ? "Listed by " + l.office : "", extra || ""].filter(Boolean).join(" · ");
+    if (meta) { var m = el("div", "muted", meta); d.appendChild(m); }
+    return d;
+  }
+  function loadSite() {
+    $("siteSub").textContent = t("siteSub"); $("siteErr").textContent = "";
+    var body = $("siteBody"); body.textContent = "";
+    api({ action: "idxActivity" }).then(function (j) {
+      body.textContent = "";
+      var a = j.activity;
+      if (!a || (!a.d30.searches && !a.d30.listingViews)) { body.appendChild(el("div", "muted", t("saNone"))); return; }
+      var stats = el("div", "row"); stats.style.cssText = "gap:8px;flex-wrap:wrap;margin:8px 0";
+      [[t("saSearches7"), a.d7.searches], [t("saViews7"), a.d7.listingViews], [t("saSearches30"), a.d30.searches], [t("saViews30"), a.d30.listingViews], [t("saVisitors30"), a.d30.visitors]].forEach(function (s) {
+        var c = el("span", "chip"); c.appendChild(el("b", null, String(s[1]))); c.appendChild(document.createTextNode(" " + s[0])); stats.appendChild(c);
+      });
+      body.appendChild(stats);
+      function block(title, rows) {
+        if (!rows.length) return;
+        body.appendChild(el("h3", null, title));
+        rows.forEach(function (r) { body.appendChild(r); });
+      }
+      function countRow(label, count) {
+        var d = el("div", "row spread"); d.style.cssText = "border-top:1px solid var(--line);padding:5px 0";
+        d.appendChild(el("span", null, label)); d.appendChild(el("b", null, String(count))); return d;
+      }
+      block(t("saTopTowns"), a.d30.topSearches.map(function (x) { return countRow(x.where, x.count); }));
+      block(t("saTopHomes"), a.d30.topListings.map(function (l) { return listingLine(l, t("saViews", { n: l.views })); }));
+      block(t("saPrices"), a.d30.priceRanges.map(function (x) { return countRow(x.range, x.count); }));
+      block(t("saSources"), a.d30.sources.map(function (x) { return countRow(x.source, x.count); }));
+      block(t("saRecent"), a.d30.recent.map(function (e) {
+        var who = e.contactName || (e.contactId ? t("saAnon") : t("saAnon"));
+        var what = e.type === "search" ? t("saSearched") + " " + searchTxt(e)
+          : t("saViewed") + " MLS #" + e.listingId + " — " + (e.address || e.city || "") + (e.price != null ? " · " + moneyTxt(e.price) : "") + (e.office ? " · Listed by " + e.office : "");
+        var src = e.utmSource || e.referrerHost;
+        return countRow(who + " " + what + (src ? " (" + src + ")" : ""), fmtTs(e.ts));
+      }));
+    }).catch(function (e) { $("siteErr").textContent = e.message; });
+  }
+  function loadSearchActivity() {
+    var card = $("searchActCard");
+    if (!B.idxTracking || !CUR) { card.classList.add("hidden"); return; }
+    card.classList.remove("hidden"); $("searchActErr").textContent = ""; $("searchActSub").textContent = t("saSub");
+    var pid = CUR.id, body = $("searchActBody"); body.textContent = "";
+    api({ action: "idxContactActivity", id: pid }).then(function (j) {
+      if (!CUR || CUR.id !== pid) return;
+      body.textContent = "";
+      var a = j.searchActivity || {};
+      if (!a.totalViews && !a.totalSearches) { body.appendChild(el("div", "muted", t("saNoContact"))); return; }
+      if (a.listingsViewed && a.listingsViewed.length) {
+        body.appendChild(el("h3", null, t("saViewedHomes") + " (" + a.listingsViewed.length + ")"));
+        a.listingsViewed.forEach(function (l) {
+          body.appendChild(listingLine(l, t("saViews", { n: l.views }) + " · " + t("saLast", { when: fmtTs(l.lastAt) })));
+        });
+      }
+      if (a.searches && a.searches.length) {
+        body.appendChild(el("h3", null, t("saRecentSearches")));
+        a.searches.forEach(function (s) {
+          var d = el("div", "row spread"); d.style.cssText = "border-top:1px solid var(--line);padding:5px 0";
+          d.appendChild(el("span", null, searchTxt(s))); d.appendChild(el("span", "muted", fmtTs(s.ts))); body.appendChild(d);
+        });
+      }
+    }).catch(function (e) { $("searchActErr").textContent = e.message; });
+  }
   // ---------- lead snapshot card ----------
   var SNAP = null, PROP = {};
   function usd(n) { return "$" + Math.round(n).toLocaleString("en-US"); }
