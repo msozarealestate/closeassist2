@@ -147,6 +147,7 @@
   <nav class="tabs" id="tabs" role="tablist">
     <button type="button" role="tab" data-tab="listing" class="on" data-t="tabListing">Listing</button>
     <button type="button" role="tab" data-tab="video" data-t="tabVideo">Video</button>
+    <button type="button" role="tab" data-tab="slide" data-t="tabSlide">Quick Slide Tour (~$0.01)</button>
     <button type="button" role="tab" data-tab="captions" data-t="tabCaptions">Captions</button>
     <button type="button" role="tab" data-tab="cards" data-t="tabCards">Story cards</button>
     <button type="button" role="tab" data-tab="brand" data-t="tabBrand">My brand</button>
@@ -362,6 +363,33 @@
       <button id="again" type="button" class="hidden" data-t="again">Make another</button>
     </div>
   </div>
+  </section>
+
+  <section class="pane hidden" id="pane-slide">
+    <div class="card">
+      <b data-t="slideTitle">Quick Slide Tour</b>
+      <p class="hint" data-t="slideHint">Turn 3 to 12 listing photos into a smooth, silent 1080p pan-and-zoom video. No AI model, so it costs about a cent. 6 photos is about 15 seconds; 12 is about 30.</p>
+      <label class="h" style="margin-top:12px" data-t="slidePhotos">Listing photos (3 to 12, in tour order)</label>
+      <div class="drop" id="slideDrop" tabindex="0" role="button"><span data-t="drop">Tap to add photos, or drop them here. JPEG, PNG, or WebP, under 10 MB each.</span></div>
+      <input type="file" id="slideFile" accept="image/jpeg,image/png,image/webp" multiple class="hidden" />
+      <div class="thumbs" id="slideThumbs"></div>
+      <div class="row" style="margin-top:12px">
+        <div><label class="h" for="slideRatio" data-t="ratio">Shape</label>
+          <select id="slideRatio">
+            <option value="16:9" data-t="landscape">Landscape 16:9</option>
+            <option value="9:16" data-t="portrait">Portrait 9:16 (Reels / TikTok)</option>
+          </select></div>
+      </div>
+      <label class="check"><input type="checkbox" id="slideSlate" /> <span data-t="slateTitle">Add my branded end slate</span></label>
+      <p class="hint" data-t="slideSlateHint">Ends the tour with a 3-second slate from your My brand profile.</p>
+      <div class="actions"><button type="button" class="sec main" id="slideMake" data-t="slideMake">Make my slide tour</button></div>
+      <p class="hint" id="slideStatus"></p>
+      <p class="err" id="slideErr"></p>
+      <div id="slideResult" class="hidden">
+        <div class="vwrap"><video id="slidePlayer" controls playsinline style="width:100%;border-radius:12px"></video></div>
+        <div class="actions"><a id="slideDownload" class="primary" target="_blank" rel="noopener" download="slide-tour.mp4" data-t="download">Download MP4</a></div>
+      </div>
+    </div>
   </section>
 
   <section class="pane hidden" id="pane-captions">
@@ -604,7 +632,14 @@
     stCountBlock:"You marked {m} photos to stage but picked {n}. Raise the count or untick one.",
     capAiHint:"AI captions cost {cr} credits each time you draft one. Template captions are always free.", capAiNeed:"Tick “AI captions” in your order (Listing tab) to draft with AI. Template captions are free.",
     tooManyShort:"A short clip takes up to 6 photos. Remove some, or pick a full-length video.",
-    shotOf:"Rendering shot {n} of {t}… a full-length video takes several minutes. You can leave this page open.", joining:"Joining the shots, laying the narration, and finishing your video…", longFailed:"The video failed: "
+    shotOf:"Rendering shot {n} of {t}… a full-length video takes several minutes. You can leave this page open.",
+    tabSlide:"Quick Slide Tour (~$0.01)", slideTitle:"Quick Slide Tour",
+    slideHint:"Turn 3 to 12 listing photos into a smooth, silent 1080p pan-and-zoom video. No AI model, so it costs about a cent. 6 photos is about 15 seconds; 12 is about 30.",
+    slidePhotos:"Listing photos (3 to 12, in tour order)",
+    slideSlateHint:"Ends the tour with a 3-second slate from your My brand profile.",
+    slideMake:"Make my slide tour", slideMaking:"Making your slide tour… this takes under a minute.",
+    slideDone:"Done — {sec} seconds, {w}×{h}, silent. Review it before sharing.",
+    slideNeed:"Add 3 to 12 photos first.", slideTooMany:"Up to 12 photos.", joining:"Joining the shots, laying the narration, and finishing your video…", longFailed:"The video failed: "
   });
   Object.assign(T.es, {
     orderTitle:"Arma tu pedido", orderHint:"Elige solo lo que quieras. Cada artículo tiene su propio precio y solo pagas lo que marques.",
@@ -630,7 +665,14 @@
     stCountBlock:"Marcaste {m} fotos para amueblar pero elegiste {n}. Sube la cantidad o desmarca una.",
     capAiHint:"Los captions con IA cuestan {cr} créditos cada vez que pides un borrador. Los textos de plantilla siempre son gratis.", capAiNeed:"Marca “Captions con IA” en tu pedido (pestaña Listado) para usar la IA. Los textos de plantilla son gratis.",
     tooManyShort:"Un clip corto admite hasta 6 fotos. Quita algunas o elige un video largo.",
-    shotOf:"Creando la toma {n} de {t}… un video completo tarda varios minutos. Puedes dejar esta página abierta.", joining:"Uniendo las tomas, agregando la narración y terminando tu video…", longFailed:"El video falló: "
+    shotOf:"Creando la toma {n} de {t}… un video completo tarda varios minutos. Puedes dejar esta página abierta.",
+    tabSlide:"Recorrido rápido (~$0.01)", slideTitle:"Recorrido rápido de fotos",
+    slideHint:"Convierte de 3 a 12 fotos del listado en un video silencioso 1080p con paneo y zoom suaves. Sin modelo de IA, cuesta como un centavo. 6 fotos son unos 15 segundos; 12, unos 30.",
+    slidePhotos:"Fotos del listado (3 a 12, en orden del recorrido)",
+    slideSlateHint:"Termina el recorrido con un cierre de 3 segundos de tu perfil Mi marca.",
+    slideMake:"Crear mi recorrido", slideMaking:"Creando tu recorrido… tarda menos de un minuto.",
+    slideDone:"Listo: {sec} segundos, {w}×{h}, sin sonido. Revísalo antes de compartirlo.",
+    slideNeed:"Agrega primero de 3 a 12 fotos.", slideTooMany:"Hasta 12 fotos.", joining:"Uniendo las tomas, agregando la narración y terminando tu video…", longFailed:"El video falló: "
   });
   function fmt(k, o) { return t(k).replace(/\{(\w+)\}/g, function (m, n) { return o[n] != null ? o[n] : m; }); }
   function t(k) { return (T[lang] && T[lang][k]) || T.en[k] || k; }
@@ -1436,6 +1478,83 @@
       var a = document.createElement("a"); a.href = url; a.target = "_blank"; a.rel = "noopener"; a.textContent = url; a.id = "shareLink"; $("shareOut").appendChild(a);
       if (r.b.video_held) { var n = document.createElement("div"); n.textContent = t("shareHeld"); $("shareOut").appendChild(n); }
     }).catch(function () { $("shareMake").disabled = false; $("shareOut").textContent = t("network"); });
+  };
+
+  // ---------- Quick Slide Tour (~$0.01, no AI model) ----------
+  var slidePhotos = [];
+  function renderSlideThumbs() {
+    var box = $("slideThumbs"); box.innerHTML = "";
+    slidePhotos.forEach(function (p, i) {
+      var tile = document.createElement("div");
+      var img = document.createElement("img"); img.src = p.dataUrl; img.alt = "";
+      img.style.cssText = "width:100%;border-radius:10px;display:block";
+      var ctl = document.createElement("div"); ctl.className = "actions"; ctl.style.marginTop = "4px";
+      [["←", -1], ["→", 1], ["✕", 0]].forEach(function (pair) {
+        var b = document.createElement("button"); b.type = "button"; b.textContent = pair[0];
+        b.onclick = function () {
+          if (pair[1] === 0) slidePhotos.splice(i, 1);
+          else { var j = i + pair[1]; if (j < 0 || j >= slidePhotos.length) return;
+                 var tmp = slidePhotos[i]; slidePhotos[i] = slidePhotos[j]; slidePhotos[j] = tmp; }
+          renderSlideThumbs();
+        };
+        ctl.appendChild(b);
+      });
+      tile.appendChild(img); tile.appendChild(ctl); box.appendChild(tile);
+    });
+  }
+  function addSlideFiles(list) {
+    $("slideErr").textContent = "";
+    var jobs = [];
+    Array.prototype.slice.call(list || []).forEach(function (f) {
+      if (slidePhotos.length + jobs.length >= 12) { $("slideErr").textContent = t("slideTooMany"); return; }
+      if (["image/jpeg", "image/png", "image/webp"].indexOf(f.type) < 0) { $("slideErr").textContent = f.name + t("badType"); return; }
+      if (f.size > MAX_BYTES) { $("slideErr").textContent = f.name + t("tooBig"); return; }
+      jobs.push(resize(f).then(function (dataUrl) { return { dataUrl: dataUrl }; })
+        .catch(function () { $("slideErr").textContent = f.name + t("badType"); return null; }));
+    });
+    Promise.all(jobs).then(function (r) {
+      r.forEach(function (p) { if (p) slidePhotos.push(p); });
+      renderSlideThumbs();
+    });
+  }
+  var slideDrop = $("slideDrop");
+  slideDrop.onclick = function () { $("slideFile").click(); };
+  slideDrop.onkeydown = function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("slideFile").click(); } };
+  $("slideFile").onchange = function (e) { addSlideFiles(e.target.files); e.target.value = ""; };
+  slideDrop.ondragover = function (e) { e.preventDefault(); slideDrop.classList.add("over"); };
+  slideDrop.ondragleave = function () { slideDrop.classList.remove("over"); };
+  slideDrop.ondrop = function (e) { e.preventDefault(); slideDrop.classList.remove("over"); addSlideFiles(e.dataTransfer.files); };
+  $("slideMake").onclick = function () {
+    $("slideErr").textContent = "";
+    if (slidePhotos.length < 3 || slidePhotos.length > 12) { $("slideErr").textContent = t("slideNeed"); return; }
+    var payload = JSON.stringify({
+      photos: slidePhotos.map(function (p) { return { data: p.dataUrl }; }),
+      aspectRatio: $("slideRatio").value,
+      includeSlate: $("slideSlate").checked
+    });
+    if (payload.length > MAX_PAYLOAD) { $("slideErr").textContent = t("payload"); return; }
+    $("slideMake").disabled = true;
+    $("slideStatus").textContent = t("slideMaking");
+    fetch("/api/slide-tour", { method: "POST", headers: headers(), body: payload, cache: "no-store" })
+      .then(function (res) { return res.json().catch(function () { return {}; }).then(function (b) { return { res: res, b: b }; }); })
+      .then(function (r) {
+        $("slideMake").disabled = false;
+        if (handleAuth(r.res, r.b)) { $("slideStatus").textContent = ""; return; }
+        if (!r.res.ok || !r.b.url) {
+          $("slideStatus").textContent = "";
+          $("slideErr").textContent = (r.b && r.b.error) || ("Error " + r.res.status);
+          return;
+        }
+        $("slideStatus").textContent = fmt("slideDone", { sec: r.b.durationSeconds, w: r.b.width, h: r.b.height });
+        $("slidePlayer").src = r.b.url;
+        $("slideDownload").href = r.b.url;
+        $("slideResult").classList.remove("hidden");
+      })
+      .catch(function () {
+        $("slideMake").disabled = false;
+        $("slideStatus").textContent = "";
+        $("slideErr").textContent = t("network");
+      });
   };
 
   applyLang();
