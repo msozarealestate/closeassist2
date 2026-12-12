@@ -3180,6 +3180,10 @@ function HomeView({ profile, goTool, goCRM, goCRMSide, goMarketing, lang }) {
     // accounts; AI + publish are member-gated server-side. /launchkit.html
     // redirects here so older links still work.
     { id: "launchkit", label: es ? "Kit de lanzamiento" : "Launch Kit", color: C.amber, run: () => { window.location.href = "/launch-kit.html"; } },
+    // One-Click Listing Kit: standalone /one-click-kit.html — photos once ->
+    // copy + video + share page with originals. Visible to all accounts;
+    // AI, photo storage, video and publish are member-gated server-side.
+    { id: "oneclickkit", label: es ? "Kit en un clic" : "One-Click Kit", color: C.amber, run: () => { window.location.href = "/one-click-kit.html"; } },
     // Contract-to-Close Tracker (PR #4): standalone /c2c.html. Deals are stored
     // per account server-side, so guests (shared login) don't get the tile.
     ...(CA_ACCT === "guest" ? [] : [{ id: "c2c", label: es ? "Del contrato al cierre" : "Contract-to-Close", color: C.moss, run: () => { window.location.href = "/c2c.html"; } }]),
