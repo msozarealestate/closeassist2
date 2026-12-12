@@ -1,0 +1,737 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>One-Click Listing Kit — CloseAssist™</title>
+<meta name="robots" content="noindex" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=DM+Sans:opsz,wght@9..40,400;9..40,600;9..40,700&display=swap" rel="stylesheet" />
+<!--
+  One-Click Listing Kit. Standalone page (like /launch-kit.html and
+  /video.html). Upload photos once, one button orchestrates the existing
+  endpoints — nothing new is generated here:
+    copy     POST /api/launch-kit {action:"generate"} (template fallback)
+    originals POST /api/kit-bundle {action:"store_originals"} (one per request)
+    video    POST /api/video + poll GET /api/video-job every 8 s
+    share    POST /api/kit-bundle {action:"publish"} -> /kit-share.html
+  Prices come from POST /api/video-studio {action:"options"}; none hardcoded.
+  See docs/ONE_CLICK_KIT.md.
+-->
+<style>
+  :root { --ink:#2b2622; --paper:#faf6ef; --card:#fff; --amber:#e0703c; --amberDeep:#b34d24; --moss:#0e7c66; --line:#e9dfd0; --faint:#9c8d7c; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--paper); color:var(--ink); font-family:'DM Sans',system-ui,sans-serif; }
+  .wrap { max-width:940px; margin:0 auto; padding:18px 18px 70px; }
+  header.top { display:flex; justify-content:space-between; align-items:center; }
+  a.back { color:var(--amberDeep); font-weight:700; text-decoration:none; font-size:14px; }
+  h1 { font-family:'Fraunces',serif; font-size:30px; margin:10px 0 4px; }
+  h2 { font-family:'Fraunces',serif; font-size:20px; margin:0 0 10px; }
+  .sub { color:var(--faint); margin:0 0 16px; font-size:14.5px; line-height:1.5; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:18px; margin-bottom:14px; box-shadow:0 1px 3px rgba(0,0,0,.04); }
+  label.h { display:block; font-weight:700; font-size:13px; margin:0 0 4px; }
+  .hint { color:var(--faint); font-size:12.5px; margin:6px 0 0; line-height:1.45; }
+  input[type=text], input[type=number], input[type=date], input[type=time], textarea, select { width:100%; font:inherit; font-size:14px; border:1.5px solid var(--line); border-radius:10px; padding:8px 10px; background:#fff; color:var(--ink); }
+  textarea { min-height:90px; resize:vertical; line-height:1.45; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(130px,1fr)); gap:10px; }
+  .grid .wide { grid-column:1/-1; }
+  .grid .half { grid-column:span 2; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  button.btn, a.btn { font:inherit; font-size:14px; font-weight:700; border-radius:12px; padding:9px 14px; border:1.5px solid var(--line); background:#fff; color:var(--ink); cursor:pointer; text-decoration:none; display:inline-block; }
+  button.primary { background:var(--amber); color:#fff; border-color:var(--amber); }
+  button.moss, a.moss { background:var(--moss); color:#fff; border-color:var(--moss); }
+  button.btn:disabled { opacity:.5; cursor:default; }
+  button.sm { font-size:12.5px; padding:5px 10px; border-radius:9px; }
+  button.go { width:100%; font-size:17px; padding:15px; border-radius:14px; }
+  .src { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px; }
+  .src button { font:inherit; font-size:13px; font-weight:700; border:1.5px solid var(--line); border-radius:999px; padding:6px 12px; background:#fff; cursor:pointer; color:var(--ink); }
+  .src button.on { border-color:var(--amber); background:#fff6f0; color:var(--amberDeep); }
+  .src button:disabled { opacity:.45; cursor:not-allowed; }
+  .sample { background:#fff1c9; border:2px solid #e3b23c; color:#6b4b00; font-weight:800; text-align:center; border-radius:12px; padding:8px 10px; margin:0 0 12px; font-size:13.5px; }
+  .err { color:var(--amberDeep); font-size:13.5px; margin:8px 0 0; white-space:pre-wrap; }
+  .ok { color:var(--moss); font-size:13px; font-weight:700; }
+  .lang { font:inherit; font-size:13px; font-weight:700; border:1.5px solid var(--line); background:#fff; border-radius:999px; padding:5px 12px; cursor:pointer; }
+  .hidden { display:none !important; }
+  .field { margin-bottom:12px; }
+  .field .row.head { justify-content:space-between; margin-bottom:4px; }
+  .badge { font-size:11px; font-weight:800; text-transform:uppercase; letter-spacing:.04em; border-radius:999px; padding:2px 8px; background:#f1ece4; color:#6d6052; }
+  .badge.b-ai { background:#e3f2ee; color:var(--moss); }
+  .flags { margin:6px 0 0; padding:0; list-style:none; }
+  .flags li { font-size:12.5px; line-height:1.4; border-radius:9px; padding:6px 9px; margin-top:5px; }
+  .flags li.block { background:#fdecea; border:1px solid #f3b8b0; color:#8a2416; }
+  .flags li.caution { background:#fff6e5; border:1px solid #f1d39a; color:#7a5200; }
+  .clean { font-size:12.5px; color:var(--moss); font-weight:700; margin-top:5px; }
+  .tabs { display:flex; gap:6px; margin:0 0 12px; }
+  .tabs button { font:inherit; font-weight:700; font-size:13.5px; border:1.5px solid var(--line); background:#fff; border-radius:999px; padding:6px 14px; cursor:pointer; }
+  .tabs button.on { background:var(--ink); color:#fff; border-color:var(--ink); }
+  .thumbs { display:grid; grid-template-columns:repeat(auto-fill,minmax(140px,1fr)); gap:10px; margin-top:10px; }
+  .thumb { border:1px solid var(--line); border-radius:12px; overflow:hidden; background:#fff; }
+  .thumb .ph { position:relative; aspect-ratio:4/3; background:#eee; }
+  .thumb img { width:100%; height:100%; object-fit:cover; display:block; }
+  .thumb .n { position:absolute; left:6px; top:6px; background:rgba(0,0,0,.65); color:#fff; font-size:11px; font-weight:700; border-radius:6px; padding:1px 7px; }
+  .thumb .vid { position:absolute; left:6px; bottom:6px; background:var(--moss); color:#fff; font-size:10.5px; font-weight:700; border-radius:6px; padding:1px 7px; }
+  .thumb .ctl { display:flex; gap:4px; padding:6px; }
+  .thumb .ctl button { flex:1; font:inherit; font-size:12px; font-weight:700; border:1px solid var(--line); background:#fff; border-radius:8px; padding:4px 0; cursor:pointer; color:var(--ink); }
+  label.check { display:flex; gap:9px; align-items:flex-start; font-size:14px; line-height:1.45; margin:10px 0; cursor:pointer; }
+  label.check input { margin-top:3px; width:17px; height:17px; flex:none; }
+  .steps { margin:12px 0 0; padding:0; list-style:none; font-size:14px; }
+  .steps li { padding:5px 0; color:var(--faint); }
+  .steps li.on { color:var(--ink); font-weight:700; }
+  .steps li.done { color:var(--moss); font-weight:700; }
+  .steps li.bad { color:var(--amberDeep); font-weight:700; }
+  video { width:100%; border-radius:12px; background:#000; display:block; margin-top:10px; }
+  .price { font-size:12px; font-weight:700; color:var(--moss); background:#e3f2ee; border-radius:999px; padding:2px 9px; margin-left:6px; white-space:nowrap; }
+  .disc { background:#fff1c9; border:1.5px solid #e3b23c; color:#6b4b00; border-radius:12px; padding:10px 12px; font-size:13.5px; line-height:1.5; margin-bottom:12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="back" href="/app.html" data-t="back">← Back to CloseAssist</a>
+    <button class="lang" id="lang" type="button">ES</button>
+  </header>
+  <h1 data-t="title">One-Click Listing Kit</h1>
+  <p class="sub" data-t="sub">Upload your listing photos once and get everything in one flow: checked MLS copy, social posts, a sphere email, an AI listing video, and a share page that shows the video next to your original photos with a clear AI disclosure.</p>
+  <div id="gate" class="card hidden"></div>
+
+  <div id="main">
+    <!-- 1. Listing facts -->
+    <div class="card">
+      <h2 data-t="step1">1 · The listing</h2>
+      <div class="src" id="srcBtns">
+        <button type="button" data-src="manual" data-t="srcManual">Enter by hand</button>
+        <button type="button" data-src="sample" data-t="srcSample">Sample listing (demo)</button>
+        <button type="button" data-src="mls" data-t="srcMls">Load from MRED</button>
+      </div>
+      <div class="row hidden" id="mlsRow" style="margin-bottom:10px">
+        <input type="text" id="mlsNum" style="max-width:200px" data-tp="mlsPh" />
+        <button class="btn" type="button" id="mlsLoad" data-t="mlsLoad">Load</button>
+      </div>
+      <p class="hint" id="srcHint"></p>
+      <div id="sampleBanner" class="sample hidden"></div>
+      <div class="grid" style="margin-top:8px">
+        <div class="wide"><label class="h" data-t="address">Street address</label><input type="text" id="f_address" /></div>
+        <div class="half"><label class="h" data-t="city">City</label><input type="text" id="f_city" /></div>
+        <div><label class="h" data-t="state">State</label><input type="text" id="f_state" /></div>
+        <div><label class="h" data-t="zip">ZIP</label><input type="text" id="f_zip" /></div>
+        <div><label class="h" data-t="price">List price</label><input type="number" id="f_price" /></div>
+        <div><label class="h" data-t="beds">Beds</label><input type="number" id="f_beds" min="0" /></div>
+        <div><label class="h" data-t="baths">Baths</label><input type="number" id="f_baths" min="0" step="0.5" /></div>
+        <div><label class="h" data-t="sqft">Sq ft</label><input type="number" id="f_sqft" /></div>
+        <div><label class="h" data-t="lot">Lot sq ft</label><input type="number" id="f_lotSqft" /></div>
+        <div><label class="h" data-t="year">Year built</label><input type="number" id="f_yearBuilt" /></div>
+        <div><label class="h" data-t="garage">Garage spaces</label><input type="number" id="f_garage" min="0" /></div>
+        <div class="half"><label class="h" data-t="type">Property type</label>
+          <select id="f_propertyType">
+            <option value="single_family" data-t="t_single_family">Single-family home</option>
+            <option value="townhouse" data-t="t_townhouse">Townhouse</option>
+            <option value="condo" data-t="t_condo">Condo</option>
+            <option value="multi_family" data-t="t_multi_family">Multi-family</option>
+            <option value="land" data-t="t_land">Lot / land</option>
+          </select></div>
+        <div class="wide"><label class="h" data-t="features">Features (one per line)</label><textarea id="f_features" data-tp="featuresPh"></textarea>
+          <p class="hint" data-t="featuresHint">The copy can only mention features listed here or in the highlights. Anything else gets flagged or replaced.</p></div>
+        <div class="wide"><label class="h" data-t="notes">Highlights (facts only)</label><textarea id="f_notes" style="min-height:60px" data-tp="notesPh"></textarea></div>
+        <div><label class="h" data-t="ohDate">Open house date</label><input type="date" id="oh_date" /></div>
+        <div><label class="h" data-t="ohStart">Starts</label><input type="time" id="oh_start" /></div>
+        <div><label class="h" data-t="ohEnd">Ends</label><input type="time" id="oh_end" /></div>
+      </div>
+    </div>
+
+    <!-- 2. Photos -->
+    <div class="card">
+      <h2 data-t="step2">2 · Photos (upload once)</h2>
+      <input type="file" id="photos" accept="image/jpeg,image/png,image/webp" multiple />
+      <p class="hint" data-t="photoHint">Up to 10 photos you have the rights to (JPEG, PNG, or WebP). They're resized in your browser: 2048 px for the originals on your share page, 1600 px for the video. The video uses the first 6, in your order — use the arrows to reorder.</p>
+      <div class="thumbs" id="thumbs"></div>
+      <p class="err" id="photoErr"></p>
+    </div>
+
+    <!-- 3. Video + confirmations -->
+    <div class="card">
+      <h2 data-t="step3">3 · Video & confirmations</h2>
+      <div class="grid">
+        <div class="half"><label class="h"><span data-t="length">Video length</span><span class="price hidden" id="pricePill"></span></label>
+          <select id="duration">
+            <option value="15" data-t="dur15">15 seconds (one clip)</option>
+            <option value="30" data-t="dur30">30 seconds (full-length pack)</option>
+          </select></div>
+        <div class="half"><label class="h" data-t="ratio">Shape</label>
+          <select id="ratio">
+            <option value="16:9" data-t="landscape">Landscape 16:9</option>
+            <option value="9:16" data-t="portrait">Portrait 9:16 (Reels / TikTok)</option>
+          </select></div>
+        <div class="half"><label class="h" data-t="copyLang">Copy language</label>
+          <select id="kitLang"><option value="en">English</option><option value="es">Español</option><option value="both" data-t="both">English + Español</option></select></div>
+        <div class="wide"><label class="h" data-t="direction">Video direction</label><textarea id="prompt" maxlength="8000" style="min-height:64px"></textarea></div>
+      </div>
+      <label class="check"><input type="checkbox" id="people" /> <span data-t="people">A real person appears in this clip (for example an agent or the sellers).</span></label>
+      <label class="check hidden" id="consentRow"><input type="checkbox" id="consent" /> <span data-t="consent">I have that person's written consent to create an AI likeness of them (required under Illinois law), and the clip keeps them exactly as they appear.</span></label>
+      <label class="check"><input type="checkbox" id="noChanges" /> <span data-t="noChanges">The clip must not add, remove, or change any feature of the property. I will review it for changes before using it.</span></label>
+      <label class="check"><input type="checkbox" id="disclose" /> <span data-t="disclose">I will label this clip as AI-generated wherever I share it (NAR recommends disclosure).</span></label>
+      <p class="hint" data-t="ackHint">The confirmations are required before the video can start. Your copy and original photos are made either way.</p>
+    </div>
+
+    <!-- 4. Make -->
+    <div class="card">
+      <h2 data-t="step4">4 · Make my kit</h2>
+      <button class="btn primary go" type="button" id="makeBtn" data-t="make">Make my kit</button>
+      <ul class="steps">
+        <li id="stCopy" data-t="stCopy">Write & check the copy</li>
+        <li id="stPhotos" data-t="stPhotos">Store the original photos</li>
+        <li id="stVideo" data-t="stVideo">Start the video</li>
+      </ul>
+      <p class="err" id="makeErr"></p>
+    </div>
+
+    <!-- Results -->
+    <div id="results" class="hidden">
+      <div class="tabs hidden" id="langTabs"><button type="button" data-l="en">English</button><button type="button" data-l="es">Español</button></div>
+      <div id="sampleBanner2" class="sample hidden"></div>
+      <div class="card"><h2 data-t="g_mls">MLS description</h2><div data-fields="mls"></div>
+        <div id="mlsDiscWrap" class="hidden"></div></div>
+      <div class="card"><h2 data-t="g_social">Just-listed social posts</h2><div data-fields="instagram,facebook,linkedin"></div>
+        <div id="socialDiscWrap" class="hidden"></div></div>
+      <div class="card"><h2 data-t="g_email">Email to your sphere</h2><div data-fields="emailSubject,emailBody"></div></div>
+
+      <div class="card">
+        <h2 data-t="g_video">Listing video</h2>
+        <p class="hint" id="videoStatus"></p>
+        <video id="player" class="hidden" controls playsinline></video>
+        <div class="row" style="margin-top:10px">
+          <a class="btn moss hidden" id="download" target="_blank" rel="noopener" data-t="download">Download MP4</a>
+          <span class="hint" id="ownCost"></span>
+        </div>
+        <p class="err" id="videoErr"></p>
+      </div>
+
+      <div class="card">
+        <h2 data-t="g_share">Share page (video + original photos)</h2>
+        <div class="disc" id="shareDisc"></div>
+        <div class="row">
+          <select id="shareDays" style="width:auto">
+            <option value="30" data-t="days30">Expires in 30 days</option>
+            <option value="60" data-t="days60">Expires in 60 days</option>
+            <option value="90" data-t="days90">Expires in 90 days</option>
+          </select>
+          <button class="btn moss" type="button" id="pubBtn" data-t="pubBtn">Publish share page</button>
+          <button class="btn hidden" type="button" id="revokeBtn" data-t="revokeBtn">Turn off link</button>
+        </div>
+        <p class="hint" data-t="shareHint">Anyone with the link sees the AI disclosure first, then the video and your full-size original photos. If the video is still rendering, publish now and republish when it's done — the page shows “Video coming soon” meanwhile.</p>
+        <p class="hint" id="pubOut"></p>
+        <p class="err" id="pubErr"></p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  function ls(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+  var lang = ls("ca-lang") === "es" ? "es" : "en";
+  var TOKEN = ls("closeassist-token");
+  var ACCT = ls("ca-acct") || "owner";
+  var IS_GUEST = ACCT === "guest";
+  var MAX_PHOTOS = 10, VIDEO_PHOTOS = 6, POLL_MS = 8000, MAX_PAYLOAD = 4 * 1024 * 1024;
+
+  var T = {
+    en: {
+      back: "← Back to CloseAssist", title: "One-Click Listing Kit",
+      sub: "Upload your listing photos once and get everything in one flow: checked MLS copy, social posts, a sphere email, an AI listing video, and a share page that shows the video next to your original photos with a clear AI disclosure.",
+      step1: "1 · The listing", srcManual: "Enter by hand", srcSample: "Sample listing (demo)", srcMls: "Load from MRED",
+      hManual: "Type in the listing facts. The kit uses only what you enter.", hSample: "A made-up home for practice and demos. Never publish it as a real listing.", hMls: "Loads the facts for an MRED listing by MLS number. Add features and highlights yourself.", hMlsOff: "MRED isn't connected yet (needs the MLS Grid token).",
+      mlsPh: "MLS # e.g. 12345678", mlsLoad: "Load", sampleLabel: "SAMPLE LISTING – not a real property",
+      address: "Street address", city: "City", state: "State", zip: "ZIP", price: "List price", beds: "Beds", baths: "Baths", sqft: "Sq ft", lot: "Lot sq ft", year: "Year built", garage: "Garage spaces", type: "Property type",
+      t_single_family: "Single-family home", t_townhouse: "Townhouse", t_condo: "Condo", t_multi_family: "Multi-family", t_land: "Lot / land",
+      features: "Features (one per line)", featuresPh: "Hardwood floors\nFinished basement\nFenced backyard", featuresHint: "The copy can only mention features listed here or in the highlights. Anything else gets flagged or replaced.",
+      notes: "Highlights (facts only)", notesPh: "e.g. Roof replaced in 2021. Kitchen updated in 2023.", ohDate: "Open house date", ohStart: "Starts", ohEnd: "Ends",
+      step2: "2 · Photos (upload once)",
+      photoHint: "Up to 10 photos you have the rights to (JPEG, PNG, or WebP). They're resized in your browser: 2048 px for the originals on your share page, 1600 px for the video. The video uses the first 6, in your order — use the arrows to reorder.",
+      inVideo: "in video", tooMany: "Up to 10 photos — extra files were skipped.", badType: " is not a JPEG, PNG, or WebP and was skipped.",
+      step3: "3 · Video & confirmations", length: "Video length", dur15: "15 seconds (one clip)", dur30: "30 seconds (full-length pack)",
+      ratio: "Shape", landscape: "Landscape 16:9", portrait: "Portrait 9:16 (Reels / TikTok)", copyLang: "Copy language", both: "English + Español",
+      direction: "Video direction",
+      promptDefault: "Slow, steady camera glide through the home in photo order, starting outside and moving room to room. Keep every feature of the property exactly as it appears in the photos.",
+      people: "A real person appears in this clip (for example an agent or the sellers).",
+      consent: "I have that person's written consent to create an AI likeness of them (required under Illinois law), and the clip keeps them exactly as they appear.",
+      noChanges: "The clip must not add, remove, or change any feature of the property. I will review it for changes before using it.",
+      disclose: "I will label this clip as AI-generated wherever I share it (NAR recommends disclosure).",
+      ackHint: "The confirmations are required before the video can start. Your copy and original photos are made either way.",
+      credits: "credits", ownerFree: "owner — no credits",
+      step4: "4 · Make my kit", make: "Make my kit", making: "Making your kit…",
+      stCopy: "Write & check the copy", stPhotos: "Store the original photos", stVideo: "Start the video",
+      copyDone: "Copy ready — checked for fair-housing wording and invented facts.", copyTpl: "Copy ready (templates — AI unavailable or daily limit reached).",
+      photosDone: "{n} original photo(s) stored.", photosGuest: "Originals need an agent or owner login to store — copy still works.",
+      videoSkippedAck: "Video not started: tick the confirmations above, then make the kit again.",
+      videoSkippedPhotos: "Video not started: add at least one photo.",
+      fixListing: "Fill in the address and price first.",
+      g_mls: "MLS description", g_social: "Just-listed social posts", g_email: "Email to your sphere", g_video: "Listing video", g_share: "Share page (video + original photos)",
+      f_mls: "MLS public remarks", f_instagram: "Instagram", f_facebook: "Facebook", f_linkedin: "LinkedIn", f_emailSubject: "Subject", f_emailBody: "Email",
+      ai: "AI", tpl: "Template", copy: "Copy", copied: "Copied", clean: "✓ No issues found",
+      k_fair_housing: "Fair housing", k_facts: "Not in listing", k_length: "Length",
+      rendering: "Rendering your clip… this usually takes a few minutes. You can publish the share page now; it will say “Video coming soon”.",
+      videoDone: "Done. Review it for any changes to the property before sharing, and label it as AI-generated.",
+      videoDoneRepublish: "Done. Republish the share page to include the finished video.",
+      videoFailed: "The clip failed: ", refunded: " (credits/budget refunded)", download: "Download MP4", ownCost: "Your cost: ~",
+      banner: "This video was generated with AI from the listing photos and may not exactly match the property. See the original photos below.",
+      days30: "Expires in 30 days", days60: "Expires in 60 days", days90: "Expires in 90 days",
+      pubBtn: "Publish share page", publishing: "Publishing…", revokeBtn: "Turn off link", revoked: "Link turned off.",
+      shareHint: "Anyone with the link sees the AI disclosure first, then the video and your full-size original photos. If the video is still rendering, publish now and republish when it's done — the page shows “Video coming soon” meanwhile.",
+      pubMade: "Share page (read-only, expires {d}):", pubNo: "Publish needs stored original photos and an agent or owner login.",
+      discSocial: "Disclosure line for social posts", discMls: "Disclosure line for MLS remarks (separate from the description)",
+      needLogin: "Log in to CloseAssist first, then come back here.", openApp: "Open CloseAssist"
+    },
+    es: {
+      back: "← Volver a CloseAssist", title: "Kit del listado en un clic",
+      sub: "Sube las fotos de tu listado una vez y obtén todo en un solo flujo: texto revisado para el MLS, publicaciones, un correo para tus contactos, un video con IA y una página para compartir que muestra el video junto a tus fotos originales con una divulgación clara de IA.",
+      step1: "1 · El listado", srcManual: "Ingresar a mano", srcSample: "Listado de muestra (demo)", srcMls: "Cargar de MRED",
+      hManual: "Escribe los datos del listado. El kit usa solo lo que ingreses.", hSample: "Una casa inventada para practicar y hacer demos. Nunca la publiques como real.", hMls: "Carga los datos de un listado de MRED por número de MLS. Agrega tú las características.", hMlsOff: "MRED aún no está conectado (falta el token de MLS Grid).",
+      mlsPh: "N.º MLS ej. 12345678", mlsLoad: "Cargar", sampleLabel: "LISTADO DE MUESTRA – no es una propiedad real",
+      address: "Dirección", city: "Ciudad", state: "Estado", zip: "Código postal", price: "Precio de lista", beds: "Recámaras", baths: "Baños", sqft: "Pies²", lot: "Terreno pies²", year: "Año de construcción", garage: "Espacios de garaje", type: "Tipo de propiedad",
+      t_single_family: "Casa unifamiliar", t_townhouse: "Casa adosada", t_condo: "Condominio", t_multi_family: "Multifamiliar", t_land: "Terreno",
+      features: "Características (una por línea)", featuresPh: "Pisos de madera\nSótano terminado\nPatio cercado", featuresHint: "El texto solo puede mencionar características de esta lista o de los puntos destacados. Lo demás se marca o se reemplaza.",
+      notes: "Puntos destacados (solo hechos)", notesPh: "p. ej. Techo reemplazado en 2021.", ohDate: "Fecha de casa abierta", ohStart: "Inicio", ohEnd: "Fin",
+      step2: "2 · Fotos (súbelas una vez)",
+      photoHint: "Hasta 10 fotos sobre las que tengas derechos (JPEG, PNG o WebP). Se reducen en tu navegador: 2048 px para los originales de tu página y 1600 px para el video. El video usa las primeras 6, en tu orden — usa las flechas para reordenar.",
+      inVideo: "en el video", tooMany: "Hasta 10 fotos — se omitieron los archivos extra.", badType: " no es JPEG, PNG ni WebP y se omitió.",
+      step3: "3 · Video y confirmaciones", length: "Duración del video", dur15: "15 segundos (un clip)", dur30: "30 segundos (video largo)",
+      ratio: "Formato", landscape: "Horizontal 16:9", portrait: "Vertical 9:16 (Reels / TikTok)", copyLang: "Idioma del texto", both: "Inglés + Español",
+      direction: "Indicación del video",
+      promptDefault: "La cámara avanza despacio y con firmeza por la casa en el orden de las fotos, empezando afuera y pasando de cuarto en cuarto. Mantén cada característica de la propiedad exactamente como aparece en las fotos.",
+      people: "En este video aparece una persona real (por ejemplo un agente o los vendedores).",
+      consent: "Tengo el consentimiento escrito de esa persona para crear su imagen con IA (requerido por la ley de Illinois), y el video la mantiene exactamente como aparece.",
+      noChanges: "El video no debe agregar, quitar ni cambiar ninguna característica de la propiedad. Lo revisaré antes de usarlo.",
+      disclose: "Etiquetaré este video como generado con IA dondequiera que lo comparta (NAR recomienda divulgarlo).",
+      ackHint: "Las confirmaciones son necesarias antes de iniciar el video. Tu texto y tus fotos originales se hacen de todos modos.",
+      credits: "créditos", ownerFree: "dueño — sin créditos",
+      step4: "4 · Crear mi kit", make: "Crear mi kit", making: "Creando tu kit…",
+      stCopy: "Redactar y revisar el texto", stPhotos: "Guardar las fotos originales", stVideo: "Iniciar el video",
+      copyDone: "Texto listo — revisado por vivienda justa y datos inventados.", copyTpl: "Texto listo (plantillas — IA no disponible o límite diario alcanzado).",
+      photosDone: "{n} foto(s) original(es) guardada(s).", photosGuest: "Guardar originales requiere iniciar sesión como agente o dueño — el texto sí funciona.",
+      videoSkippedAck: "Video no iniciado: marca las confirmaciones arriba y vuelve a crear el kit.",
+      videoSkippedPhotos: "Video no iniciado: agrega al menos una foto.",
+      fixListing: "Primero completa la dirección y el precio.",
+      g_mls: "Descripción para el MLS", g_social: "Publicaciones de nuevo listado", g_email: "Correo para tus contactos", g_video: "Video del listado", g_share: "Página para compartir (video + fotos originales)",
+      f_mls: "Comentarios públicos del MLS", f_instagram: "Instagram", f_facebook: "Facebook", f_linkedin: "LinkedIn", f_emailSubject: "Asunto", f_emailBody: "Correo",
+      ai: "IA", tpl: "Plantilla", copy: "Copiar", copied: "Copiado", clean: "✓ Sin problemas",
+      k_fair_housing: "Vivienda justa", k_facts: "No está en el listado", k_length: "Longitud",
+      rendering: "Creando tu video… suele tardar unos minutos. Puedes publicar la página ahora; dirá “Video próximamente”.",
+      videoDone: "Listo. Revísalo por cualquier cambio a la propiedad antes de compartirlo y etiquétalo como generado con IA.",
+      videoDoneRepublish: "Listo. Vuelve a publicar la página para incluir el video terminado.",
+      videoFailed: "El video falló: ", refunded: " (créditos/presupuesto reembolsados)", download: "Descargar MP4", ownCost: "Tu costo: ~",
+      banner: "Este video fue generado con IA a partir de las fotos del listado y puede no coincidir exactamente con la propiedad. Mira las fotos originales abajo.",
+      days30: "Vence en 30 días", days60: "Vence en 60 días", days90: "Vence en 90 días",
+      pubBtn: "Publicar página", publishing: "Publicando…", revokeBtn: "Desactivar enlace", revoked: "Enlace desactivado.",
+      shareHint: "Cualquiera con el enlace ve primero la divulgación de IA, luego el video y tus fotos originales en tamaño completo. Si el video aún se está creando, publica ahora y vuelve a publicar cuando esté listo — mientras tanto la página dice “Video próximamente”.",
+      pubMade: "Página para compartir (solo lectura, vence {d}):", pubNo: "Publicar requiere fotos originales guardadas e iniciar sesión como agente o dueño.",
+      discSocial: "Línea de divulgación para redes sociales", discMls: "Línea de divulgación para comentarios del MLS (aparte de la descripción)",
+      needLogin: "Primero inicia sesión en CloseAssist y vuelve aquí.", openApp: "Abrir CloseAssist"
+    }
+  };
+  function t(k) { return (T[lang] && T[lang][k]) || T.en[k] || k; }
+
+  var S = { source: "manual", listing: { state: "IL", propertyType: "single_family" }, kits: null, viewLang: "en" };
+  try { var saved = JSON.parse(ls("ca-oneclick-v1") || "null"); if (saved && saved.listing) S = saved; } catch (e) {}
+  var CONFIG = { mls: { connected: false } }, ORG = {}, PRICING = null, IS_OWNER = null;
+  var photos = [];        // {name, original (2048 dataURL), video (1600 jpeg dataURL)}
+  var originalUrls = [];  // stored Blob URLs, in photo order
+  var jobId = "", jobDone = false, shareId = "", published = false;
+  function save() { lsSet("ca-oneclick-v1", JSON.stringify({ source: S.source, listing: S.listing })); }
+
+  function profile() { try { var d = JSON.parse(ls("ca-toolstate-v1" + (IS_GUEST || ACCT.indexOf("u_") === 0 ? "-" + ACCT : "")) || "{}"); return d["app.profile"] || {}; } catch (e) { return {}; } }
+  function agent() { var p = profile(); return { name: p.name || "", phone: p.phone || "", email: p.email || "", team: p.team || "", brokerage: ORG.name || p.brokerage || "" }; }
+  function headers() { return { "Content-Type": "application/json", "x-app-token": TOKEN || "", "x-app-client": "closeassist-web" }; }
+  function api(path, body) {
+    return fetch(path, { method: "POST", headers: headers(), body: JSON.stringify(body), cache: "no-store" }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) { var e = new Error(j.error || ("HTTP " + r.status)); e.code = j.code; e.status = r.status; throw e; } return j; });
+    });
+  }
+
+  // ---------- listing form ----------
+  var LF = ["address", "city", "state", "zip", "price", "beds", "baths", "sqft", "lotSqft", "yearBuilt", "garage", "propertyType", "notes"];
+  var NUMS = { price: 1, beds: 1, baths: 1, sqft: 1, lotSqft: 1, yearBuilt: 1, garage: 1 };
+  function fillListing() {
+    var l = S.listing;
+    LF.forEach(function (k) { $("f_" + k).value = l[k] == null ? "" : l[k]; });
+    $("f_features").value = (l.features || []).join("\n");
+    var oh = l.openHouse || {};
+    $("oh_date").value = oh.date || ""; $("oh_start").value = oh.start || ""; $("oh_end").value = oh.end || "";
+  }
+  function readListing() {
+    var l = { source: S.source === "sample" ? "sample" : S.source === "mls" ? "mls" : "manual", listingId: S.listing.listingId || "" };
+    LF.forEach(function (k) { var v = $("f_" + k).value; l[k] = NUMS[k] ? (v === "" ? null : Number(v)) : v; });
+    l.features = $("f_features").value.split("\n").map(function (s) { return s.trim(); }).filter(Boolean);
+    l.openHouse = $("oh_date").value ? { date: $("oh_date").value, start: $("oh_start").value, end: $("oh_end").value } : null;
+    return l;
+  }
+  function renderSource() {
+    document.querySelectorAll("#srcBtns button").forEach(function (b) { var s = b.getAttribute("data-src"); b.classList.toggle("on", s === S.source); b.disabled = s === "mls" && !CONFIG.mls.connected; });
+    $("mlsRow").classList.toggle("hidden", S.source !== "mls" || !CONFIG.mls.connected);
+    $("srcHint").textContent = (S.source === "sample" ? t("hSample") : S.source === "mls" ? t("hMls") : t("hManual")) + (CONFIG.mls.connected ? "" : " " + t("hMlsOff"));
+    ["sampleBanner", "sampleBanner2"].forEach(function (id) { $(id).textContent = t("sampleLabel"); $(id).classList.toggle("hidden", S.source !== "sample"); });
+  }
+  document.querySelectorAll("#srcBtns button").forEach(function (b) {
+    b.onclick = function () {
+      var src = b.getAttribute("data-src");
+      if (src === "sample") {
+        api("/api/launch-kit", { action: "sample" }).then(function (j) { S.source = "sample"; S.listing = j.listing; save(); fillListing(); renderSource(); }).catch(function (e) { $("makeErr").textContent = e.message; });
+        return;
+      }
+      if (S.source === "sample" && src !== "sample") { S.listing = { state: "IL", propertyType: "single_family" }; fillListing(); }
+      S.source = src; save(); renderSource();
+    };
+  });
+  $("mlsLoad").onclick = function () {
+    api("/api/cma", { action: "lookup", listingId: $("mlsNum").value.trim() }).then(function (c0) {
+      var c = c0.subject;
+      S.listing = Object.assign({}, S.listing, { listingId: c.listingId || "", address: c.address || "", city: c.city || "", zip: c.zip || "", price: c.listPrice, beds: c.beds, baths: (c.bathsFull || 0) + 0.5 * (c.bathsHalf || 0) || null, sqft: c.sqft, lotSqft: c.lotSqft, yearBuilt: c.yearBuilt, garage: c.garage });
+      save(); fillListing();
+    }).catch(function (e) { $("makeErr").textContent = e.message; });
+  };
+
+  // ---------- photos: resize once, two sizes ----------
+  function resize(file, maxEdge, mime, maxChars) {
+    return new Promise(function (resolve, reject) {
+      var img = new Image(), url = URL.createObjectURL(file);
+      img.onload = function () {
+        URL.revokeObjectURL(url);
+        var edge = maxEdge, out = "";
+        for (var i = 0; i < 5; i++) {
+          var s = Math.min(1, edge / Math.max(img.width, img.height));
+          var c = document.createElement("canvas");
+          c.width = Math.max(1, Math.round(img.width * s)); c.height = Math.max(1, Math.round(img.height * s));
+          c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+          var q = 0.85; out = c.toDataURL(mime, q);
+          while (out.length > maxChars && q > 0.45) { q -= 0.1; out = c.toDataURL(mime, q); }
+          if (out.length <= maxChars) break;
+          edge = Math.round(edge * 0.75);
+        }
+        resolve(out);
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error(file.name)); };
+      img.src = url;
+    });
+  }
+  function renderThumbs() {
+    var box = $("thumbs"); box.textContent = "";
+    photos.forEach(function (p, i) {
+      var d = document.createElement("div"); d.className = "thumb";
+      var ph = document.createElement("div"); ph.className = "ph";
+      var img = document.createElement("img"); img.src = p.video; img.alt = "";
+      var n = document.createElement("span"); n.className = "n"; n.textContent = String(i + 1);
+      ph.appendChild(img); ph.appendChild(n);
+      if (i < VIDEO_PHOTOS) { var v = document.createElement("span"); v.className = "vid"; v.textContent = t("inVideo"); ph.appendChild(v); }
+      var ctl = document.createElement("div"); ctl.className = "ctl";
+      [["←", -1], ["→", 1], ["✕", 0]].forEach(function (pair) {
+        var b = document.createElement("button"); b.type = "button"; b.textContent = pair[0];
+        b.onclick = function () {
+          if (pair[1] === 0) photos.splice(i, 1);
+          else { var j = i + pair[1]; if (j < 0 || j >= photos.length) return; var tmp = photos[i]; photos[i] = photos[j]; photos[j] = tmp; }
+          originalUrls = []; renderThumbs();
+        };
+        ctl.appendChild(b);
+      });
+      d.appendChild(ph); d.appendChild(ctl); box.appendChild(d);
+    });
+  }
+  $("photos").addEventListener("change", function (e) {
+    var files = Array.prototype.slice.call(e.target.files || []);
+    e.target.value = "";
+    $("photoErr").textContent = "";
+    var chain = Promise.resolve();
+    files.forEach(function (f) {
+      chain = chain.then(function () {
+        if (photos.length >= MAX_PHOTOS) { $("photoErr").textContent = t("tooMany"); return; }
+        if (!/^image\/(jpeg|png|webp)$/.test(f.type)) { $("photoErr").textContent = f.name + t("badType"); return; }
+        var mime = f.type;
+        return Promise.all([
+          resize(f, 2048, mime, 3900000),
+          resize(f, 1600, "image/jpeg", 650000)
+        ]).then(function (r) {
+          photos.push({ name: f.name, original: r[0], video: r[1] });
+          originalUrls = []; renderThumbs();
+        }).catch(function () { $("photoErr").textContent = f.name + t("badType"); });
+      });
+    });
+  });
+
+  // ---------- pricing (from the server, never hardcoded) ----------
+  function renderPrice() {
+    var pill = $("pricePill");
+    if (!PRICING) { pill.classList.add("hidden"); return; }
+    var secs = $("duration").value;
+    var credits = secs === "30" ? (PRICING.video.long || {})["30"] : (PRICING.video.short || {})["15"];
+    if (credits == null) { pill.classList.add("hidden"); return; }
+    pill.textContent = IS_OWNER ? t("ownerFree") : credits + " " + t("credits");
+    pill.classList.remove("hidden");
+  }
+  $("duration").addEventListener("change", renderPrice);
+  function loadOptions() {
+    api("/api/video-studio", { action: "options" }).then(function (j) {
+      PRICING = j.pricing || null; IS_OWNER = !!j.owner; renderPrice();
+    }).catch(function () { /* guests / rollout off: no price pill */ });
+  }
+
+  $("people").addEventListener("change", function () { $("consentRow").classList.toggle("hidden", !$("people").checked); });
+  function acksOk() {
+    return $("noChanges").checked && $("disclose").checked && (!$("people").checked || $("consent").checked);
+  }
+
+  // ---------- copy results ----------
+  var FIELD_ORDER = ["mls", "instagram", "facebook", "linkedin", "emailSubject", "emailBody"];
+  function curKit() { return S.kits && (S.kits[S.viewLang] || S.kits[Object.keys(S.kits)[0]]); }
+  function copyBtn(getText) {
+    var b = document.createElement("button"); b.type = "button"; b.className = "btn sm"; b.textContent = t("copy");
+    b.onclick = function () {
+      if (navigator.clipboard) navigator.clipboard.writeText(getText() || "").then(function () {
+        b.textContent = t("copied"); setTimeout(function () { b.textContent = t("copy"); }, 1200);
+      });
+    };
+    return b;
+  }
+  function flagList(flags) {
+    if (!flags || !flags.length) { var c = document.createElement("div"); c.className = "clean"; c.textContent = t("clean"); return c; }
+    var ul = document.createElement("ul"); ul.className = "flags";
+    flags.forEach(function (f) {
+      var li = document.createElement("li"); li.className = f.severity === "block" ? "block" : "caution";
+      var b = document.createElement("b"); b.textContent = t("k_" + f.kind);
+      li.appendChild(b);
+      li.appendChild(document.createTextNode((f.match ? " · " + f.match : "") + " — " + ((f.message && (f.message[lang] || f.message.en)) || "")));
+      ul.appendChild(li);
+    });
+    return ul;
+  }
+  function renderKit() {
+    var k = curKit();
+    $("results").classList.toggle("hidden", !k);
+    if (!k) return;
+    var langs = Object.keys(S.kits);
+    $("langTabs").classList.toggle("hidden", langs.length < 2);
+    document.querySelectorAll("#langTabs button").forEach(function (b) { b.classList.toggle("on", b.getAttribute("data-l") === S.viewLang); });
+    document.querySelectorAll("[data-fields]").forEach(function (box) {
+      box.textContent = "";
+      box.getAttribute("data-fields").split(",").forEach(function (f) {
+        var wrap = document.createElement("div"); wrap.className = "field";
+        var head = document.createElement("div"); head.className = "row head";
+        var lab = document.createElement("label"); lab.className = "h"; lab.textContent = t("f_" + f) + " ";
+        var badge = document.createElement("span");
+        var isAi = k.fields && k.fields[f] === "ai";
+        badge.className = "badge" + (isAi ? " b-ai" : ""); badge.textContent = isAi ? t("ai") : t("tpl");
+        lab.appendChild(badge); head.appendChild(lab);
+        head.appendChild(copyBtn(function () { return curKit().kit[f]; }));
+        wrap.appendChild(head);
+        var tall = /mls|Body|instagram|facebook|linkedin/.test(f);
+        var input = document.createElement(tall ? "textarea" : "input");
+        if (!tall) input.type = "text";
+        if (tall) input.style.minHeight = (f === "mls" || f === "emailBody" ? 150 : 110) + "px";
+        input.value = k.kit[f] || "";
+        input.addEventListener("input", function () {
+          var kk = curKit(); kk.kit[f] = input.value;
+          clearTimeout(input._t);
+          input._t = setTimeout(function () {
+            api("/api/launch-kit", { action: "check", field: f, text: kk.kit[f], listing: readListing() }).then(function (j) {
+              kk.flags[f] = j.flags;
+              var old = wrap.querySelector(".flags, .clean"); if (old) old.replaceWith(flagList(j.flags));
+            }).catch(function () {});
+          }, 600);
+        });
+        wrap.appendChild(input);
+        wrap.appendChild(flagList(k.flags[f]));
+        box.appendChild(wrap);
+      });
+    });
+    renderSource();
+  }
+  document.querySelectorAll("#langTabs button").forEach(function (b) {
+    b.onclick = function () { S.viewLang = b.getAttribute("data-l"); renderKit(); };
+  });
+
+  function setStep(id, cls, suffix) {
+    var el = $(id); el.className = cls || "";
+    el.textContent = t(id) + (suffix ? " — " + suffix : "");
+  }
+
+  // ---------- video polling ----------
+  var pollTimer = null;
+  function showJob(job) {
+    if (job.cost_usd != null) $("ownCost").textContent = t("ownCost") + "$" + Number(job.cost_usd).toFixed(2);
+    if (job.status === "running") { $("videoStatus").textContent = t("rendering"); return; }
+    jobDone = job.status === "succeeded";
+    if (jobDone && job.video_url) {
+      $("videoStatus").textContent = published ? t("videoDoneRepublish") : t("videoDone");
+      var player = $("player"); player.src = job.video_url; player.classList.remove("hidden");
+      var dl = $("download");
+      dl.href = job.video_url + (job.video_url.indexOf("?") < 0 ? "?" : "&") + "download=1";
+      dl.classList.remove("hidden");
+    } else {
+      $("videoStatus").textContent = "";
+      $("videoErr").textContent = t("videoFailed") + (job.error || job.status) + (job.refunded ? t("refunded") : "");
+    }
+    loadOptions();
+  }
+  function poll(id) {
+    clearTimeout(pollTimer);
+    fetch("/api/video-job?id=" + encodeURIComponent(id), { headers: headers(), cache: "no-store" })
+      .then(function (r) { return r.json().catch(function () { return {}; }); })
+      .then(function (j) {
+        if (j && j.status) showJob(j);
+        if (!j || !j.status || j.status === "running") pollTimer = setTimeout(function () { poll(id); }, POLL_MS);
+      })
+      .catch(function () { pollTimer = setTimeout(function () { poll(id); }, POLL_MS * 2); });
+  }
+
+  // ---------- the one button ----------
+  $("makeBtn").onclick = function () {
+    $("makeErr").textContent = ""; $("videoErr").textContent = "";
+    var listing = readListing(); S.listing = listing; save();
+    if (!listing.address || !listing.price) { $("makeErr").textContent = t("fixListing"); return; }
+    var btn = $("makeBtn"); btn.disabled = true; btn.textContent = t("making");
+    ["stCopy", "stPhotos", "stVideo"].forEach(function (id) { setStep(id, ""); });
+    var kitLang = $("kitLang").value;
+
+    // 1) Copy (template fallback server-side; guests get templates).
+    setStep("stCopy", "on");
+    var copyP = api("/api/launch-kit", {
+      action: IS_GUEST ? "template" : "generate", listing: listing, lang: kitLang, agent: agent()
+    }).then(function (j) {
+      S.kits = j.kits; S.viewLang = kitLang === "es" ? "es" : "en";
+      var anyAi = Object.keys(j.kits).some(function (k) { return j.kits[k].source === "ai"; });
+      setStep("stCopy", "done", anyAi && !j.reason ? t("copyDone") : t("copyTpl"));
+      renderKit();
+    }).catch(function (e) { setStep("stCopy", "bad", e.message); });
+
+    // 2) Originals, one photo per request, in the agent's order.
+    var photosP = copyP.then(function () {
+      if (!photos.length) { setStep("stPhotos", "bad", t("videoSkippedPhotos")); return; }
+      if (IS_GUEST) { setStep("stPhotos", "bad", t("photosGuest")); return; }
+      setStep("stPhotos", "on");
+      originalUrls = [];
+      var chain = Promise.resolve(), failed = 0;
+      photos.forEach(function (p, i) {
+        chain = chain.then(function () {
+          return api("/api/kit-bundle", { action: "store_originals", index: i, photo: p.original })
+            .then(function (j) { originalUrls.push(j.url); })
+            .catch(function () { failed++; });
+        });
+      });
+      return chain.then(function () {
+        if (originalUrls.length) setStep("stPhotos", failed ? "bad" : "done", t("photosDone").replace("{n}", originalUrls.length));
+        else setStep("stPhotos", "bad", t("pubNo"));
+      });
+    });
+
+    // 3) Video (only with the confirmations; failure never blocks 1–2).
+    var videoP = photosP.then(function () {
+      if (!photos.length) { setStep("stVideo", "bad", t("videoSkippedPhotos")); return; }
+      if (!acksOk()) { setStep("stVideo", "bad", t("videoSkippedAck")); return; }
+      setStep("stVideo", "on");
+      var body = {
+        prompt: $("prompt").value.trim() || t("promptDefault"),
+        duration: Number($("duration").value),
+        aspect_ratio: $("ratio").value, resolution: "720p",
+        images: photos.slice(0, VIDEO_PHOTOS).map(function (p) { return { data: p.video }; }),
+        has_people: $("people").checked,
+        acknowledgements: {
+          no_property_changes: $("noChanges").checked,
+          ai_disclosure: $("disclose").checked,
+          people_consent: $("people").checked && $("consent").checked
+        }
+      };
+      if (JSON.stringify(body).length > MAX_PAYLOAD) { setStep("stVideo", "bad", "Photos too large together."); return; }
+      return fetch("/api/video", { method: "POST", headers: headers(), body: JSON.stringify(body) })
+        .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return { status: r.status, j: j }; }); })
+        .then(function (r) {
+          if (r.status === 202 && r.j.job_id) {
+            jobId = r.j.job_id; jobDone = false;
+            setStep("stVideo", "done");
+            $("results").classList.remove("hidden");
+            showJob(r.j);
+            if (r.j.status === "running") poll(jobId);
+          } else {
+            setStep("stVideo", "bad", (r.j && r.j.error) || ("Error " + r.status));
+            $("results").classList.remove("hidden");
+          }
+        })
+        .catch(function (e) { setStep("stVideo", "bad", e.message); });
+    });
+
+    videoP.then(function () { btn.disabled = false; btn.textContent = t("make"); });
+  };
+
+  // ---------- publish / revoke ----------
+  function disclosureField(wrapId, label, text) {
+    var wrap = $(wrapId); wrap.textContent = ""; wrap.classList.remove("hidden");
+    var d = document.createElement("div"); d.className = "field";
+    var head = document.createElement("div"); head.className = "row head";
+    var lab = document.createElement("label"); lab.className = "h"; lab.textContent = label;
+    head.appendChild(lab); head.appendChild(copyBtn(function () { return text; }));
+    var input = document.createElement("textarea"); input.style.minHeight = "56px"; input.value = text; input.readOnly = true;
+    d.appendChild(head); d.appendChild(input); wrap.appendChild(d);
+  }
+  $("pubBtn").onclick = function () {
+    $("pubErr").textContent = ""; $("pubOut").textContent = "";
+    if (IS_GUEST || !originalUrls.length) { $("pubErr").textContent = t("pubNo"); return; }
+    var k = curKit();
+    var btn = $("pubBtn"); btn.disabled = true; btn.textContent = t("publishing");
+    api("/api/kit-bundle", {
+      action: "publish", listing: readListing(), kit: k ? k.kit : {}, lang: S.viewLang,
+      agent: agent(), originals: originalUrls, job_id: jobId || undefined,
+      days: Number($("shareDays").value)
+    }).then(function (j) {
+      shareId = j.id; published = true;
+      var url = location.origin + j.path;
+      var d = new Date(j.exp * 1000).toLocaleDateString(lang === "es" ? "es-US" : "en-US");
+      var out = $("pubOut"); out.textContent = t("pubMade").replace("{d}", d) + " ";
+      var a = document.createElement("a"); a.href = url; a.target = "_blank"; a.rel = "noopener"; a.textContent = url;
+      out.appendChild(a);
+      $("revokeBtn").classList.remove("hidden");
+      if (j.disclosure) {
+        disclosureField("socialDiscWrap", t("discSocial"), j.disclosure.social);
+        disclosureField("mlsDiscWrap", t("discMls"), j.disclosure.mls);
+      }
+    }).catch(function (e) { $("pubErr").textContent = e.message; })
+      .then(function () { btn.disabled = false; btn.textContent = t("pubBtn"); });
+  };
+  $("revokeBtn").onclick = function () {
+    if (!shareId) return;
+    api("/api/present-share", { action: "revoke", id: shareId }).then(function () {
+      $("pubOut").textContent = t("revoked");
+      $("revokeBtn").classList.add("hidden");
+      shareId = ""; published = false;
+    }).catch(function (e) { $("pubErr").textContent = e.message; });
+  };
+
+  // ---------- language + boot ----------
+  function applyLang() {
+    document.documentElement.lang = lang;
+    $("lang").textContent = lang === "es" ? "EN" : "ES";
+    document.querySelectorAll("[data-t]").forEach(function (el) { el.textContent = t(el.getAttribute("data-t")); });
+    document.querySelectorAll("[data-tp]").forEach(function (el) { el.placeholder = t(el.getAttribute("data-tp")); });
+    $("shareDisc").textContent = t("banner");
+    if (!$("prompt").value || $("prompt").value === T.en.promptDefault || $("prompt").value === T.es.promptDefault) $("prompt").value = t("promptDefault");
+    ["stCopy", "stPhotos", "stVideo"].forEach(function (id) { if (!$(id).className) setStep(id, ""); });
+    renderSource(); renderThumbs(); renderPrice();
+    if (S.kits) renderKit();
+  }
+  $("lang").onclick = function () { lang = lang === "es" ? "en" : "es"; lsSet("ca-lang", lang); applyLang(); };
+
+  if (!TOKEN) {
+    $("main").classList.add("hidden");
+    var g = $("gate"); g.classList.remove("hidden");
+    var p = document.createElement("p"); p.textContent = t("needLogin");
+    var a = document.createElement("a"); a.className = "back"; a.href = "/app.html"; a.textContent = t("openApp");
+    g.appendChild(p); g.appendChild(a);
+    applyLang(); return;
+  }
+  $("kitLang").value = lang;
+  fillListing(); applyLang();
+  api("/api/cma", { action: "config" }).then(function (j) { CONFIG = j; if (S.source === "mls" && !j.mls.connected) S.source = "manual"; renderSource(); }).catch(function () {});
+  api("/api/org", { action: "get" }).then(function (j) { ORG = j.branding || {}; }).catch(function () {});
+  loadOptions();
+})();
+</script>
+</body>
+</html>
