@@ -47,13 +47,48 @@ the server links it to the CRM contact (`idx:trk:link:<slug>:<visitorHash>`):
   showing requests) — linked in `lib/idx-leads.js`;
 - saved-search signup (`save_search`);
 - any signed-in client-portal action (magic-link session identifies the
-  contact; the browser's `visitorId` is attached on the next portal call).
+  contact; the browser's `visitorId` is attached on the next portal call);
+- a **link token** in any `track` / lead / portal payload (below) — this is
+  what makes portal linking work through the withsoza.com proxy.
 
 Linking is retroactive: the visitor's retained searches/views immediately
-appear on the contact card, and future events keep attaching. Note the portal
-session cookie does not survive the withsoza.com proxy, so portal linking
-happens on the CloseAssist domain; form/saved-search linking works through
-both. Unsubscribe clicks deliberately do **not** link a visitor.
+appear on the contact card, and future events keep attaching. Unsubscribe
+clicks deliberately do **not** link a visitor.
+
+## Link tokens (portal identity through the proxy)
+
+The client-portal session cookie is stripped by the withsoza.com proxy, so a
+signed-in client also carries a purpose-scoped **link token** in
+`localStorage` (`ca-idx-link-<slug>`), sent as `linkToken` in `POST /api/idx`
+payloads alongside `visitorId`. The server verifies it and links the visitor
+to that contact before recording the event, so searches/views through
+`withsoza.com/homes` attach to the contact exactly as on `closeassist.app`.
+
+- Format `lt1.<agentSlug>.<contactId>.<expiryBase36>.<hmac32>`, HMAC-SHA256
+  keyed by `APP_SECRET` over a purpose string (`idx-link-v1:…`), verified in
+  constant time. Bound to one agent slug + one contact; wrong-agent,
+  expired, or forged tokens link nothing.
+- **Linking only.** A link token is never accepted as portal authentication:
+  `portal_me` / favorites / notes / showing requests still require the
+  magic-link session cookie. A stolen token can at worst misattribute
+  searches/views to that contact — it cannot open their saved homes.
+- Expiry 90 days (matches tracking retention), refreshed in every
+  authenticated portal response. Never stored server-side; the raw token
+  appears in no Redis key or event.
+- Issued three ways, all fragment-carried so it is never sent to a server or
+  logged: portal magic-link sign-in redirects to
+  `/homes/<slug>/account#ca-lt=<token>`; listing-alert email links append
+  `#ca-lt=<token>`; authenticated portal responses return a fresh
+  `linkToken`. The page moves it to `localStorage` and strips it from the
+  URL (`history.replaceState`). Signing out clears it.
+- If `APP_SECRET` is unset, no token is issued and linking falls back to
+  forms / saved-search signup / the session cookie.
+- Scope note: the portal *UI* itself (saved homes, notes) remains
+  cookie-session-bound, so through the proxy it still asks for a sign-in
+  link; only activity linking crosses the proxy. (localStorage is also
+  per-origin: a token stored on `closeassist.app` does not appear on
+  `withsoza.com` until the client arrives there via an alert-email or
+  sign-in link, or submits a form there.)
 
 ## Storage, retention, privacy
 
@@ -106,3 +141,9 @@ with `textContent`, never `innerHTML` (EN/ES labels included).
    The Site Activity recent feed now names the lead instead of "Anonymous".
 5. Browse more listings, reload the contact — new views keep attaching.
 6. Confirm the privacy note is visible in the `/homes` footer.
+7. Portal-through-proxy: request a portal sign-in link, open it (it lands on
+   `withsoza.com/homes/<slug>/account#ca-lt=…`, fragment stripped on load),
+   then browse listings on `withsoza.com/homes` — the views appear on the
+   contact's **Home Search Activity**. Same check from a listing-alert email
+   link. Confirm the account page itself still requires the sign-in link
+   (the link token alone never signs anyone in).

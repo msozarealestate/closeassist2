@@ -29,7 +29,7 @@ import { CrmError } from "../lib/crm-core.js";
 import { CONSENT_TEXT } from "./crm.js";
 import { readBody, defaultDeps, chicagoDay } from "../lib/present-http.js";
 import { portalEnabled, portalPost, consumeLink, createSession, cookieHeader, firstSignInOptIn, parseCookie, readSession } from "../lib/idx-portal.js";
-import { recordTrackEvent, linkVisitorToContact, trackRateLimited } from "../lib/idx-tracking.js";
+import { recordTrackEvent, linkVisitorToContact, linkVisitorByToken, issueLinkToken, trackRateLimited } from "../lib/idx-tracking.js";
 import { renderPortalPage } from "../lib/idx-portal-page.js";
 import { createEmailSender } from "../lib/email-send.js";
 import { alertsEnabled, recordSearchSignup, verifyUnsub, unsubscribePerson, EMAIL_OPT_IN_TEXT, SMS_CONSENT_TEXT } from "../lib/idx-alerts.js";
@@ -92,7 +92,11 @@ export function createIdxHandler(deps) {
       try { await firstSignInOptIn(redis1, rec.pid, { nowMs: deps.now() }); } catch (e) { console.error("portal first sign-in", e && e.message); }
       const session = await createSession(redis1, rec.pid, deps.now());
       res.setHeader("Set-Cookie", cookieHeader(session));
-      res.setHeader("Location", `/homes/${encodeURIComponent(rec.agent)}/account`);
+      // The withsoza.com proxy strips Set-Cookie, so also hand the page a
+      // linking-only token in the URL fragment (never sent to a server; the
+      // page moves it to localStorage and strips it). Not portal auth.
+      const lt = issueLinkToken(env.APP_SECRET, { agentSlug: rec.agent, contactId: rec.pid, nowMs: deps.now() });
+      res.setHeader("Location", `/homes/${encodeURIComponent(rec.agent)}/account${lt ? `#ca-lt=${lt}` : ""}`);
       return res.status(303).send("");
     }
     if (!idxEnabled(env)) return notFound(req, res, isPage);
@@ -117,6 +121,7 @@ export function createIdxHandler(deps) {
         // Best-effort analytics: always 200, never blocks search/forms.
         try {
           if (!(await trackRateLimited(redis, { ip, visitorId: body.visitorId, nowMs }))) {
+            if (body.linkToken) await linkVisitorByToken(redis, { secret: env.APP_SECRET, agentSlug: agent.slug, visitorId: body.visitorId, linkToken: body.linkToken, nowMs });
             const payload = { ...body };
             if (body.event === "listing_view") {
               // Only displayable (Active/Coming Soon, IDX-eligible) listings are
@@ -145,6 +150,7 @@ export function createIdxHandler(deps) {
           try {
             const pid = await readSession(redis, parseCookie(req.headers && req.headers.cookie));
             if (pid) await linkVisitorToContact(redis, { agentSlug: agent.slug, visitorId: body.visitorId, contactId: pid, nowMs });
+            else if (body.linkToken) await linkVisitorByToken(redis, { secret: env.APP_SECRET, agentSlug: agent.slug, visitorId: body.visitorId, linkToken: body.linkToken, nowMs });
           } catch (e) { console.error("idx portal link error", e && e.message); }
         }
         if (!portalEnabled(env)) return res.status(404).json({ error: "Not found.", code: "not_found" });

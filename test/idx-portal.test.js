@@ -56,7 +56,9 @@ async function signIn(h, sent, email = "client@example.com") {
   const tok = tokenOf(sent[sent.length - 1]);
   const l = await hit(h, { method: "POST", query: { portal_login: tok, agent: "miguel-soza" } });
   assert.equal(l.statusCode, 303);
-  assert.equal(l.headers.location, "/homes/miguel-soza/account");
+  // Redirect carries a linking-only token in the fragment (proxy-safe
+  // activity attribution; not portal auth — see lib/idx-tracking.js).
+  assert.match(l.headers.location, /^\/homes\/miguel-soza\/account#ca-lt=lt1\.miguel-soza\./);
   const c = l.headers["set-cookie"];
   return { tok, cookie: c.split(";")[0], setCookie: c };
 }
