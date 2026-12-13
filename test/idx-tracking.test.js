@@ -45,6 +45,33 @@ test("tracking: records search + listing_view, summary aggregates", async () => 
   assert.ok(!("vh" in d7.recent[0]));           // visitor hash never exposed
 });
 
+test("tracking: summary window is whole UTC days — totals match feed/breakdowns at the boundary", async () => {
+  const redis = new PresentRedis();
+  const days = 7;
+  // Oldest partial day: after a rolling nowMs - days*DAY cutoff but before
+  // UTC midnight of the oldest counted day. Must be out of EVERYTHING
+  // (totals, recent, breakdowns), not just the day-counter totals.
+  const partialDay = NOW - days * DAY + 3600000;
+  await recordTrackEvent(redis, { agentSlug: SLUG, body: search({ where: "Partial Town" }), userAgent: UA, nowMs: partialDay });
+  await recordTrackEvent(redis, { agentSlug: SLUG, body: view({ visitorId: V2, listingId: "12888888", address: "2 Partial St" }), userAgent: UA, nowMs: partialDay });
+  // Inside the window (oldest counted UTC day), plus one exactly at its
+  // UTC-midnight start, which counts.
+  const windowStart = Math.floor(NOW / DAY) * DAY - (days - 1) * DAY;
+  await recordTrackEvent(redis, { agentSlug: SLUG, body: search(), userAgent: UA, nowMs: windowStart });
+  await recordTrackEvent(redis, { agentSlug: SLUG, body: view(), userAgent: UA, nowMs: NOW });
+
+  const s = await getAgentActivitySummary(redis, SLUG, { days, nowMs: NOW });
+  assert.equal(s.searches, 1);
+  assert.equal(s.listingViews, 1);
+  assert.equal(s.recent.length, 2);
+  assert.equal(s.recent.filter((e) => e.type === "search").length, s.searches);
+  assert.equal(s.recent.filter((e) => e.type === "listing_view").length, s.listingViews);
+  assert.deepEqual(s.topSearches, [{ where: "Woodstock", count: 1 }]);
+  assert.equal(s.topListings.length, 1);
+  assert.equal(s.topListings[0].listingId, "12999999");
+  assert.equal(s.visitors, 1);   // partial-day visitor not counted either
+});
+
 test("tracking: bots and invalid input are dropped, strings truncated", async () => {
   const redis = new PresentRedis();
   for (const ua of ["Googlebot/2.1", "facebookexternalhit/1.1", "curl/8.0", "HeadlessChrome/120", ""]) {
