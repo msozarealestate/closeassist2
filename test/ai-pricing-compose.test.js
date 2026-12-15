@@ -84,7 +84,7 @@ const spent = async (redis) => Number((await redis.get(`lv:spend:${chicagoDay(NO
 
 describe("pricing: build your own (every price comes from VIDEO_PRICES)", () => {
   test("the price table, and the unchanged $1 credit packs", () => {
-    assert.deepEqual(VIDEO_PRICES, { video: { 4: 3, 5: 3.5, 6: 4, 8: 5.5, 10: 7, 15: 10.5, 30: 22, 45: 32, 60: 42 }, voiceover: 0.5, staging: 0.5, captions: 0.5 });
+    assert.deepEqual(VIDEO_PRICES, { video: { 4: 3, 5: 3.5, 6: 4, 8: 5.5, 10: 7, 15: 10.5, 30: 22, 45: 32, 60: 42 }, preview: { 4: 1, 5: 1.5, 6: 1.5, 8: 2, 10: 2.5, 15: 3.5, 30: 7, 45: 10.5, 60: 14 }, voiceover: 0.5, staging: 0.5, captions: 0.5 }); // preview = proposed 360p draft prices, flag off by default
     assert.deepEqual(DURATIONS.map(displayCredits), [3, 3.5, 4, 5.5, 7, 10.5]); // the short ladder did not change
     assert.deepEqual([30, 45, 60].map(displayCredits), [22, 32, 42]);
     assert.deepEqual([packById("p20").credits, packById("p40").credits, packById("p75").credits, packById("p150").credits], [20, 46, 94, 200]);

@@ -9,6 +9,7 @@ import { setCors, gateVideo, defaultDeps, publicJob, isOwnerRequest } from "../l
 import { advancePack, failPack } from "../lib/video-pack-job.js";
 import { PACK_EXPIRE_MS } from "../lib/video-pack-config.js";
 import { finishJob, composeIfNeeded, needsCompose, MAX_COMPOSE_ATTEMPTS } from "../lib/video-finish.js";
+import { advancePreviewJob, publicPreview } from "../lib/video-preview.js";
 
 // 300s: the finishing step (ffmpeg in a Vercel Sandbox) runs inside a poll.
 export const config = { maxDuration: 300 };
@@ -33,6 +34,16 @@ export function createVideoJobHandler(deps) {
     const redis = deps.makeRedis(cfg);
     let job = await loadJob(redis, id);
     if (!job || job.account !== account) return res.status(404).json({ error: "No such video job.", code: "not_found" });
+    // 360p preview drafts poll here too (this route has the 300s limit the
+    // stitching step needs). Preview jobs only exist while
+    // LISTING_VIDEO_PREVIEWS_ENABLED has been on; finals are untouched.
+    if (job.kind === "preview") {
+      if (job.status !== "running") return res.status(200).json(publicPreview(job, { owner: ownerView }));
+      if (!(await redis.setNx(`lv:lock:${id}`, "1", 300))) return res.status(200).json(publicPreview(job, { owner: ownerView }));
+      try { job = await advancePreviewJob({ job, redis, deps, cfg }); }
+      finally { await redis.del(`lv:lock:${id}`).catch(() => {}); }
+      return res.status(200).json(publicPreview(job, { owner: ownerView }));
+    }
     if (TERMINAL.has(job.status)) {
       // A finished render whose finishing step has not produced the final file yet (not switched on, or it failed): retry it.
       const retry = job.status === "succeeded" && deps.composer && deps.composer.live && needsCompose(job) && (job.studio.compose_attempts || 0) < MAX_COMPOSE_ATTEMPTS;

@@ -347,7 +347,9 @@
       <p class="hint" id="costHint" data-t="costHint">Charged only for what you ticked above. The video is charged when it starts and refunded if it fails.</p>
       <p class="hint hidden" id="noVideoNote" data-t="noVideoNote"></p>
       <p class="hint" id="blockers" style="color:var(--amberDeep)"></p>
+      <button id="goPreview" class="go hidden" type="button" disabled>Preview (cheap draft)</button>
       <button class="go" id="go" type="button" disabled data-t="generate">Make the video</button>
+      <p class="hint hidden" id="previewHint"></p>
       <p class="err" id="err"></p>
     </div>
   </div>
@@ -357,6 +359,17 @@
     <p class="hint hidden" id="ownCost"></p>
     <div class="vwrap"><video id="player" class="hidden" controls playsinline></video><span id="vBadge" class="stagedbadge hidden"></span></div>
     <p class="hint hidden" id="heldNote"></p>
+    <div id="previewReview" class="box hidden">
+      <b data-t="pvLabel">Preview, 360p draft</b>
+      <p class="hint" data-t="pvNote">The final is rendered fresh at 720p from the same photos and direction, so small details can differ from this preview.</p>
+      <p class="hint hidden" id="pvShotsNote"></p>
+      <p class="hint" id="pvTotal"></p>
+      <div class="actions">
+        <button id="pvFinal" type="button" class="sec main">Render final (720p)</button>
+        <button id="pvAgain" type="button" class="sec" data-t="pvAgain">Change and preview again</button>
+      </div>
+      <p class="err" id="pvErr"></p>
+    </div>
     <div class="actions">
       <a id="download" class="primary hidden" target="_blank" rel="noopener" data-t="download">Download MP4</a>
       <button id="exportInfo" type="button" class="hidden" data-t="exportInfo">Download export info (JSON)</button>
@@ -482,6 +495,10 @@
   function cru(n) { return fmtCr(n) + " " + (Number(n) === 1 ? t("credit") : t("credits")); }
   function vprice(d) { return PRICES ? (PRICES.video.short[d] != null ? PRICES.video.short[d] : PRICES.video.long[d]) : null; }
   function isLong(d) { return !!(PRICES && PRICES.video.long[d] != null); }
+  // Cheap 360p previews: only when the server advertises preview prices
+  // (LISTING_VIDEO_PREVIEWS_ENABLED). Otherwise the page is exactly as before.
+  function previewsOn() { return !!(PRICES && PRICES.preview); }
+  function pprice(d) { return previewsOn() ? (PRICES.preview.short[d] != null ? PRICES.preview.short[d] : PRICES.preview.long[d]) : null; }
   function videoSecs() { return Number($("duration").value) || 0; }
   function chargesNow() { return !!(studioOpts && studioOpts.live && !studioOpts.owner); }
   var MAX_BYTES = 10 * 1024 * 1024, MAX_EDGE = 1600, POLL_MS = 8000, MAX_PAYLOAD = 4 * 1024 * 1024;
@@ -639,7 +656,15 @@
     slideSlateHint:"Ends the tour with a 3-second slate from your My brand profile.",
     slideMake:"Make my slide tour", slideMaking:"Making your slide tour… this takes under a minute.",
     slideDone:"Done — {sec} seconds, {w}×{h}, silent. Review it before sharing.",
-    slideNeed:"Add 3 to 12 photos first.", slideTooMany:"Up to 12 photos.", joining:"Joining the shots, laying the narration, and finishing your video…", longFailed:"The video failed: "
+    slideNeed:"Add 3 to 12 photos first.", slideTooMany:"Up to 12 photos.", joining:"Joining the shots, laying the narration, and finishing your video…", longFailed:"The video failed: ",
+    pvBtn:"Preview (cheap draft)", pvHint:"Preview first at 360p for about a third of the price, watch it, then render the final at 720p \u2014 or skip the preview and make the video directly. Extras are charged as above either way.",
+    pvLabel:"Preview, 360p draft", pvRendering:"Rendering your 360p preview\u2026 this usually takes a few minutes.",
+    pvDone:"Preview ready. This is a 360p draft for review only \u2014 it cannot be downloaded or shared as the final.",
+    pvNote:"The final is rendered fresh at 720p from the same photos and direction, so small details can differ from this preview.",
+    pvFinal:"Render final (720p)", pvAgain:"Change and preview again",
+    pvTotal:"This video so far: {cr} credits (previews + final).",
+    pvShots:"Stitching is not available, so the preview shots play in order.",
+    pvFailed:"The preview failed: "
   });
   Object.assign(T.es, {
     orderTitle:"Arma tu pedido", orderHint:"Elige solo lo que quieras. Cada artículo tiene su propio precio y solo pagas lo que marques.",
@@ -672,7 +697,15 @@
     slideSlateHint:"Termina el recorrido con un cierre de 3 segundos de tu perfil Mi marca.",
     slideMake:"Crear mi recorrido", slideMaking:"Creando tu recorrido… tarda menos de un minuto.",
     slideDone:"Listo: {sec} segundos, {w}×{h}, sin sonido. Revísalo antes de compartirlo.",
-    slideNeed:"Agrega primero de 3 a 12 fotos.", slideTooMany:"Hasta 12 fotos.", joining:"Uniendo las tomas, agregando la narración y terminando tu video…", longFailed:"El video falló: "
+    slideNeed:"Agrega primero de 3 a 12 fotos.", slideTooMany:"Hasta 12 fotos.", joining:"Uniendo las tomas, agregando la narración y terminando tu video…", longFailed:"El video falló: ",
+    pvBtn:"Vista previa (borrador barato)", pvHint:"Primero mira una vista previa en 360p por cerca de un tercio del precio, y luego crea el final en 720p \u2014 o salta la vista previa y crea el video directo. Los extras se cobran como arriba de cualquier forma.",
+    pvLabel:"Vista previa, borrador 360p", pvRendering:"Creando tu vista previa en 360p\u2026 normalmente tarda unos minutos.",
+    pvDone:"Vista previa lista. Es un borrador en 360p solo para revisar: no se puede descargar ni compartir como el final.",
+    pvNote:"El final se crea de nuevo en 720p con las mismas fotos e indicaci\u00f3n, as\u00ed que peque\u00f1os detalles pueden diferir de esta vista previa.",
+    pvFinal:"Crear el final (720p)", pvAgain:"Cambiar y ver otra vista previa",
+    pvTotal:"Este video hasta ahora: {cr} cr\u00e9ditos (vistas previas + final).",
+    pvShots:"No se pueden unir las tomas, as\u00ed que se reproducen en orden.",
+    pvFailed:"La vista previa fall\u00f3: "
   });
   function fmt(k, o) { return t(k).replace(/\{(\w+)\}/g, function (m, n) { return o[n] != null ? o[n] : m; }); }
   function t(k) { return (T[lang] && T[lang][k]) || T.en[k] || k; }
@@ -692,6 +725,7 @@
     return Promise.all([import("/js/story-cards.mjs"), import("/js/photo-fixes.mjs"), import("/js/zip.mjs")]).then(function (r) { MODS = { cards: r[0], fix: r[1], zip: r[2] }; return MODS; });
   }
   var pollTimer = null;
+  var previewSpend = 0, previewCounted = {}, currentPreviewId = null, finalSpend = 0;
 
   function applyLang() {
     document.documentElement.lang = lang;
@@ -806,6 +840,17 @@
     $("slateHint").textContent = brandOnServer ? t("slateHint") : t("slateNeed");
     $("blockers").textContent = why.join(" ");
     $("go").disabled = !hasVideo || !PRICES || !ok || why.length > 0;
+    var pv = previewsOn() && hasVideo;
+    $("goPreview").classList.toggle("hidden", !pv);
+    $("previewHint").classList.toggle("hidden", !pv);
+    if (pv) {
+      $("goPreview").textContent = t("pvBtn") + " \u2014 " + cru(pprice(vs));
+      $("goPreview").disabled = $("go").disabled;
+      $("previewHint").textContent = t("pvHint");
+      $("go").textContent = t("generate") + " \u2014 " + cru(vprice(vs));
+    } else {
+      $("go").textContent = t("generate");
+    }
   }
   ["duration", "people", "consent", "noChanges", "disclose", "voOn", "stOn", "capOn", "stAck", "fxOn", "skyAck", "slateOn"].forEach(function (id) { $(id).addEventListener("change", refresh); });
   $("stOn").addEventListener("change", renderThumbs); $("stAck").addEventListener("change", renderThumbs);
@@ -971,12 +1016,55 @@
     var span = document.createElement("span"); span.textContent = text; s.appendChild(span);
   }
 
+  function pvTotalLine() {
+    $("pvTotal").textContent = fmt("pvTotal", { cr: fmtCr(Math.round((previewSpend + finalSpend) * 10) / 10) });
+  }
   function showJob(job) {
-    if (job && job.job_id) lastJob = job;
+    if (job && job.job_id && job.kind !== "preview") lastJob = job;
     $("result").classList.remove("hidden");
     var oc = $("ownCost");
     if (job.cost_usd != null) { oc.textContent = t("ownCost") + "$" + Number(job.cost_usd).toFixed(2); oc.classList.remove("hidden"); }
     else { oc.classList.add("hidden"); }
+    if (job.kind === "preview") {
+      currentPreviewId = job.job_id;
+      if (job.credits_charged && !previewCounted[job.job_id]) {
+        previewCounted[job.job_id] = job.credits_charged; previewSpend += job.credits_charged;
+      }
+      if ((job.status === "failed" || job.status === "cancelled") && previewCounted[job.job_id]) {
+        previewSpend -= previewCounted[job.job_id]; delete previewCounted[job.job_id];
+      }
+      $("download").classList.add("hidden"); $("exportInfo").classList.add("hidden");
+      if (job.status === "running") {
+        var pp = job.progress;
+        showStatus("running", pp && job.pack_video ? (pp.stage === "finishing" ? t("joining") : fmt("shotOf", { n: Math.min(pp.shots_done + 1, pp.shots_total), t: pp.shots_total })) : t("pvRendering"));
+        return;
+      }
+      lsSet("lv-last-job", "");
+      loadOptions();
+      $("again").classList.remove("hidden");
+      if (job.status === "succeeded") {
+        showStatus("done", t("pvDone"));
+        var src = job.preview_url || (job.preview_shots && job.preview_shots[0]);
+        if (src) { $("player").src = src; $("player").classList.remove("hidden"); }
+        $("vBadge").textContent = t("pvLabel"); $("vBadge").classList.remove("hidden");
+        $("heldNote").classList.add("hidden");
+        $("previewReview").classList.remove("hidden");
+        $("pvFinal").classList.remove("hidden"); $("pvAgain").classList.remove("hidden");
+        $("pvFinal").disabled = false;
+        $("pvFinal").textContent = t("pvFinal") + " \u2014 " + cru(job.final_credits);
+        var shotsNote = !job.stitched && job.preview_shots && job.preview_shots.length > 1;
+        $("pvShotsNote").textContent = shotsNote ? t("pvShots") : "";
+        $("pvShotsNote").classList.toggle("hidden", !shotsNote);
+        pvTotalLine();
+      } else if (job.status === "expired") {
+        showStatus("err", t("expired"));
+        $("previewReview").classList.add("hidden");
+      } else {
+        showStatus("err", t("pvFailed") + (job.error || ""));
+        $("previewReview").classList.add("hidden");
+      }
+      return;
+    }
     if (job.status === "running") {
       var pg = job.progress;
       showStatus("running", pg && job.pack_video ? (pg.stage === "finishing" ? t("joining") : fmt("shotOf", { n: Math.min(pg.shots_done + 1, pg.shots_total), t: pg.shots_total })) : t("rendering"));
@@ -1016,9 +1104,7 @@
       .catch(function () { pollTimer = setTimeout(function () { poll(id); }, POLL_MS * 2); });
   }
 
-  $("go").onclick = function () {
-    $("err").textContent = "";
-    if (!videoSecs()) return;
+  function videoBody() {
     var body = {
       prompt: $("prompt").value.trim(),
       duration: videoSecs(),
@@ -1029,13 +1115,16 @@
       acknowledgements: { no_property_changes: $("noChanges").checked, ai_disclosure: $("disclose").checked, people_consent: $("people").checked && $("consent").checked }
     };
     var st = studioPayload(); if (st) body.studio = st;
+    return body;
+  }
+  function startRender(url, body, btn, label) {
     var json = JSON.stringify(body);
     if (json.length > MAX_PAYLOAD) { $("err").textContent = t("payload"); return; }
-    $("go").disabled = true; $("go").textContent = t("working");
-    fetch(API_START, { method: "POST", headers: headers(), body: json })
+    btn.disabled = true; btn.textContent = t("working");
+    fetch(url, { method: "POST", headers: headers(), body: json })
       .then(function (res) { return res.json().catch(function () { return {}; }).then(function (b) { return { res: res, b: b }; }); })
       .then(function (r) {
-        $("go").textContent = t("generate");
+        btn.textContent = label();
         if (handleAuth(r.res, r.b)) return;
         if (r.res.status === 202 && r.b.job_id) {
           lsSet("lv-last-job", r.b.job_id);
@@ -1047,13 +1136,57 @@
           refresh();
         }
       })
-      .catch(function () { $("go").textContent = t("generate"); $("err").textContent = t("network"); refresh(); });
+      .catch(function () { btn.textContent = label(); $("err").textContent = t("network"); refresh(); });
+  }
+  $("go").onclick = function () {
+    $("err").textContent = "";
+    if (!videoSecs()) return;
+    startRender(API_START, videoBody(), $("go"), function () { return previewsOn() ? t("generate") + " \u2014 " + cru(vprice(videoSecs())) : t("generate"); });
+  };
+  $("goPreview").onclick = function () {
+    $("err").textContent = "";
+    if (!videoSecs() || !previewsOn()) return;
+    var body = videoBody();
+    delete body.resolution; // 360p is chosen on the server, never by the page
+    body.action = "preview";
+    startRender("/api/video-preview", body, $("goPreview"), function () { return t("pvBtn") + " \u2014 " + cru(pprice(videoSecs())); });
+  };
+  $("pvFinal").onclick = function () {
+    if (!currentPreviewId) return;
+    $("pvErr").textContent = "";
+    $("pvFinal").disabled = true;
+    fetch("/api/video-preview", { method: "POST", headers: headers(), body: JSON.stringify({ action: "render_final", preview_job_id: currentPreviewId }) })
+      .then(function (res) { return res.json().catch(function () { return {}; }).then(function (b) { return { res: res, b: b }; }); })
+      .then(function (r) {
+        if (handleAuth(r.res, r.b)) return;
+        if (r.res.status === 202 && r.b.job_id) {
+          finalSpend = r.b.credits || 0;
+          $("pvFinal").classList.add("hidden"); $("pvAgain").classList.add("hidden");
+          pvTotalLine();
+          lsSet("lv-last-job", r.b.job_id);
+          showJob(r.b);
+          if (r.b.status === "running") poll(r.b.job_id);
+        } else {
+          $("pvFinal").disabled = false;
+          $("pvErr").textContent = (r.b && r.b.error) || ("Error " + r.res.status);
+        }
+      })
+      .catch(function () { $("pvFinal").disabled = false; $("pvErr").textContent = t("network"); });
+  };
+  $("pvAgain").onclick = function () {
+    // Back to the form with the same photos and settings filled in.
+    clearTimeout(pollTimer); lsSet("lv-last-job", "");
+    $("result").classList.add("hidden"); $("player").classList.add("hidden"); $("player").removeAttribute("src");
+    $("previewReview").classList.add("hidden"); $("vBadge").classList.add("hidden");
+    $("form").classList.remove("hidden"); refresh();
   };
 
   $("again").onclick = function () {
     clearTimeout(pollTimer); lsSet("lv-last-job", "");
     $("result").classList.add("hidden"); $("player").classList.add("hidden"); $("player").removeAttribute("src");
     $("download").classList.add("hidden"); $("again").classList.add("hidden"); $("exportInfo").classList.add("hidden"); $("vBadge").classList.add("hidden"); $("heldNote").classList.add("hidden");
+    $("previewReview").classList.add("hidden");
+    previewSpend = 0; previewCounted = {}; currentPreviewId = null; finalSpend = 0;
     $("form").classList.remove("hidden"); refresh();
   };
 
