@@ -1046,6 +1046,14 @@
         showStatus("done", t("pvDone"));
         var src = job.preview_url || (job.preview_shots && job.preview_shots[0]);
         if (src) { $("player").src = src; $("player").classList.remove("hidden"); }
+        if (!job.preview_url && job.preview_shots && job.preview_shots.length > 1) {
+          var shotIdx = 0, shots = job.preview_shots;
+          $("player").onended = function () {
+            shotIdx = (shotIdx + 1) % shots.length;
+            $("player").src = shots[shotIdx];
+            var p = $("player").play(); if (p && p.catch) p.catch(function () {});
+          };
+        } else { $("player").onended = null; }
         $("vBadge").textContent = t("pvLabel"); $("vBadge").classList.remove("hidden");
         $("heldNote").classList.add("hidden");
         $("previewReview").classList.remove("hidden");
@@ -1075,6 +1083,7 @@
     $("again").classList.remove("hidden");
     if (job.status === "succeeded" && job.video_url) {
       showStatus("done", t("done"));
+      $("player").onended = null;
       $("player").src = job.video_url; $("player").classList.remove("hidden");
       var held = !!job.download_blocked;
       $("vBadge").textContent = t("stagedBadge"); $("vBadge").classList.toggle("hidden", !job.virtually_staged);
