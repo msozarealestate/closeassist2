@@ -269,6 +269,7 @@
           <div><label class="h" for="voLang" data-t="voLang">Narration language</label><select id="voLang"></select></div>
         </div>
         <p class="hint" data-t="voVoiceHint">Preset voices only. No voice is cloned or copied from anyone.</p>
+        <p class="hint hidden" id="voElNote" style="color:var(--amberDeep)"></p>
         <div class="actions">
           <button type="button" class="sec" id="voWrite" data-t="voWrite">Write the script from my facts</button>
           <button type="button" class="sec" id="voAi" data-t="voAi">Draft with AI</button>
@@ -363,6 +364,8 @@
       <b data-t="pvLabel">Preview, 360p draft</b>
       <p class="hint" data-t="pvNote">The final is rendered fresh at 720p from the same photos and direction, so small details can differ from this preview.</p>
       <p class="hint hidden" id="pvShotsNote"></p>
+      <p class="hint hidden" id="pvNarrationNote"></p>
+      <audio id="pvNarrationAudio" class="hidden"></audio>
       <p class="hint" id="pvTotal"></p>
       <div class="actions">
         <button id="pvFinal" type="button" class="sec main">Render final (720p)</button>
@@ -528,7 +531,7 @@
       fHint:"The narration reads your features exactly as typed. Type them in the narration language for the best sound.", useSample:"Use the sample listing", sampleLabel:"SAMPLE LISTING – not a real property",
       voVoice:"Voice", voLang:"Narration language", voVoiceHint:"Preset voices only. No voice is cloned or copied from anyone.", voWrite:"Write the script from my facts", voAi:"Draft with AI",
       voScript:"Script (edit freely)", voMake:"Create the voiceover", voDone:"Voiceover ready", voLabel:"AI-generated narration", voDownload:"Download audio",
-      voWords:"words", voFits:"fits a clip of this length", voNeedFacts:"Add the address and price first.", voChecking:"Checking the script…", voClean:"Passed the fair-housing and no-invented-facts checks.",
+      voWords:"words", voFits:"fits a clip of this length", voElNotConfigured:"ElevenLabs voiceover is not configured", pvNarration:"AI-generated narration plays with this preview.", voNeedFacts:"Add the address and price first.", voChecking:"Checking the script…", voClean:"Passed the fair-housing and no-invented-facts checks.",
       voFlagged:"Fix the flagged wording to continue.", voMade:"Creating…", voBlock:"Create the voiceover before making the video, or untick AI voiceover in your order.",
       stTitle:"Virtually stage empty rooms", stHint:"Add digital furniture to photos of empty rooms. Turn it on per photo.", stWhatTitle:"What virtual staging does and doesn’t do",
       st1:"It adds only movable furniture and decor: sofas, beds, tables, rugs, lamps, plants.", st2:"It never changes walls, floors, windows, doors, fixtures, views, or the size or shape of the room.", st3:"It never hides or removes a defect.",
@@ -587,7 +590,7 @@
       fHint:"La narración lee tus características tal como las escribas. Escríbelas en el idioma de la narración para que suene mejor.", useSample:"Usar el listado de muestra", sampleLabel:"LISTADO DE MUESTRA – no es una propiedad real",
       voVoice:"Voz", voLang:"Idioma de la narración", voVoiceHint:"Solo voces predefinidas. No se clona ni se copia la voz de nadie.", voWrite:"Escribir el guion con mis datos", voAi:"Borrador con IA",
       voScript:"Guion (edítalo libremente)", voMake:"Crear la voz en off", voDone:"Voz en off lista", voLabel:"Narración generada con IA", voDownload:"Descargar audio",
-      voWords:"palabras", voFits:"cabe en un clip de esta duración", voNeedFacts:"Agrega primero la dirección y el precio.", voChecking:"Revisando el guion…", voClean:"Pasó las revisiones de vivienda justa y de datos no inventados.",
+      voWords:"palabras", voFits:"cabe en un clip de esta duración", voElNotConfigured:"La voz en off de ElevenLabs no está configurada", pvNarration:"La narración generada con IA suena con esta vista previa.", voNeedFacts:"Agrega primero la dirección y el precio.", voChecking:"Revisando el guion…", voClean:"Pasó las revisiones de vivienda justa y de datos no inventados.",
       voFlagged:"Corrige el texto marcado para continuar.", voMade:"Creando…", voBlock:"Crea la voz en off antes de hacer el video, o desmarca la voz en tu pedido.",
       stTitle:"Amueblar virtualmente cuartos vacíos", stHint:"Agrega muebles digitales a fotos de cuartos vacíos. Actívalo foto por foto.", stWhatTitle:"Lo que el amueblado virtual hace y no hace",
       st1:"Solo agrega muebles y decoración movibles: sofás, camas, mesas, alfombras, lámparas, plantas.", st2:"Nunca cambia paredes, pisos, ventanas, puertas, instalaciones, vistas, ni el tamaño o la forma del cuarto.", st3:"Nunca oculta ni quita un defecto.",
@@ -1060,6 +1063,18 @@
         $("pvFinal").classList.remove("hidden"); $("pvAgain").classList.remove("hidden");
         $("pvFinal").disabled = false;
         $("pvFinal").textContent = t("pvFinal") + " \u2014 " + cru(job.final_credits);
+        var pvAudio = $("pvNarrationAudio"), pvNote = $("pvNarrationNote");
+        if (job.narration_url) {
+          pvAudio.src = job.narration_url;
+          pvNote.textContent = t("pvNarration"); pvNote.classList.remove("hidden");
+          var syncPv = function () { try { pvAudio.currentTime = $("player").currentTime; } catch (e) {} };
+          $("player").onplay = function () { syncPv(); var pp2 = pvAudio.play(); if (pp2 && pp2.catch) pp2.catch(function () {}); };
+          $("player").onpause = function () { pvAudio.pause(); };
+          $("player").onseeked = syncPv;
+        } else {
+          pvAudio.removeAttribute("src"); pvNote.classList.add("hidden");
+          $("player").onplay = null; $("player").onpause = null; $("player").onseeked = null;
+        }
         var shotsNote = !job.stitched && job.preview_shots && job.preview_shots.length > 1;
         $("pvShotsNote").textContent = shotsNote ? t("pvShots") : "";
         $("pvShotsNote").classList.toggle("hidden", !shotsNote);
@@ -1210,8 +1225,13 @@
   function fillOptions() {
     var vs = $("voVoice"), ls_ = $("voLang"), cv = vs.value || "warm", cl = ls_.value || lang;
     var voices = studioOpts ? studioOpts.voices : [{ id: "warm", label: { en: "Warm", es: "Cálida" } }];
-    vs.innerHTML = ""; voices.forEach(function (v) { var o = document.createElement("option"); o.value = v.id; o.textContent = v.label[lang] || v.label.en; vs.appendChild(o); });
+    var el = studioOpts && studioOpts.elevenlabs;
+    var elBlocked = !!(el && !el.configured && studioOpts.live);
+    vs.innerHTML = ""; voices.forEach(function (v) { var o = document.createElement("option"); o.value = v.id; o.textContent = v.label[lang] || v.label.en; if (elBlocked && v.provider === "elevenlabs") o.disabled = true; vs.appendChild(o); });
     vs.value = cv;
+    if (elBlocked && vs.selectedOptions[0] && vs.selectedOptions[0].disabled) vs.value = "warm";
+    var elNote = $("voElNote");
+    if (elNote) { elNote.textContent = el && !el.configured ? t("voElNotConfigured") : ""; elNote.classList.toggle("hidden", !(el && !el.configured)); }
     ls_.innerHTML = ""; [["en", lang === "es" ? "Inglés" : "English"], ["es", lang === "es" ? "Español" : "Spanish"]].forEach(function (l) { var o = document.createElement("option"); o.value = l[0]; o.textContent = l[1]; ls_.appendChild(o); });
     ls_.value = voLangPicked ? cl : lang;
     ["capLang", "cardLang"].forEach(function (id) {
@@ -1299,7 +1319,7 @@
         var bin = atob(r.b.audio.base64), arr = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
         if (voAudioUrl) URL.revokeObjectURL(voAudioUrl);
         voAudioBytes = arr; voAudioUrl = URL.createObjectURL(new Blob([arr], { type: r.b.audio.mime }));
-        $("voAudio").src = voAudioUrl; $("voDownload").href = voAudioUrl;
+        $("voAudio").src = voAudioUrl; $("voDownload").href = voAudioUrl; $("voDownload").download = r.b.audio.mime === "audio/mpeg" ? "voiceover.mp3" : "voiceover.wav";
         $("voNotice").textContent = r.b.notice || ""; $("voResult").classList.remove("hidden"); $("voMake").disabled = false; refresh(); loadOptions(); // the balance changed
       }).catch(function () { voBusy = false; $("voMake").textContent = voMakeLabel(); $("voMake").disabled = false; $("voErr").textContent = t("network"); });
   };
