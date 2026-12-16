@@ -66,7 +66,9 @@ export function createKitBundleHandler(deps) {
           if (!job || job.account !== account) return res.status(404).json({ error: "No such video job.", code: "not_found" });
           videoStatus = job.status || "";
           const staged = !!(job.studio && job.studio.export_metadata && job.studio.export_metadata.virtually_staged);
-          if (job.status === "succeeded" && job.videoUrl) {
+          // A 360p preview draft is never a deliverable: publishing with a
+          // preview job id falls back to "Video coming soon" + originals.
+          if (job.kind !== "preview" && job.status === "succeeded" && job.videoUrl) {
             // A virtually staged clip without its burned-in label is held,
             // same rule as /api/video-studio publish.
             if (staged && !(job.studio && job.studio.composed_url)) videoHeld = true;
