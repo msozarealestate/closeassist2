@@ -48,7 +48,7 @@ export function createVideoPreviewHandler(deps) {
       if (action === "preview") {
         const r = await startPreview({ body, deps, cfg, account });
         if (!r.job) return res.status(r.status).json(r.body);
-        return res.status(202).json(publicPreview(r.job, { owner: ownerView }));
+        return res.status(202).json(publicPreview(r.job, { owner: ownerView, env: deps.env }));
       }
       if (action === "status") {
         const id = String(body.job_id || body.preview_job_id || "");
@@ -60,12 +60,12 @@ export function createVideoPreviewHandler(deps) {
         }
         if (job.status === "running") {
           if (!(await redis.setNx(`lv:lock:${id}`, "1", 300))) {
-            return res.status(200).json(publicPreview(job, { owner: ownerView }));
+            return res.status(200).json(publicPreview(job, { owner: ownerView, env: deps.env }));
           }
           try { job = await advancePreviewJob({ job, redis, deps, cfg }); }
           finally { await redis.del(`lv:lock:${id}`).catch(() => {}); }
         }
-        return res.status(200).json(publicPreview(job, { owner: ownerView }));
+        return res.status(200).json(publicPreview(job, { owner: ownerView, env: deps.env }));
       }
       if (action === "render_final") {
         const r = await renderFinal({ previewId: body.preview_job_id || body.job_id, deps, cfg, account });

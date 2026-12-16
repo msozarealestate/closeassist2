@@ -40,6 +40,10 @@ import { createShare, MAX_SHARE_BYTES } from "../lib/share-store.js";
 import { loadJob } from "../lib/video-store.js";
 import { isPackSeconds, narrationTarget, mainSeconds, MAX_PACK_IMAGES } from "../lib/video-pack-config.js";
 import { MOTIONS, DEFAULT_MOTION, FIX_LIMITS, FIX_POLICY } from "../lib/video-studio-config.js";
+import {
+  voiceoverEnabled, elevenLabsConfigured, elevenLabsOptions, elevenLabsVoiceById,
+  createElevenLabsTts, VoiceoverNotConfiguredError, CUSTOM_VOICE_ID_ENABLED, isValidCustomVoiceId,
+} from "../lib/elevenlabs-tts.js";
 
 export const config = { maxDuration: 120 }; // a 60-second narration takes the voice service a while
 
@@ -114,8 +118,14 @@ export function createVideoStudioHandler(deps) {
           caps.captions = null;
           for (const kind of ["voiceover", "staging", "captions"]) caps[kind] = { used: await capUsed(redis, { kind, account, now: now() }), cap: cap(kind) };
         }
+        const elOn = voiceoverEnabled(deps.env);
+        const el = elOn ? elevenLabsOptions(deps.env) : null;
         return res.status(200).json({
-          voices: VOICES.map((v) => ({ id: v.id, label: v.label })), default_voice: DEFAULT_VOICE,
+          voices: [
+            ...(el ? el.voices : []),
+            ...VOICES.map((v) => ({ id: v.id, label: v.label })),
+          ], default_voice: DEFAULT_VOICE,
+          ...(el ? { elevenlabs: el } : {}),
           languages: Object.fromEntries(Object.entries(LANGUAGES).map(([k, v]) => [k, { label: v.label, bcp47: v.bcp47 }])),
           rooms: ROOM_TYPES, styles: STYLES, default_style: DEFAULT_STYLE,
           staging_rules: STAGING_RULES, labels: { staged: STAGED_LABEL, staged_long: STAGED_LABEL_LONG, voiceover: VOICEOVER_LABEL },
@@ -159,8 +169,25 @@ export function createVideoStudioHandler(deps) {
         if (action === "check") return res.status(200).json({ flags, words: wordCount(script), word_budget: wordBudget(duration, lang) });
 
         // voiceover
-        const voice = voiceById(body.voice || DEFAULT_VOICE);
+        // ElevenLabs presets exist only behind LISTING_VIDEO_VOICEOVER_ENABLED.
+        // A custom voice id is rejected while that option is off, before any
+        // cap, charge, or provider call. No cloning, no uploaded voices.
+        if (body.custom_voice_id != null && String(body.custom_voice_id).trim() !== "") {
+          if (!CUSTOM_VOICE_ID_ENABLED || !isValidCustomVoiceId(body.custom_voice_id)) {
+            return res.status(400).json({ error: "Pick one of the preset voices.", code: "bad_voice" });
+          }
+        }
+        const elVoice = voiceoverEnabled(deps.env) ? elevenLabsVoiceById(body.voice || "") : null;
+        const voice = elVoice || voiceById(body.voice || DEFAULT_VOICE);
         if (!voice) return res.status(400).json({ error: "Pick one of the preset voices.", code: "bad_voice" });
+        // ElevenLabs runs only when the flag is on AND providers are live.
+        // Live with no key: gracefully unavailable (503) before the cap or
+        // any charge. Providers stubbed: the free stub runs, as today.
+        const useElevenLabs = !!elVoice && live;
+        if (useElevenLabs && !elevenLabsConfigured(deps.env) && !deps.elevenLabsTts) {
+          const err = new VoiceoverNotConfiguredError();
+          return res.status(err.status).json({ error: err.message, code: err.code });
+        }
         if (scriptBlocks(flags)) {
           return res.status(422).json({ error: "The script has wording that breaks the fair-housing or no-invented-facts rules. Fix the flagged parts, then try again. Nothing was sent or charged.", code: "script_flagged", flags });
         }
@@ -196,7 +223,10 @@ export function createVideoStudioHandler(deps) {
         const fail = async (status, message, code) => { await giveBack(); return res.status(status).json({ error: `${message} Your daily allowance and credits were returned.`, code, refunded: true }); };
         let audio;
         try {
-          audio = await deps.providers.synthesize({ text: script, voice: { id: voice.id, providerVoice: voice.providerVoice }, language: LANGUAGES[lang].bcp47 });
+          audio = useElevenLabs
+            ? await (deps.elevenLabsTts || createElevenLabsTts({ apiKey: deps.env.ELEVENLABS_API_KEY, fetchImpl: deps.fetchImpl }))
+                .synthesize({ text: script, voice: { id: voice.id }, language: LANGUAGES[lang].bcp47 })
+            : await deps.providers.synthesize({ text: script, voice: { id: voice.id, providerVoice: voice.providerVoice }, language: LANGUAGES[lang].bcp47 });
         } catch (err) {
           return fail(err && err.status ? err.status : 502, `The voice service did not finish: ${err && err.message}.`, (err && err.code) || "provider_failed");
         }
@@ -209,15 +239,15 @@ export function createVideoStudioHandler(deps) {
         if (!audio.stub) {
           const cfg = deps.storageConfig();
           if (!cfg.ok) return fail(503, "Storage is not connected, so the narration could not be kept.", "storage_not_configured");
-          try { audioUrl = await deps.makeBlob(cfg).putAsset(`listing-video/narration/${refId}.wav`, audio.bytes, audio.mime); }
+          try { audioUrl = await deps.makeBlob(cfg).putAsset(`listing-video/narration/${refId}.${audio.mime === "audio/mpeg" ? "mp3" : "wav"}`, audio.bytes, audio.mime); }
           catch (err) { return fail(502, "The narration could not be saved.", "storage_error"); }
         }
         const audioHash = sha256(audio.bytes);
         const redoAvailable = !owner && live && !redoClaim && !audio.stub; // this one was paid for, so its free redo is still unused
-        const receipt = signReceipt(secret, { t: "vo", account, script_sha256: sha256(Buffer.from(script)), voice: voice.id, lang, words: wordCount(script), audio_sha256: audioHash, duration_sec: audio.durationSec, ...(audioUrl ? { audio_url: audioUrl } : {}), ...(redoAvailable ? { rid: refId } : {}), iat: now() });
+        const receipt = signReceipt(secret, { t: "vo", account, script_sha256: sha256(Buffer.from(script)), voice: voice.id, provider: audio.provider || (audio.stub ? "stub" : "gemini"), lang, words: wordCount(script), audio_sha256: audioHash, duration_sec: audio.durationSec, ...(audioUrl ? { audio_url: audioUrl } : {}), ...(redoAvailable ? { rid: refId } : {}), iat: now() });
         return res.status(200).json({
           audio: { mime: audio.mime, base64: audio.bytes.toString("base64"), duration_sec: audio.durationSec, sha256: audioHash, stub: !!audio.stub },
-          voice: voice.id, lang, words: wordCount(script), label: VOICEOVER_LABEL, receipt,
+          voice: voice.id, provider: audio.provider || (audio.stub ? "stub" : "gemini"), lang, words: wordCount(script), label: VOICEOVER_LABEL, receipt,
           charged: !owner && live && !redoClaim, free_redo: redoAvailable ? { available: true, redo_of: receipt } : { available: false, used: !!redoClaim },
           ...(audio.stub ? { notice: "Demo audio: the voice service is not connected yet, so this track is silent." } : {}),
         });
