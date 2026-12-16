@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Weekly Seller Report — CloseAssist</title>
+<style>
+  :root { --ink:#1c1c1e; --muted:#666; --line:#e5e0d8; --accent:#b45309; --bg:#faf7f2; --card:#fff; }
+  * { box-sizing: border-box; }
+  body { font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; color:var(--ink); background:var(--bg); margin:0; padding:20px 16px 60px; }
+  .wrap { max-width:880px; margin:0 auto; }
+  h1 { font-size:24px; margin:0 0 4px; }
+  h2 { font-size:17px; margin:0 0 10px; }
+  .sub { color:var(--muted); margin:0 0 18px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:16px; margin-bottom:16px; }
+  .hint { color:var(--muted); font-size:13px; line-height:1.5; }
+  .err { color:#b91c1c; font-size:14px; }
+  .ok { color:#15803d; font-size:14px; }
+  label { display:block; font-size:13px; font-weight:600; margin:10px 0 4px; }
+  input, select, textarea { width:100%; padding:9px 10px; border:1px solid var(--line); border-radius:9px; font:inherit; font-size:14px; background:#fff; }
+  textarea { min-height:90px; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; }
+  .row > div { flex:1 1 160px; }
+  button { font:inherit; font-size:14px; font-weight:700; border-radius:10px; padding:9px 14px; border:1px solid var(--line); background:#fff; cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  .btns { display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; }
+  .badge { display:inline-block; font-size:11px; font-weight:800; letter-spacing:.04em; text-transform:uppercase; border-radius:999px; padding:2px 9px; vertical-align:middle; }
+  .badge.draft { background:#fef3c7; color:#92400e; }
+  .badge.approved { background:#dcfce7; color:#166534; }
+  .badge.sent { background:#dbeafe; color:#1e40af; }
+  .badge.paused { background:#e5e7eb; color:#374151; }
+  .listing { border-top:1px solid var(--line); padding:12px 0; }
+  .listing:first-of-type { border-top:none; }
+  .addr { font-weight:700; }
+  .meta { color:var(--muted); font-size:13px; }
+  .hidden { display:none; }
+  .preview { border:1px solid var(--line); border-radius:10px; padding:14px; background:#fff; margin-top:12px; overflow-wrap:anywhere; }
+  .preview h1 { font-size:21px; }
+  .preview h2 { font-size:16px; margin-top:20px; }
+  .preview .meta { color:var(--muted); font-size:13px; }
+  a.back { color:var(--accent); font-weight:700; text-decoration:none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <p><a class="back" href="/app.html">← CloseAssist</a></p>
+  <h1>Weekly Seller Report</h1>
+  <p class="sub">Every Tuesday, a draft market update for each of your sellers. You review and approve every report — nothing is ever sent automatically.</p>
+  <div id="gate"></div>
+
+  <div id="main" class="hidden">
+    <div class="card">
+      <h2>My seller listings</h2>
+      <p class="hint" id="configLine"></p>
+      <div id="listings"><p class="hint">Loading…</p></div>
+      <div class="btns">
+        <button class="primary" id="genAll">Generate this week's reports</button>
+      </div>
+      <p class="hint">Builds drafts for every listing that isn't paused. Drafts only — generating never approves or sends anything.</p>
+      <p id="genMsg"></p>
+    </div>
+
+    <div class="card">
+      <h2>Add a seller listing</h2>
+      <p class="hint">Our MLS copy doesn't store the listing agent, so you pick your listings by MLS #. The listing must already be in our local MLS copy; if it isn't found, add its ZIP so it can be searched there.</p>
+      <div class="row">
+        <div><label for="fMls">MLS #</label><input id="fMls" inputmode="numeric" placeholder="12345678"></div>
+        <div><label for="fZip">Listing ZIP (if needed)</label><input id="fZip" inputmode="numeric" placeholder="60098"></div>
+        <div><label for="fName">Seller first name (optional)</label><input id="fName"></div>
+        <div><label for="fEmail">Seller email (optional)</label><input id="fEmail" type="email"></div>
+        <div><label for="fLang">Report language</label>
+          <select id="fLang"><option value="en">English</option><option value="es">Español</option></select></div>
+        <div><label for="fExtraZips">Extra ZIPs (optional)</label><input id="fExtraZips" placeholder="60099, 60100"></div>
+      </div>
+      <div class="btns"><button class="primary" id="addBtn">Add listing</button></div>
+      <p id="addMsg"></p>
+    </div>
+
+    <div class="card hidden" id="editorCard">
+      <h2 id="editorTitle">Report</h2>
+      <p id="editorMeta" class="meta"></p>
+      <label for="eIntro">Intro line (optional — leave blank for the standard line)</label>
+      <input id="eIntro">
+      <label for="eNotes">Your fix notes for this house (only you write these)</label>
+      <textarea id="eNotes" placeholder="e.g. Touch up the front-door paint, clear the gutters, and let's talk about the back fence before next weekend."></textarea>
+      <div id="eConcessions"></div>
+      <div class="btns">
+        <button id="saveBtn">Save notes</button>
+        <button id="regenBtn">Regenerate draft</button>
+        <button class="primary" id="approveBtn">Approve</button>
+        <button id="exportBtn">Export / copy</button>
+        <button id="sendBtn">Send to seller</button>
+        <button disabled title="Phase 2">Make video — Coming in phase 2</button>
+      </div>
+      <p class="hint">Editing an approved report returns it to draft. Export and Send only work on an approved report. Send asks you to confirm first, and only ever goes to the seller email saved on the listing.</p>
+      <p id="editorMsg"></p>
+      <div class="preview" id="preview"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  function ls(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  var TOKEN = ls("closeassist-token");
+  function $(id) { return document.getElementById(id); }
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  function headers() { return { "Content-Type": "application/json", "x-app-token": TOKEN || "", "x-app-client": "closeassist-web" }; }
+  function api(body) {
+    return fetch("/api/seller-report", { method: "POST", headers: headers(), body: JSON.stringify(body) }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, status: r.status, j: j }; });
+    });
+  }
+  function gate(html) { $("gate").innerHTML = '<div class="card">' + html + "</div>"; }
+  function msg(id, text, cls) { var el = $(id); el.className = cls || ""; el.textContent = text || ""; }
+
+  var listings = [];
+  var current = null; // { listing, report }
+
+  function badge(status, dryRun) {
+    if (!status) return "";
+    var label = status === "sent" && dryRun ? "Sent (dry-run)" : status;
+    return ' <span class="badge ' + esc(status) + '">' + esc(label) + "</span>";
+  }
+
+  function renderListings() {
+    if (!listings.length) {
+      $("listings").innerHTML = '<p class="hint">No seller listings yet. Add your first one below.</p>';
+      return;
+    }
+    $("listings").innerHTML = listings.map(function (l, i) {
+      var latest = l.latestReport;
+      return '<div class="listing">' +
+        '<div><span class="addr">' + esc(l.address || l.listingId) + "</span>" +
+        (l.paused ? ' <span class="badge paused">Paused</span>' : "") +
+        (latest ? badge(latest.status, latest.sendDryRun) : "") + "</div>" +
+        '<div class="meta">' + esc([l.city, l.zip].filter(Boolean).join(", ")) + " · MLS # " + esc(l.listingId) +
+        (l.sellerName ? " · " + esc(l.sellerName) : "") +
+        (l.sellerEmail ? " · " + esc(l.sellerEmail) : " · no seller email saved") +
+        (latest ? " · week of " + esc(latest.week) : " · no report yet") + "</div>" +
+        '<div class="btns">' +
+        '<button data-act="open" data-i="' + i + '">' + (latest ? "Open report" : "Generate report") + "</button>" +
+        '<button data-act="pause" data-i="' + i + '">' + (l.paused ? "Unpause" : "Pause") + "</button>" +
+        '<button data-act="remove" data-i="' + i + '">Remove</button>' +
+        "</div></div>";
+    }).join("");
+    Array.prototype.forEach.call($("listings").querySelectorAll("button"), function (b) {
+      b.addEventListener("click", function () { listingAction(b.getAttribute("data-act"), Number(b.getAttribute("data-i"))); });
+    });
+  }
+
+  function loadListings() {
+    return api({ action: "listings" }).then(function (r) {
+      if (!r.ok) { msg("genMsg", r.j.error || "Could not load listings.", "err"); return; }
+      listings = r.j.listings || [];
+      renderListings();
+    });
+  }
+
+  function listingAction(act, i) {
+    var l = listings[i];
+    if (!l) return;
+    if (act === "pause") {
+      api({ action: "update_listing", listingId: l.listingId, paused: !l.paused }).then(loadListings);
+    } else if (act === "remove") {
+      if (!window.confirm("Remove " + (l.address || l.listingId) + " from My seller listings? Past reports are kept.")) return;
+      api({ action: "remove_listing", listingId: l.listingId }).then(function () {
+        if (current && current.listing.listingId === l.listingId) { current = null; $("editorCard").classList.add("hidden"); }
+        loadListings();
+      });
+    } else if (act === "open") {
+      openReport(l);
+    }
+  }
+
+  function openReport(l) {
+    var first = l.latestReport
+      ? api({ action: "preview", listingId: l.listingId })
+      : api({ action: "generate", listingId: l.listingId }).then(function (r) {
+          if (!r.ok) return r;
+          return api({ action: "preview", listingId: l.listingId });
+        });
+    first.then(function (r) {
+      if (!r.ok) { msg("genMsg", r.j.error || "Could not open that report.", "err"); return; }
+      current = { listing: l, report: r.j.report };
+      renderEditor(r.j.html);
+      loadListings();
+    });
+  }
+
+  function renderEditor(html) {
+    var report = current.report;
+    $("editorCard").classList.remove("hidden");
+    $("editorTitle").innerHTML = esc(report.subject.address || report.listingId) + badge(report.status, report.sendDryRun);
+    $("editorMeta").textContent = "Week of " + report.week + " · MLS # " + report.listingId +
+      (report.competition && report.competition.firstReport ? " · first report (current competition)" : "");
+    $("eIntro").value = report.intro || "";
+    $("eNotes").value = report.notes || "";
+    var sales = report.sales || [];
+    $("eConcessions").innerHTML = sales.length
+      ? "<label>Seller concessions you know about (optional — our MLS data doesn't have them)</label>" + sales.map(function (s) {
+          return '<div class="row"><div style="flex:2 1 220px"><input disabled value="' + esc(s.address || s.listingId || "") + '"></div>' +
+            '<div style="flex:3 1 260px"><input data-concession="' + esc(s.id) + '" placeholder="Concessions: not in our MLS data" value="' + esc(s.concession || "") + '"></div></div>';
+        }).join("")
+      : "";
+    $("approveBtn").disabled = report.status !== "draft";
+    $("exportBtn").disabled = report.status === "draft";
+    $("sendBtn").disabled = report.status === "draft" || (report.status === "sent" && !report.sendDryRun);
+    $("regenBtn").disabled = report.status !== "draft";
+    $("preview").innerHTML = html || "";
+    $("editorCard").scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  function refreshEditor() {
+    return api({ action: "preview", listingId: current.listing.listingId, week: current.report.week }).then(function (r) {
+      if (r.ok) { current.report = r.j.report; renderEditor(r.j.html); }
+      return r;
+    });
+  }
+
+  $("addBtn").addEventListener("click", function () {
+    msg("addMsg", "Adding…");
+    api({
+      action: "add_listing",
+      mlsNumber: $("fMls").value.trim(),
+      zip: $("fZip").value.trim(),
+      sellerName: $("fName").value.trim(),
+      sellerEmail: $("fEmail").value.trim(),
+      lang: $("fLang").value,
+      extraZips: $("fExtraZips").value.trim(),
+    }).then(function (r) {
+      if (!r.ok) { msg("addMsg", r.j.error || "Could not add that listing.", "err"); return; }
+      msg("addMsg", "Added " + (r.j.listing.address || r.j.listing.listingId) + ".", "ok");
+      $("fMls").value = ""; $("fZip").value = ""; $("fName").value = ""; $("fEmail").value = ""; $("fExtraZips").value = "";
+      loadListings();
+    });
+  });
+
+  $("genAll").addEventListener("click", function () {
+    msg("genMsg", "Generating drafts…");
+    api({ action: "generate" }).then(function (r) {
+      if (!r.ok) { msg("genMsg", r.j.error || "Generate failed.", "err"); return; }
+      var parts = ["Generated " + r.j.generated.length + " draft(s) for the week of " + r.j.week + "."];
+      if (r.j.skipped.length) parts.push("Skipped " + r.j.skipped.length + " (paused).");
+      if (r.j.errors.length) parts.push("Errors: " + r.j.errors.map(function (e) { return e.listingId + " — " + e.error; }).join("; "));
+      msg("genMsg", parts.join(" "), r.j.errors.length ? "err" : "ok");
+      loadListings();
+    });
+  });
+
+  $("saveBtn").addEventListener("click", function () {
+    if (!current) return;
+    var concessions = {};
+    Array.prototype.forEach.call($("eConcessions").querySelectorAll("[data-concession]"), function (input) {
+      concessions[input.getAttribute("data-concession")] = input.value.trim();
+    });
+    api({
+      action: "save_notes", listingId: current.listing.listingId, week: current.report.week,
+      notes: $("eNotes").value, intro: $("eIntro").value.trim(), concessions: concessions,
+    }).then(function (r) {
+      if (!r.ok) { msg("editorMsg", r.j.error || "Save failed.", "err"); return; }
+      msg("editorMsg", "Saved. Status: " + r.j.report.status + ".", "ok");
+      refreshEditor().then(loadListings);
+    });
+  });
+
+  $("regenBtn").addEventListener("click", function () {
+    if (!current) return;
+    api({ action: "generate", listingId: current.listing.listingId }).then(function (r) {
+      if (!r.ok) { msg("editorMsg", r.j.error || "Regenerate failed.", "err"); return; }
+      msg("editorMsg", "Draft regenerated (your notes were kept).", "ok");
+      refreshEditor().then(loadListings);
+    });
+  });
+
+  $("approveBtn").addEventListener("click", function () {
+    if (!current) return;
+    api({ action: "approve", listingId: current.listing.listingId, week: current.report.week }).then(function (r) {
+      if (!r.ok) { msg("editorMsg", r.j.error || "Approve failed.", "err"); return; }
+      msg("editorMsg", "Approved. You can now export it or send it.", "ok");
+      refreshEditor().then(loadListings);
+    });
+  });
+
+  $("exportBtn").addEventListener("click", function () {
+    if (!current) return;
+    api({ action: "export", listingId: current.listing.listingId, week: current.report.week }).then(function (r) {
+      if (!r.ok) { msg("editorMsg", r.j.error || "Export failed.", "err"); return; }
+      var blob = new Blob([r.j.html], { type: "text/html" });
+      var a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = r.j.filename;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000);
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(r.j.text).then(function () {
+          msg("editorMsg", "Printable HTML downloaded (open it and Save as PDF) and the plain-text version copied.", "ok");
+        }, function () {
+          msg("editorMsg", "Printable HTML downloaded (open it and Save as PDF).", "ok");
+        });
+      } else {
+        msg("editorMsg", "Printable HTML downloaded (open it and Save as PDF).", "ok");
+      }
+    });
+  });
+
+  $("sendBtn").addEventListener("click", function () {
+    if (!current) return;
+    var to = current.listing.sellerEmail || "";
+    if (!to) { msg("editorMsg", "Add the seller's email on this listing before sending.", "err"); return; }
+    if (!window.confirm("Send this approved report to " + to + "?")) return;
+    api({ action: "send", listingId: current.listing.listingId, week: current.report.week }).then(function (r) {
+      if (!r.ok) { msg("editorMsg", r.j.error || "Send failed.", "err"); return; }
+      msg("editorMsg", r.j.dryRun
+        ? "Dry-run: email isn't configured yet, so nothing left the server. The report is marked Sent (dry-run) and can be sent for real later."
+        : "Sent to " + to + ".", "ok");
+      refreshEditor().then(loadListings);
+    });
+  });
+
+  if (!TOKEN) {
+    gate("<h2>Please open the app first</h2><p class='hint'>This page uses your CloseAssist login.</p><p><a class='back' href='/app.html'>Open the app</a></p>");
+    return;
+  }
+  api({ action: "config" }).then(function (r) {
+    if (r.status === 404) {
+      gate("<h2>Weekly Seller Report is off</h2><p class='hint'>This feature is behind the WEEKLY_SELLER_REPORT_ENABLED flag, which is off. Nothing has changed in the rest of CloseAssist.</p>");
+      return;
+    }
+    if (r.status === 401 || r.status === 403) {
+      gate("<h2>Owner login needed</h2><p class='hint'>Weekly Seller Report is owner-only. Log in as the owner in the app, then come back.</p><p><a class='back' href='/app.html'>Open the app</a></p>");
+      return;
+    }
+    if (!r.ok) {
+      gate("<h2>Something went wrong</h2><p class='err'>" + esc(r.j.error || "Could not load.") + "</p>");
+      return;
+    }
+    $("main").classList.remove("hidden");
+    var d = r.j.defaults || {};
+    $("configLine").textContent =
+      "Defaults (changeable per listing): same ZIP plus extra ZIPs, " + d.radiusMiles + "-mile radius when coordinates exist, sales from the last " +
+      d.soldWindowDays + " days, comps within " + d.bedTolerance + " bedroom and " + d.sqftTolerancePct + "% of size. Email: " +
+      (r.j.email && r.j.email.mode === "resend" ? "configured" : "dry-run (nothing leaves the server)") +
+      (r.j.sync && r.j.sync.updatedAt ? ". MLS data last updated " + new Date(r.j.sync.updatedAt).toLocaleString() + "." : ".");
+    loadListings();
+  });
+})();
+</script>
+</body>
+</html>
