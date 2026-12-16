@@ -213,7 +213,7 @@ describe("well-known discovery from the metadata handler", () => {
     assert.equal(rw["/.well-known/openid-configuration"], "/api/oauth-metadata?doc=openid");
     // Existing routing is preserved.
     assert.equal(rw["/homes/:agent"], "/api/idx?view=page&agent=:agent");
-    assert.equal(v.crons.length, 2);
+    assert.equal(v.crons.length, 3);
 
     const hdr = v.headers.find((h) => h.source === "/oauth-authorize.html");
     assert.ok(hdr, "headers block for the authorize page");

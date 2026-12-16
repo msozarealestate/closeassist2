@@ -123,14 +123,16 @@ comparable set.
 The report week is the Tuesday (America/Chicago) of the current week, so a
 report generated any day that week lands under the same week key.
 
-### Optional scheduled draft run (proposed, NOT added)
+### Scheduled draft run (cron added, Miguel approved)
 
 `GET /api/seller-report` with the `CRON_SECRET` bearer (same
 `cronAuthorized` check as `/api/mls-sync`) builds **drafts only**, only on a
 Tuesday in America/Chicago, skipping listings that already have that week's
-report. It never approves and never sends (that path has no email sender).
-**No cron entry was added** (`vercel.json` untouched). Proposed entry for
-Miguel to approve:
+report. It never approves and never sends (that path has no email sender),
+and it only runs when `WEEKLY_SELLER_REPORT_ENABLED` is on. Miguel approved
+the scheduled draft run, and the cron entry is now in `vercel.json` (after
+`/api/idx-alerts`, with a 60-second `maxDuration` for
+`api/seller-report.js`, matching `api/idx-alerts.js`):
 
 ```json
 { "path": "/api/seller-report", "schedule": "0 13 * * 2" }
@@ -138,8 +140,8 @@ Miguel to approve:
 
 That is 7:00 AM CT while Central is on standard time (CST, UTC−6); during
 daylight time (CDT, UTC−5) the same UTC schedule fires at 8:00 AM CT — the
-usual Vercel Cron daylight-saving shift. Until Miguel approves adding it,
-the "Generate this week's reports" button on the page does the same job.
+usual Vercel Cron daylight-saving shift. The "Generate this week's
+reports" button on the page does the same job manually.
 
 ## Storage (new `wsr:` keys only)
 
@@ -153,7 +155,7 @@ the "Generate this week's reports" button on the page does the same job.
 
 No existing keys, sync fields, or replica records are changed.
 
-## MLS data in a private seller report — open broker question
+## MLS data in a private seller report — broker approved
 
 The report includes closed sales, close prices, and days on market from the
 replica — fields the public IDX pages deliberately leave out under the
@@ -164,8 +166,9 @@ Midwest Real Estate Data LLC (MRED) as distributed by MLS GRID." — plus the
 replica's "data last updated" time, and shows no broker-only fields (the
 replica doesn't hold any; report records are whitelisted in `compView`).
 
-**Question for Miguel / his broker before first real send:** confirm that a
-private weekly report to his own seller may include sold prices and DOM.
+**Broker approval recorded:** Miguel's broker approved showing sold prices
+and days on market in a private weekly report to his own seller. The
+MRED/MLS GRID source line stays on every report.
 
 ## Phase 2: narrated screen-style video (stub only)
 
@@ -190,8 +193,8 @@ report after Miguel clicks Make video.
 
 Only one new name: `WEEKLY_SELLER_REPORT_ENABLED` (off by default, not set
 anywhere, `.env.example` untouched). Everything else already exists:
-`APP_SECRET`, the Upstash Redis pair, `CRON_SECRET` (only if the cron is
-approved), and the email pair (`RESEND_API_KEY`, `ALERTS_FROM_EMAIL`) that
+`APP_SECRET`, the Upstash Redis pair, `CRON_SECRET` (for the Tuesday cron),
+and the email pair (`RESEND_API_KEY`, `ALERTS_FROM_EMAIL`) that
 decides dry-run vs real send.
 
 ## Open questions for Miguel
@@ -206,8 +209,6 @@ decides dry-run vs real send.
    (email needs the provider configured; today it is dry-run)?
 4. Should the narrated video be phase 2, and is a screen-scroll style with
    a synthetic voice acceptable to sellers?
-5. Broker question above: sold prices + DOM in a private seller report.
-6. Approve the proposed Tuesday cron entry, or keep the manual button?
 
 ## Tests
 

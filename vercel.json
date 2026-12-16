@@ -7,6 +7,10 @@
     {
       "path": "/api/idx-alerts",
       "schedule": "20 * * * *"
+    },
+    {
+      "path": "/api/seller-report",
+      "schedule": "0 13 * * 2"
     }
   ],
   "functions": {
@@ -30,6 +34,9 @@
       "maxDuration": 20
     },
     "api/idx-alerts.js": {
+      "maxDuration": 60
+    },
+    "api/seller-report.js": {
       "maxDuration": 60
     },
     "api/slide-tour.js": {
