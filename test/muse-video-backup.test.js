@@ -7,7 +7,7 @@ import { createVideoJobHandler } from "../api/video-job.js";
 import { geminiVideoModel, MUSE_VIDEO_MODEL } from "../lib/ai-models.js";
 import { buildBody } from "../lib/gemini-omni.js";
 import {
-  buildMuseStartBody, createMuseVideo, decodeMuseOperation, MUSE_START_URL, MUSE_STATUS_URL,
+  buildMuseStartBody, createMuseVideo, decodeMuseOperation, MUSE_START_BODY_LIMIT, MUSE_START_URL, MUSE_STATUS_URL,
 } from "../lib/muse-video.js";
 import {
   createListingVideoProvider, museIsPrimary, shouldFallbackToBackup, videoBackupActive,
@@ -401,6 +401,72 @@ describe("fallback policy", () => {
     assert.equal(res.body.provider, undefined);
     assert.equal(res.body.fallback, undefined);
     noSecrets(res.body);
+  });
+
+  test("a failed Gemini job starts Muse once, even when Muse then returns 500", async () => {
+    const { calls, fetchImpl } = recorder((url) => {
+      if (url.includes("generativelanguage")) return httpResult(200, { id: "int-fail", status: "failed", error: { message: "no video" } });
+      return httpResult(500, { error: { message: "muse down" } });
+    });
+    const provider = createListingVideoProvider(liveEnv(), { fetchImpl });
+    await assert.rejects(provider.startJob(clipParams()), (err) => {
+      assert.equal(err.fallbackAttempted, true);
+      assert.match(err.message, /also failed/);
+      return true;
+    });
+    assert.equal(calls.filter((c) => c.url === GEMINI_URL).length, 1);
+    assert.equal(calls.filter((c) => c.url === MUSE_START_URL).length, 1);
+  });
+
+  test("photos that would exceed the async start cap are hosted, not inlined", async () => {
+    const big = Buffer.alloc(220 * 1024, 7);
+    const hosted = "https://blob.example/listing-video/muse-ref.jpg";
+    let uploads = 0;
+    const { calls, fetchImpl } = recorder(() => httpResult(202, { operation: { gatewayJobId: "job_big" } }));
+    const muse = createMuseVideo({
+      apiKey: GATEWAY_KEY,
+      fetchImpl,
+      uploadImage: async (img) => { uploads += 1; assert.equal(img.bytes.length, big.length); return hosted; },
+    });
+    const inline = buildMuseStartBody(clipParams({ images: [{ bytes: big, mime_type: "image/jpeg" }] }));
+    assert.ok(Buffer.byteLength(JSON.stringify(inline)) > MUSE_START_BODY_LIMIT);
+    const job = await muse.startJob(clipParams({ images: [{ bytes: big, mime_type: "image/jpeg" }] }));
+    assert.equal(job.id.startsWith("muse:"), true);
+    assert.equal(uploads, 1);
+    assert.equal(calls[0].body.inputReferences[0].type, "url");
+    assert.equal(calls[0].body.inputReferences[0].url, hosted);
+    assert.equal(calls[0].body.inputReferences[0].data, undefined);
+    assert.ok(Buffer.byteLength(JSON.stringify(calls[0].body)) <= MUSE_START_BODY_LIMIT);
+    const bare = createMuseVideo({
+      apiKey: GATEWAY_KEY,
+      fetchImpl: () => { throw new Error("network"); },
+    });
+    await assert.rejects(
+      bare.startJob(clipParams({ images: [{ bytes: big, mime_type: "image/jpeg" }] })),
+      (err) => /too large to send inline/.test(err.message) && /Nothing was sent/.test(err.message),
+    );
+  });
+
+  test("360p previews are not sent to Muse, as primary or as backup", async () => {
+    const { calls, fetchImpl } = recorder((url) => {
+      if (url.includes("ai-gateway")) throw new Error("gateway must not be called");
+      return httpResult(503, { error: { message: "down" } });
+    });
+    const backup = createListingVideoProvider(liveEnv(), { fetchImpl });
+    await assert.rejects(backup.startJob(clipParams({ resolution: "360p" })), /HTTP 503/);
+    assert.deepEqual(calls.map((c) => c.url), [GEMINI_URL]);
+
+    const primaryCalls = [];
+    const primary = createMuseVideo({
+      apiKey: GATEWAY_KEY,
+      fetchImpl: async (url) => { primaryCalls.push(String(url)); return httpResult(202, { operation: { gatewayJobId: "nope" } }); },
+    });
+    await assert.rejects(primary.startJob(clipParams({ resolution: "360p" })), (err) => {
+      assert.match(err.message, /only renders 720p/);
+      assert.match(err.message, /Nothing was sent or charged/);
+      return true;
+    });
+    assert.equal(primaryCalls.length, 0);
   });
 
   test("fallback classification", () => {

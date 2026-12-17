@@ -39,6 +39,8 @@ Listing Video still starts on Gemini Omni. Muse is a backup, not a new default.
 
 `lib/muse-video.js` calls Vercel AI Gateway (`POST /v4/ai/video-model/start` and `/status`) for `meta/muse-video-2.0`. It does not add the AI SDK. The key is `AI_GATEWAY_API_KEY`, sent only as `Authorization: Bearer`. The adapter accepts the same prompt, reference photos, duration, and aspect ratio the listing pipeline already sends. Clips are 720p (16:9 → 1280x720, 9:16 → 720x1280), 4–30 seconds. Gateway list price read 2026-12-17 is **$0.08 per second**. The spend guard still estimates Gemini at $0.07/s, so a fallback clip can cost about one cent more per second than the reservation.
 
+Reference photos that would push the async start over AI Gateway's 300 KiB cap are stored in Blob first and sent as URLs. Muse only renders 720p, so a 360p preview is never sent to it (as primary or as backup).
+
 The backup runs only when **all** of these are true:
 
 - `AI_PROVIDERS_LIVE=1`
