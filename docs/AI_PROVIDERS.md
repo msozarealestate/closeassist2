@@ -10,6 +10,7 @@ Everything here is behind **`AI_PROVIDERS_LIVE`**. Unset or `0`, the add-ons sta
 | Contract-to-Close contract and deadline review / extraction | `C2C_MODEL` | `claude-opus-5-5` |
 | AI captions | `CAPTIONS_MODEL` | `claude-haiku-5-5` |
 | Video (720p) | `VIDEO_MODEL` | `gemini-omni-1.2-flash` |
+| Video backup (720p, only when `AI_PROVIDERS_LIVE=1` and the backup is enabled) | `VIDEO_BACKUP_ENABLED`, `VIDEO_BACKUP_MODEL`, `AI_GATEWAY_API_KEY` | off; model `meta/muse-video-2.0` |
 | Voiceover (preset voices only) | `VOICEOVER_MODEL` | `gemini-3.8-flash-tts` |
 | Virtual staging (2K) | `STAGING_MODEL`, `STAGING_IMAGE_SIZE` | `gemini-nano-banana-2.1`, `2K` |
 
@@ -31,6 +32,25 @@ Prices read on 2026-12-05 from vendor price trackers: Sonnet 5.5 $2 / $10 per mi
 - Anthropic shut down Claude Sonnet 4.5 (`claude-sonnet-4-5`) on November 30, 2026. A call to that ID now fails. The replacement is `claude-sonnet-5-5` (already the default for `MODEL`).
 - Google now sends Gemini Omni 1.1 Flash (`gemini-omni-1.1-flash`) requests to Omni 1.2 Flash and bills the 1.2 rate. The default for `VIDEO_MODEL` is already `gemini-omni-1.2-flash`.
 - A repo-wide search on 2026-12-06 found **no production fallback or hardcoded default** still using those retired IDs. Defaults live in `lib/ai-models.js`. If a Vercel env var is pinned to a retired ID, that pin still wins over the default; leave the var unset (or set it to the current ID) so calls do not fail.
+
+## Video backup: Meta Muse Video 2.0
+
+Listing Video still starts on Gemini Omni. Muse is a backup, not a new default.
+
+`lib/muse-video.js` calls Vercel AI Gateway (`POST /v4/ai/video-model/start` and `/status`) for `meta/muse-video-2.0`. It does not add the AI SDK. The key is `AI_GATEWAY_API_KEY`, sent only as `Authorization: Bearer`. The adapter accepts the same prompt, reference photos, duration, and aspect ratio the listing pipeline already sends. Clips are 720p (16:9 → 1280x720, 9:16 → 720x1280), 4–30 seconds. Gateway list price read 2026-12-17 is **$0.08 per second**. The spend guard still estimates Gemini at $0.07/s, so a fallback clip can cost about one cent more per second than the reservation.
+
+The backup runs only when **all** of these are true:
+
+- `AI_PROVIDERS_LIVE=1`
+- `VIDEO_BACKUP_ENABLED=1` (or `VIDEO_BACKUP_MODEL=meta/muse-video-2.0`)
+- the Gemini start failed because of a timeout, HTTP 429, HTTP 5xx, or another provider error (a local validation 400 is not retried)
+- `AI_GATEWAY_API_KEY` is set
+
+If the key is missing, the backup does not call the gateway. The request fails with a message that names `AI_GATEWAY_API_KEY` and does not include a key value. While `AI_PROVIDERS_LIVE` is off, Muse is never called, even if the backup flag, `VIDEO_MODEL`, and the gateway key are all set. Studio voiceover, staging, and scripts stay on their free stubs.
+
+Set `VIDEO_MODEL=meta/muse-video-2.0` (with the live switch and the gateway key) to make Muse the primary model instead of a backup. That does nothing until the live switch is on; Gemini requests never send the Muse model id.
+
+The job record stores `videoProvider` (`gemini`, `muse`, or `mixed`) and `model`. The public response gains `provider`, `model`, and `fallback: true` only when the clip did not come from the normal Gemini path, so existing Gemini responses stay the same shape. Leave the backup flag on until an in-flight Muse clip has been polled to completion; the poll uses the same provider that started it.
 
 ## Voiceover: Gemini TTS
 `POST https://generativelanguage.googleapis.com/v1beta/interactions` (Interactions API), key in the `x-goog-api-key` header only. Preset voice names only (`lib/video-studio-config.js`). The reply is a 24 kHz mono WAV; its length is read from the header. Language is detected from the text. The narration must fit the clip (checked; refunded if it does not). The WAV is kept in Blob so the composer can lay it under the video; its address is inside the signed receipt, never sent to the page. TTS price is $9 per million audio tokens through 2026-12-31 and doubles on 2027-01-01 (25 audio tokens per second).
@@ -113,6 +133,7 @@ Spend guard (real dollars, server-side only): staging 6 cents, voiceover 1 cent,
 ## Env vars to set before turning it on (names only)
 Already in use: `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `KV_REST_API_URL`, `KV_REST_API_TOKEN` (or the `UPSTASH_REDIS_REST_*` pair), `BLOB_READ_WRITE_TOKEN`, `APP_SECRET`, `VIDEO_ALLOW_AGENTS`.
 New: `AI_PROVIDERS_LIVE` (the switch). Optional: `MODEL`, `C2C_MODEL`, `CAPTIONS_MODEL`, `VIDEO_MODEL`, `VOICEOVER_MODEL`, `STAGING_MODEL`, `STAGING_IMAGE_SIZE`, `COMPOSE_SNAPSHOT_ID`, `PACK_CHAIN_FRAMES`, `TEXT_THINKING`, `ANTHROPIC_VERSION`.
+Listing Video backup (off unless the live switch is on): `AI_GATEWAY_API_KEY`, `VIDEO_BACKUP_ENABLED`, `VIDEO_BACKUP_MODEL`. Set `VIDEO_MODEL=meta/muse-video-2.0` only to make Muse the primary video model. Do not put key values in this repo or in Vercel comments.
 If `MODEL` is already pinned to an old or retired model in Vercel (for example Sonnet 4.5, shut down November 30, 2026), that pin wins over the new default and those calls will fail; remove it to get `claude-sonnet-5-5`. The same applies to `VIDEO_MODEL` if it still names Omni 1.1 Flash: set it to `gemini-omni-1.2-flash` or leave it unset.
 
 ## First live smoke test

@@ -12,7 +12,8 @@ import { getBranding } from "../lib/video-branding.js";
 import { buildPrompt } from "../lib/video-prompt.js";
 import { createGuard, GuardError } from "../lib/video-guard.js";
 import { STORAGE_NOT_CONFIGURED, saveJob } from "../lib/video-store.js";
-import { setCors, gateVideo, defaultDeps, publicJob, isOwnerRequest } from "../lib/video-http.js";
+import { setCors, gateVideo, defaultDeps, publicJob, isOwnerRequest, providerNotConfigured } from "../lib/video-http.js";
+import { recordJobProvider } from "../lib/video-generation.js";
 import { finishJob } from "../lib/video-finish.js";
 import { billingStorageConfig, getBalanceTenths } from "../lib/billing-store.js";
 import { tenthsToCredits } from "../lib/billing-config.js";
@@ -33,9 +34,7 @@ export function createVideoHandler(deps) {
 
     const cfg = deps.storageConfig();
     if (!cfg.ok) return res.status(503).json({ error: STORAGE_NOT_CONFIGURED, code: "storage_not_configured", missing: cfg.missing });
-    if (!deps.hasProviderKey()) {
-      return res.status(503).json({ error: "GEMINI_API_KEY is not set on the server. Nothing was sent or charged.", code: "provider_not_configured" });
-    }
+    if (!deps.hasProviderKey()) return res.status(503).json(providerNotConfigured(deps));
 
     let body;
     try { body = typeof req.body === "string" ? JSON.parse(req.body) : (req.body || {}); }
@@ -117,7 +116,7 @@ export function createVideoHandler(deps) {
     }
 
     const job = {
-      id, account, ...(billing ? { billing } : {}), model: videoModel(deps.env), providerId: started.id, status: "running",
+      id, account, ...(billing ? { billing } : {}), model: started.model || videoModel(deps.env), providerId: started.id, status: "running",
       duration: input.duration, ratio: input.ratio, resolution: input.resolution,
       hasPeople: input.hasPeople, acknowledgements: input.acknowledgements,
       prompt: input.prompt.slice(0, 2000), imageCount: input.images.length,
@@ -125,6 +124,7 @@ export function createVideoHandler(deps) {
       ...(studio ? { studio } : {}),
       estimateCents: cents, reservation, refunded: false, createdAt: now, updatedAt: now,
     };
+    recordJobProvider(job, started);
     try {
       await saveJob(redis, job, JOB_TTL_SECONDS);
       // Rare: Gemini returned the finished video inline already.
