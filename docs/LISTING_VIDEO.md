@@ -55,6 +55,9 @@ browser (video.html) ──POST /api/video──▶ validate → guard.reserve �
 | Name | Required | Notes |
 |---|---|---|
 | `GEMINI_API_KEY` | yes | Miguel's Google AI Studio key (paid tier). Server-side only; never sent to the browser. |
+| `AI_GATEWAY_API_KEY` | only for Muse backup | Vercel AI Gateway key for `meta/muse-video-2.0`. Server-side only. Leave unset until the backup is wanted. |
+| `VIDEO_BACKUP_ENABLED` | no (default off) | `1` uses Muse when Gemini cannot start a clip. Also requires `AI_PROVIDERS_LIVE=1`. |
+| `VIDEO_BACKUP_MODEL` | no | Set to `meta/muse-video-2.0` to turn the same backup on. |
 | `KV_REST_API_URL` + `KV_REST_API_TOKEN` | yes | Upstash Redis, set automatically by Vercel's Upstash Marketplace integration. `UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN` also work. |
 | `BLOB_READ_WRITE_TOKEN` | yes | Set automatically when a Vercel Blob store is connected to the project. |
 | `VIDEO_DAILY_SPEND_CAP_USD` | no (default `5`) | Estimated dollars per America/Chicago day. |

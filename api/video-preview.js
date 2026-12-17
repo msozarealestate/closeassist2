@@ -11,7 +11,7 @@
 //   render_final start the 720p final from an approved preview's stored
 //                inputs. Fresh render, never an upscale. Idempotent.
 import { STORAGE_NOT_CONFIGURED, loadJob } from "../lib/video-store.js";
-import { setCors, gateVideo, defaultDeps, publicJob, isOwnerRequest } from "../lib/video-http.js";
+import { setCors, gateVideo, defaultDeps, publicJob, isOwnerRequest, providerNotConfigured } from "../lib/video-http.js";
 import {
   previewsEnabled, startPreview, advancePreviewJob, renderFinal, publicPreview,
 } from "../lib/video-preview.js";
@@ -41,9 +41,7 @@ export function createVideoPreviewHandler(deps) {
 
     try {
       if (action === "preview" || action === "render_final") {
-        if (!deps.hasProviderKey()) {
-          return res.status(503).json({ error: "GEMINI_API_KEY is not set on the server. Nothing was sent or charged.", code: "provider_not_configured" });
-        }
+        if (!deps.hasProviderKey()) return res.status(503).json(providerNotConfigured(deps));
       }
       if (action === "preview") {
         const r = await startPreview({ body, deps, cfg, account });
