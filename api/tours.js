@@ -15,6 +15,8 @@ import { getPerson, listPeople, logActivity } from "../lib/crm-store.js";
 import { CrmError } from "../lib/crm-core.js";
 import { createShare, readShare, revokeShare, verifyShareToken } from "../lib/share-store.js";
 import { gate, readBody, defaultDeps, chicagoDay } from "../lib/present-http.js";
+import { showingtimeEnabled, cleanConnection, buildRequestPayload, buildTourIcs, SHOWINGTIME_URL, REQUEST_STATUSES } from "../lib/showingtime.js";
+import { getConnection, saveConnection, deleteConnection, getRequests, saveRequests } from "../lib/st-store.js";
 
 export const config = { maxDuration: 20 };
 
@@ -217,6 +219,69 @@ export function createToursHandler(deps) {
       if (action === "revoke") {
         const out = await revokeShare(redis, { id: String(body.shareId || ""), account });
         return res.status(out.ok ? 200 : 404).json(out.ok ? { ok: true } : { error: "Share link not found.", code: "not_found" });
+      }
+
+      // ── ShowingTime layer (SHOWINGTIME_ENABLED). No password is stored
+      // and nothing is submitted to ShowingTime from here: requests are
+      // prepared in CloseAssist, the agent submits them in their own
+      // ShowingTime session, and statuses are tracked here. ──
+      if (action === "stStatus") {
+        if (!showingtimeEnabled(env)) return res.status(200).json({ enabled: false });
+        const conn = await getConnection(redis, account);
+        return res.status(200).json({ enabled: true, url: SHOWINGTIME_URL, connected: !!conn, connection: conn });
+      }
+      if (action.startsWith("st")) {
+        if (!showingtimeEnabled(env)) return res.status(404).json({ error: "The ShowingTime layer isn't turned on.", code: "showingtime_off" });
+
+        if (action === "stConnect") {
+          const out = cleanConnection(body.connection || body, nowMs);
+          if (!out.ok) return res.status(400).json({ error: out.error, code: "bad_connection" });
+          await saveConnection(redis, account, out.connection);
+          return res.status(200).json({ connected: true, connection: out.connection });
+        }
+        if (action === "stDisconnect") {
+          await deleteConnection(redis, account);
+          return res.status(200).json({ ok: true });
+        }
+
+        const tour = await getTour(redis, String(body.id || ""), account);
+        if (!tour) return res.status(404).json({ error: "Tour not found.", code: "not_found" });
+
+        if (action === "stPrepare") {
+          const conn = await getConnection(redis, account);
+          if (!conn) return res.status(400).json({ error: "Connect ShowingTime first (your ShowingTime email — no password is stored).", code: "st_not_connected" });
+          const rec = await getRequests(redis, tour);
+          for (const stop of tour.stops || []) {
+            const cur = rec.requests[stop.listingId];
+            if (!cur || cur.status === "prepared") rec.requests[stop.listingId] = buildRequestPayload(tour, stop, conn, nowMs);
+          }
+          rec.account = tour.account;
+          await saveRequests(redis, rec);
+          return res.status(200).json({ requests: (tour.stops || []).map((st) => rec.requests[st.listingId]).filter(Boolean), url: SHOWINGTIME_URL });
+        }
+
+        if (action === "stRequests") {
+          const rec = await getRequests(redis, tour);
+          return res.status(200).json({ requests: (tour.stops || []).map((st) => rec.requests[st.listingId]).filter(Boolean) });
+        }
+
+        if (action === "stSetStatus") {
+          const status = String(body.status || "");
+          if (!REQUEST_STATUSES.includes(status)) return res.status(400).json({ error: "Unknown request status.", code: "bad_status" });
+          const rec = await getRequests(redis, tour);
+          const req = rec.requests[String(body.listingId || "")];
+          if (!req) return res.status(400).json({ error: "Prepare the showing requests first.", code: "no_request" });
+          req.status = status;
+          if (body.confirmationCode !== undefined) req.confirmationCode = s(body.confirmationCode, 60).trim();
+          req.updatedAt = nowMs;
+          await saveRequests(redis, rec);
+          return res.status(200).json({ request: req });
+        }
+
+        if (action === "stIcs") {
+          const rec = await getRequests(redis, tour);
+          return res.status(200).json({ ics: buildTourIcs(tour, rec.requests, nowMs), filename: `showing-tour-${tour.date}.ics` });
+        }
       }
 
       return res.status(400).json({ error: "Unknown action.", code: "bad_action" });

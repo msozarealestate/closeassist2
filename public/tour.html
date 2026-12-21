@@ -100,6 +100,21 @@
       <div id="saved" style="margin-top:10px"></div>
     </div>
 
+    <div class="card noprint hidden" id="stcard">
+      <h2>4 · ShowingTime requests</h2>
+      <p class="hint" style="margin:0 0 10px">ShowingTime doesn't offer an app API, so CloseAssist prepares the exact showing requests for this tour and tracks their status here — you submit them in your own ShowingTime session. <b>Your ShowingTime password is never asked for or stored.</b></p>
+      <div id="st-conn"></div>
+      <div id="st-body" class="hidden">
+        <div class="row" style="margin-top:12px">
+          <button class="btn moss" id="st-prepare">Prepare showing requests</button>
+          <a class="btn" id="st-open" href="https://app.showingtime.com" target="_blank" rel="noopener" style="text-decoration:none;color:var(--ink)">Open ShowingTime ↗</a>
+          <button class="btn" id="st-ics">Download calendar (.ics)</button>
+          <span class="err" id="st-err"></span>
+        </div>
+        <div id="st-requests"></div>
+      </div>
+    </div>
+
     <div class="card noprint">
       <h2>Saved tours</h2>
       <div id="tours"><p class="hint">Loading…</p></div>
@@ -190,7 +205,7 @@
       $("title").value = t.title || ""; $("date").value = t.date || ""; $("start").value = t.startTime || "10:00"; $("per").value = t.minutesPerShowing || 30;
       var sel = $("person"); if (t.personId) sel.value = t.personId;
       plan = { schedule: { stops: t.stops, endTime: t.endTime, driveMinutes: t.driveMinutes, showingMinutes: t.minutesPerShowing * t.stops.length }, driveNote: x.j.driveNote, missing: [], unroutable: [] };
-      renderPlan();
+      renderPlan(); stOnTour();
       window.scrollTo({ top: 0, behavior: "smooth" });
     });
   }
@@ -250,7 +265,7 @@
       renderPlan();
       $("share").classList.remove("hidden"); $("print").classList.remove("hidden");
       $("saved").innerHTML = '<div class="ok">Tour saved' + (savedTour.personName ? " and attached to " + esc(savedTour.personName) : "") + ".</div>";
-      renderTours();
+      renderTours(); stOnTour();
     });
   });
 
@@ -273,6 +288,76 @@
     window.print();
   });
 
+  // ── ShowingTime layer ──
+  var stConn = null;
+  var ST_LABELS = { prepared: "Prepared — not sent yet", requested: "Requested in ShowingTime", confirmed: "Confirmed", declined: "Declined", cancelled: "Cancelled" };
+  function stRenderConn() {
+    var box = $("st-conn");
+    if (stConn) {
+      box.innerHTML = '<p style="margin:0">Connected as <b>' + esc(stConn.email) + "</b>" + (stConn.mlsId ? " · MLS ID " + esc(stConn.mlsId) : "") + (stConn.mlsName ? " · " + esc(stConn.mlsName) : "") +
+        ' &nbsp;<button class="btn" id="st-disconnect">Disconnect</button></p>';
+      $("st-disconnect").addEventListener("click", function () {
+        api({ action: "stDisconnect" }).then(function () { stConn = null; stRenderConn(); $("st-body").classList.add("hidden"); });
+      });
+      if (savedTour) $("st-body").classList.remove("hidden");
+    } else {
+      box.innerHTML = '<div class="grid">' +
+        '<div><label class="h" for="st-name">Your name</label><input type="text" id="st-name" maxlength="80"></div>' +
+        '<div><label class="h" for="st-email">ShowingTime email</label><input type="text" id="st-email" maxlength="120" placeholder="you@brokerage.com"></div>' +
+        '<div><label class="h" for="st-phone">Phone</label><input type="text" id="st-phone" maxlength="40"></div>' +
+        '<div><label class="h" for="st-mls">MLS agent ID</label><input type="text" id="st-mls" maxlength="30"></div></div>' +
+        '<div class="row" style="margin-top:10px"><button class="btn primary" id="st-connect">Save connection</button><span class="err" id="st-conn-err"></span></div>';
+      $("st-connect").addEventListener("click", function () {
+        api({ action: "stConnect", connection: { name: $("st-name").value, email: $("st-email").value, phone: $("st-phone").value, mlsId: $("st-mls").value } }).then(function (x) {
+          if (!x.ok) { $("st-conn-err").textContent = (x.j && x.j.error) || "Could not save the connection."; return; }
+          stConn = x.j.connection; stRenderConn();
+        });
+      });
+    }
+  }
+  function stRenderRequests(requests) {
+    if (!requests || !requests.length) { $("st-requests").innerHTML = ""; return; }
+    $("st-requests").innerHTML = requests.map(function (r) {
+      var opts = Object.keys(ST_LABELS).map(function (k) { return '<option value="' + k + '"' + (r.status === k ? " selected" : "") + ">" + ST_LABELS[k] + "</option>"; }).join("");
+      return '<div class="stop"><div style="flex:1"><div><b>' + esc(r.address) + '</b></div>' +
+        '<div class="meta">Requested window: ' + esc(r.windowLabel) + " (CT) · MLS #" + esc(r.listingId) + " · Listed by " + esc(r.listingOffice) + "</div></div>" +
+        '<select data-st-status="' + esc(r.listingId) + '" style="width:auto">' + opts + "</select>" +
+        '<input type="text" data-st-code="' + esc(r.listingId) + '" value="' + esc(r.confirmationCode || "") + '" placeholder="Confirmation code" style="width:150px"></div>';
+    }).join("");
+  }
+  function stLoadRequests() {
+    if (!savedTour || !stConn) return;
+    api({ action: "stRequests", id: savedTour.id }).then(function (x) { if (x.ok) stRenderRequests(x.j.requests); });
+  }
+  function stOnTour() { if (stConn && savedTour) { $("st-body").classList.remove("hidden"); stLoadRequests(); } }
+  $("st-prepare").addEventListener("click", function () {
+    $("st-err").textContent = "";
+    if (!savedTour) { $("st-err").textContent = "Save the tour first."; return; }
+    api({ action: "stPrepare", id: savedTour.id }).then(function (x) {
+      if (!x.ok) { $("st-err").textContent = (x.j && x.j.error) || "Could not prepare requests."; return; }
+      stRenderRequests(x.j.requests);
+    });
+  });
+  $("st-ics").addEventListener("click", function () {
+    if (!savedTour) { $("st-err").textContent = "Save the tour first."; return; }
+    api({ action: "stIcs", id: savedTour.id }).then(function (x) {
+      if (!x.ok) { $("st-err").textContent = "Could not build the calendar file."; return; }
+      var a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([x.j.ics], { type: "text/calendar" }));
+      a.download = x.j.filename; a.click();
+      setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
+    });
+  });
+  document.addEventListener("change", function (e) {
+    var sel = e.target.closest ? e.target.closest("[data-st-status]") : null;
+    if (sel && savedTour) api({ action: "stSetStatus", id: savedTour.id, listingId: sel.getAttribute("data-st-status"), status: sel.value });
+    var code = e.target.closest ? e.target.closest("[data-st-code]") : null;
+    if (code && savedTour) {
+      var row = code.closest(".stop"); var s = row ? row.querySelector("[data-st-status]") : null;
+      api({ action: "stSetStatus", id: savedTour.id, listingId: code.getAttribute("data-st-code"), status: s ? s.value : "requested", confirmationCode: code.value });
+    }
+  });
+
   // ── boot ──
   if (!TOKEN) { gateMsg("<p><b>Please open the app first.</b></p><p>This page uses your CloseAssist login.</p><p><a class='back' href='/app.html'>Open the app</a></p>"); return; }
   if (ACCT === "guest") { gateMsg("<p><b>Agent accounts only.</b></p><p>The shared guest login can't plan tours.</p><p><a class='back' href='/app.html'>Back to the app</a></p>"); return; }
@@ -280,6 +365,9 @@
     if (x.status === 404) { gateMsg("<p><b>This tool isn't turned on yet.</b></p><p>The Showing Tour Planner is built but switched off. It turns on with the TOUR_PLANNER_ENABLED setting.</p><p><a class='back' href='/app.html'>Back to the app</a></p>"); return; }
     if (!x.ok) { gateMsg("<p><b>Session expired.</b></p><p><a class='back' href='/app.html'>Log in again</a></p>"); return; }
     $("main").classList.remove("hidden");
+    api({ action: "stStatus" }).then(function (z) {
+      if (z.ok && z.j.enabled) { $("stcard").classList.remove("hidden"); stConn = z.j.connection || null; stRenderConn(); }
+    });
     var d = new Date(); $("date").value = d.toISOString().slice(0, 10);
     api({ action: "people" }).then(function (y) {
       if (y.ok) $("person").innerHTML = '<option value="">No contact</option>' + y.j.people.map(function (p) { return '<option value="' + esc(p.id) + '">' + esc(p.name || p.id) + "</option>"; }).join("");
