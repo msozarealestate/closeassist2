@@ -13,12 +13,15 @@
 //        mail scanners can't use the link up; POST signs in and redirects). IDX_PORTAL_ENABLED.
 //   POST /api/idx { action: "portal_*" }  client portal (cookie session): portal_link, portal_me,
 //        portal_state, portal_fav, portal_note, portal_showing, portal_search_save/delete, portal_alerts, portal_logout
+//   POST /api/idx { action: "portal_ai_search" }  plain-language search (PORTAL_AI_SEARCH_ENABLED)
 //   GET  /homes/<slug>/account            the client page (no-store)
 //   GET|POST /api/idx?unsub=<token>  listing-alert unsubscribe (one-click POST per
 //        RFC 8058; GET shows a confirm button). Always answers, even with the flags off.
 // OFF unless IDX_PUBLIC_ENABLED is set: every route answers 404 until then.
 // Reads only our local MRED replica + our Blob photo copies. No MLS Grid
-// request, no AI call happens on a visitor's request.
+// request happens on a visitor's request. Plain-language search
+// (PORTAL_AI_SEARCH_ENABLED, off by default) sends only the buyer's words
+// to the model, never a listing record.
 import { idxEnabled, idxMapEnabled, displayableCached, syncInfo, isStale, search, mapPins, facets, findListing, toCard, toDetail, notices, publicAgent, readRateLimit } from "../lib/idx-public.js";
 import { idxAgent } from "../lib/idx-agents.js";
 import { renderPage, notFoundHtml } from "../lib/idx-page.js";
@@ -31,6 +34,8 @@ import { readBody, defaultDeps, chicagoDay } from "../lib/present-http.js";
 import { portalEnabled, portalPost, consumeLink, createSession, cookieHeader, firstSignInOptIn, parseCookie, readSession } from "../lib/idx-portal.js";
 import { recordTrackEvent, linkVisitorToContact, linkVisitorByToken, issueLinkToken, trackRateLimited } from "../lib/idx-tracking.js";
 import { renderPortalPage } from "../lib/idx-portal-page.js";
+import { aiSearchEnabled, runPortalAiSearch } from "../lib/portal-ai-search.js";
+import { injectPortalAiSearch } from "../lib/portal-ai-search-ui.js";
 import { createEmailSender } from "../lib/email-send.js";
 import { alertsEnabled, recordSearchSignup, verifyUnsub, unsubscribePerson, EMAIL_OPT_IN_TEXT, SMS_CONSENT_TEXT } from "../lib/idx-alerts.js";
 
@@ -154,12 +159,14 @@ export function createIdxHandler(deps) {
           } catch (e) { console.error("idx portal link error", e && e.message); }
         }
         if (!portalEnabled(env)) return res.status(404).json({ error: "Not found.", code: "not_found" });
+        if (String(body.action || "").startsWith("portal_ai_") && !aiSearchEnabled(env)) return res.status(404).json({ error: "Not found.", code: "not_found" });
         // sign-in link requests are the only portal call that is open to bots: same spam floor + IP budget as the other forms
         if (body.action === "portal_link" && (await rateLimit(redis, { ip, formId: `idx:${agent.slug}`, nowMs }))) return res.status(429).json({ error: "Too many requests. Please wait a few minutes.", code: "rate_limited" });
         return portalPost({
           redis, env, agent, body, req, res, nowMs, today: chicagoDay(nowMs),
           sender: deps.makeEmailSender ? deps.makeEmailSender(redis) : createEmailSender({ env, redis }),
           loadRecs: async () => { const i = await syncInfo(redis); return displayableCached(redis, zips, { stamp: i.updatedAt, nowMs }); },
+          handleAiSearch: aiSearchEnabled(env) ? (ctx) => runPortalAiSearch({ ...ctx, generate: deps.generate, hasAiKey: deps.hasAiKey }) : null,
         });
       }
       if (await rateLimit(redis, { ip, formId: `idx:${agent.slug}`, nowMs })) return res.status(429).json({ error: "Too many requests. Please wait a few minutes.", code: "rate_limited" });
@@ -213,7 +220,9 @@ export function createIdxHandler(deps) {
       if (!portalEnabled(env)) return notFound(req, res, true);
       res.setHeader("Cache-Control", "no-store");
       res.setHeader("Content-Type", "text/html; charset=utf-8");
-      return res.send(renderPortalPage({ agent: publicAgent(agent), notices: notices({ agent, updatedAt: info.updatedAt, zips, areaLabel }) }));
+      let page = renderPortalPage({ agent: publicAgent(agent), notices: notices({ agent, updatedAt: info.updatedAt, zips, areaLabel }) });
+      if (aiSearchEnabled(env)) page = injectPortalAiSearch(page);
+      return res.send(page);
     }
     if (isPage) {
       const boot = {
