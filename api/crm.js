@@ -22,6 +22,7 @@ import { PRESENT_NOT_CONFIGURED } from "../lib/present-redis.js";
 import { setCors, gate, readBody, chicagoDay } from "../lib/present-http.js";
 import { defaultDeps } from "../lib/crm-http.js";
 import { portalEnabled, portalSummaryFor } from "../lib/idx-portal.js";
+import { aiSearchEnabled, listPlainSearches, agentAiAction } from "../lib/portal-ai-search.js";
 import { alertsEnabled, alertsSummaryFor, saveSearch, getSearch, deleteSearch } from "../lib/idx-alerts.js";
 import { idxEnabled } from "../lib/idx-public.js";
 import { IDX_AGENTS } from "../lib/idx-agents.js";
@@ -266,7 +267,9 @@ export function createCrmHandler(deps) {
           await savePersonRaw(redis, p);
         } else if (action !== "idxAlerts") return res.status(400).json({ error: "Unknown action.", code: "bad_action" });
         const fresh = await getPerson(redis, id, account);
-        return res.status(200).json({ alerts: { ...(await alertsSummaryFor(redis, fresh, env)), ...(portalEnabled(env) ? { homes: await portalSummaryFor(redis, fresh) } : {}) } });
+        const alerts = { ...(await alertsSummaryFor(redis, fresh, env)), ...(portalEnabled(env) ? { homes: await portalSummaryFor(redis, fresh) } : {}) };
+        if (aiSearchEnabled(env)) alerts.plainSearches = await listPlainSearches(redis, fresh.id);
+        return res.status(200).json({ alerts });
       }
 
       // ── home-search site activity (lib/idx-tracking.js) ──
@@ -517,6 +520,15 @@ export function createCrmHandler(deps) {
           } catch { errors++; }
         } else errors++;
         return res.status(200).json({ pushed, pulled, merged, errors });
+      }
+
+      if (action === "idxAiAdjust" || action === "idxAiSave" || action === "idxAiList") {
+        if (!aiSearchEnabled(env)) return res.status(404).json({ error: "Not found.", code: "not_found" });
+        const p = await getPerson(redis, id, account);
+        await agentAiAction({ redis, person: p, account, action, body, nowMs });
+        const freshAi = await getPerson(redis, id, account);
+        const alertsAi = { ...(await alertsSummaryFor(redis, freshAi, env)), ...(portalEnabled(env) ? { homes: await portalSummaryFor(redis, freshAi) } : {}), plainSearches: await listPlainSearches(redis, freshAi.id) };
+        return res.status(200).json({ alerts: alertsAi });
       }
 
       return res.status(400).json({ error: "Unknown action.", code: "bad_action" });

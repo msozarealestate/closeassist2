@@ -389,6 +389,7 @@
   Object.assign(T.en, {
     hmFavs: "Saved homes", hmSaved: "saved", hmNone: "None yet.", hmNotes: "Notes", hmShow: "Showing requests", hmPortal: "This client has signed in to their own homes page.",
     homesT: "Homes & listing alerts", ssAdd: "+ Set up a saved search for this client", ssWhere: "City or ZIP", ssMin: "Min price", ssMax: "Max price", ssBeds: "Beds (min)", ssBaths: "Baths (min)", ssStatus: "Status", ssFreq: "Email", ssSave: "Save search", ssOptNote: "Emails only go out after the client opts in on your search page.", ssOptedIn: "opted in", ssSms: "text consent on file (texts not sent yet)", ssLast: "Last alert", ssDry: "dry run", ssList: "Saved searches", ssOpen: "Open on site", ssNone: "No saved searches yet.", ssInstant: "Also email right away when a favorite home changes (never 9 p.m.–8 a.m. CT)", ssDelQ: "Delete this saved search?", ssDel: "Delete",
+    aiT: "Plain-language searches", aiNone: "No plain-language searches yet.", aiSave: "Save as listing alert", aiAdjust: "Update filters", aiCounts: "{e} exact · {c} close", aiSrcAi: "Read with AI", aiSrcLocal: "Read on this server", aiSaved: "Saved as an alert", aiAny: "Any type", aiHouse: "House", aiCondo: "Condo", aiTown: "Townhouse",
     snapT: "Lead snapshot", snapRegen: "Regenerate", snapSample: "SAMPLE — made-up demo data, not a real property", snapHome: "Their home", snapVisited: "Open house they visited",
     snapUpdated: "Updated {when}", vEstimate: "Value", vHistory: "Price & listing history", vNext: "Suggested next step", est_cma: "Comp-based estimate", est_agent: "Your estimate",
     estCma: "From {n} nearby sales · {c} confidence · not an appraisal", conf_high: "high", conf_medium: "medium", conf_low: "low", estAgent: "Entered by you", noEst: "No estimate yet.",
@@ -404,6 +405,7 @@
   Object.assign(T.es, {
     hmFavs: "Casas guardadas", hmSaved: "guardada", hmNone: "Ninguna aún.", hmNotes: "Notas", hmShow: "Solicitudes de visita", hmPortal: "Este cliente ya entró a su página de casas.",
     homesT: "Casas y alertas", ssAdd: "+ Crear una búsqueda guardada para este cliente", ssWhere: "Ciudad o código postal", ssMin: "Precio mínimo", ssMax: "Precio máximo", ssBeds: "Recámaras (mín.)", ssBaths: "Baños (mín.)", ssStatus: "Estado", ssFreq: "Correo", ssSave: "Guardar búsqueda", ssOptNote: "Solo se envían correos cuando el cliente acepta en su página de búsqueda.", ssOptedIn: "aceptó", ssSms: "consentimiento de texto guardado (aún no se envían textos)", ssLast: "Última alerta", ssDry: "prueba", ssList: "Búsquedas guardadas", ssOpen: "Ver en el sitio", ssNone: "Aún no hay búsquedas guardadas.", ssInstant: "También enviar en cuanto cambie una casa favorita (nunca de 9 p.m. a 8 a.m. CT)", ssDelQ: "¿Eliminar esta búsqueda guardada?", ssDel: "Eliminar",
+    aiT: "Búsquedas en lenguaje natural", aiNone: "Aún no hay búsquedas en lenguaje natural.", aiSave: "Guardar como alerta", aiAdjust: "Actualizar filtros", aiCounts: "{e} exactas · {c} cercanas", aiSrcAi: "Leída con IA", aiSrcLocal: "Leída en este servidor", aiSaved: "Guardada como alerta", aiAny: "Cualquier tipo", aiHouse: "Casa", aiCondo: "Condominio", aiTown: "Casa adosada",
     snapT: "Resumen del prospecto", snapRegen: "Regenerar", snapSample: "MUESTRA — datos de demostración, no es una propiedad real", snapHome: "Su casa", snapVisited: "Casa abierta que visitó",
     snapUpdated: "Actualizado {when}", vEstimate: "Valor", vHistory: "Historial de precio y listado", vNext: "Siguiente paso sugerido", est_cma: "Estimado con comparables", est_agent: "Tu estimado",
     estCma: "De {n} ventas cercanas · confianza {c} · no es un avalúo", conf_high: "alta", conf_medium: "media", conf_low: "baja", estAgent: "Lo escribiste tú", noEst: "Aún no hay estimado.",
@@ -611,10 +613,32 @@
       h += "<h3>" + esc(t("hmShow")) + " (" + hm.showings.length + ")</h3>" + (hm.showings.length ? hm.showings.map(function (s) { return "<div style='border-top:1px solid var(--line);padding:6px 0'><b>MLS #" + esc(s.id) + "</b> — " + esc(s.address) + " <span class='muted'>· " + esc(fmtTs(s.at)) + "</span></div>"; }).join("") : "<div class='muted'>" + esc(t("hmNone")) + "</div>");
       if (hm.portal) h += "<div class='muted' style='margin-top:6px'>" + esc(t("hmPortal")) + "</div>";
     }
+    if (Array.isArray(a.plainSearches)) {
+      h += "<h3>" + esc(t("aiT")) + "</h3>";
+      h += a.plainSearches.length ? a.plainSearches.map(function (s) {
+        var f = s.filters || {};
+        var typeOpts = [["", t("aiAny")], ["Single Family Residence", t("aiHouse")], ["Condominium", t("aiCondo")], ["Townhouse", t("aiTown")]].map(function (o) { return "<option value='" + o[0] + "'" + (f.type === o[0] ? " selected" : "") + ">" + esc(o[1]) + "</option>"; }).join("");
+        return "<div data-ai='" + esc(s.id) + "' style='border-top:1px solid var(--line);padding:8px 0'><b>" + esc(s.prompt || s.summary) + "</b><div class='muted'>" + esc(s.summary || "") + (s.exactCount == null ? "" : " · " + esc(t("aiCounts", { e: s.exactCount, c: s.closeCount }))) + " · " + esc(s.source === "ai" ? t("aiSrcAi") : t("aiSrcLocal")) + (s.savedSearchId ? " · " + esc(t("aiSaved")) : "") + "</div>" +
+          "<div class='row' style='margin-top:6px'><input name='where' value='" + esc(f.where || "") + "' placeholder='" + esc(t("ssWhere")) + "' /><input name='max' value='" + esc(f.max || "") + "' placeholder='" + esc(t("ssMax")) + "' /><input name='beds' value='" + esc(f.beds || "") + "' placeholder='" + esc(t("ssBeds")) + "' /><input name='baths' value='" + esc(f.baths || "") + "' placeholder='" + esc(t("ssBaths")) + "' /><select name='type'>" + typeOpts + "</select></div>" +
+          "<div class='row' style='margin-top:6px'><button class='btn sm' type='button' data-ai-adjust='" + esc(s.id) + "'>" + esc(t("aiAdjust")) + "</button><button class='btn sm moss' type='button' data-ai-save='" + esc(s.id) + "'>" + esc(t("aiSave")) + "</button></div></div>";
+      }).join("") : "<div class='muted'>" + esc(t("aiNone")) + "</div>";
+    }
     h += "<label class='row muted' style='margin-top:8px'><input type='checkbox' id='ssInstant'" + (a.instantFavorites ? " checked" : "") + " /> <span>" + esc(t("ssInstant")) + "</span></label>";
     $("homesBody").innerHTML = h;
   }
   $("homesBody").addEventListener("click", function (e) {
+    var save = e.target.closest("[data-ai-save]");
+    if (save && CUR) {
+      api({ action: "idxAiSave", id: CUR.id, searchId: save.getAttribute("data-ai-save") }).then(function (j) { HOMES = j.alerts; renderHomes(); }).catch(function (e2) { $("homesErr").textContent = e2.message; });
+      return;
+    }
+    var adj = e.target.closest("[data-ai-adjust]");
+    if (adj && CUR) {
+      var box = adj.closest("[data-ai]");
+      var filters = { where: box.querySelector("[name=where]").value, max: box.querySelector("[name=max]").value, beds: box.querySelector("[name=beds]").value, baths: box.querySelector("[name=baths]").value, type: box.querySelector("[name=type]").value };
+      api({ action: "idxAiAdjust", id: CUR.id, searchId: adj.getAttribute("data-ai-adjust"), filters: filters }).then(function (j) { HOMES = j.alerts; renderHomes(); }).catch(function (e2) { $("homesErr").textContent = e2.message; });
+      return;
+    }
     var d = e.target.closest("[data-ssdel]"); if (!d) return;
     if (!confirm(t("ssDelQ"))) return;
     api({ action: "idxSearchDelete", id: CUR.id, searchId: d.getAttribute("data-ssdel") }).then(function (j) { HOMES = j.alerts; renderHomes(); }).catch(function (e2) { $("homesErr").textContent = e2.message; });
