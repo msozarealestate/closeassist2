@@ -1345,7 +1345,7 @@ function SellerNetSheet() {
       <p style={{ fontFamily: SAN, fontSize: 12.5, color: C.faint, lineHeight: 1.5, margin: 0 }}>Illinois seller net sheet. Fill in the deal — the sheet below builds itself as you type, and you can download it as a PDF for your seller. Tap <b>Estimate with AI</b> to fill typical title/recording/settlement costs, then override anything. State & county transfer taxes auto-calculate, Chicago sales include the seller's CTA transfer-tax share, and Cook County prorations use the 105% convention. <b>Estimate only — confirm with your title company.</b></p>
     </div>
 
-    <Field label="Your brokerage (shown on the sheet)"><input style={inputStyle} value={f.brokerage} onChange={(e) => set("brokerage", e.target.value)} placeholder={brandSuggest || "e.g. Smart Home Realty"} /></Field>
+    <Field label="Your brokerage (shown on the sheet)"><input style={inputStyle} value={f.brokerage} onChange={(e) => set("brokerage", e.target.value)} placeholder={brandSuggest || "e.g. Keller Williams ONEChicago"} /></Field>
     <Field label="Property address"><input style={inputStyle} value={f.address} onChange={(e) => set("address", e.target.value)} placeholder="9911 S Peoria St" /></Field>
     <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
       {fld("City", "city", "Chicago")}
@@ -1608,11 +1608,11 @@ function CommissionStatement() {
       <p style={{ fontFamily: SAN, fontSize: 12.5, color: C.faint, lineHeight: 1.5, margin: 0 }}>Fill in the deal — the sheet below builds itself in your brokerage's commission-statement format, totals included. Download it as a PDF for the title company. Leave a field blank and it stays off the sheet; commission, net, and totals calculate automatically.</p>
     </div>
 
-    <Field label="Your brokerage (shown on the statement)"><input style={inputStyle} value={f.brokerage} onChange={(e) => set("brokerage", e.target.value)} placeholder={brandSuggest || "e.g. Smart Home Realty"} /></Field>
+    <Field label="Your brokerage (shown on the statement)"><input style={inputStyle} value={f.brokerage} onChange={(e) => set("brokerage", e.target.value)} placeholder={brandSuggest || "e.g. Keller Williams ONEChicago"} /></Field>
     <Field label="Property address"><input style={inputStyle} value={f.address} onChange={(e) => set("address", e.target.value)} placeholder="1047 S Washington Ave, Kankakee, IL" /></Field>
     <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
       {moneyInput("Listing Broker", "listingBroker", "Coldwell Banker")}
-      {moneyInput("Buyer Broker", "buyerBroker", "Smart Home Realty")}
+      {moneyInput("Buyer Broker", "buyerBroker", "Keller Williams ONEChicago")}
     </div>
     <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
       {moneyInput("Purchase Price", "price", "$120,000")}

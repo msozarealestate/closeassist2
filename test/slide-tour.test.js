@@ -37,11 +37,11 @@ describe("slide-tour planner", () => {
     assert.equal(p.durationSeconds, 29.75); // 12*2.8 - 11*0.35
     const s = planSlideTour({
       photos: photos(3), includeSlate: true,
-      branding: { name: "Miguel Soza", brokerage: "Smart Home Realty", phone: "(773) 954-4604", colors: { primary: "#123456", accent: "#abcdef" } },
+      branding: { name: "Miguel Soza", brokerage: "Keller Williams ONEChicago", phone: "(773) 954-4604", colors: { primary: "#123456", accent: "#abcdef" } },
     });
     assert.equal(s.durationSeconds, 3 * 2.8 - 2 * 0.35 + 3);
     assert.equal(s.slateSpec.background, "#123456");
-    assert.deepEqual(s.slateSpec.lines.map((l) => l.text), ["Miguel Soza", "Smart Home Realty", "(773) 954-4604"]);
+    assert.deepEqual(s.slateSpec.lines.map((l) => l.text), ["Miguel Soza", "Keller Williams ONEChicago", "(773) 954-4604"]);
   });
   test("bad counts, ratio, and timing are rejected", () => {
     for (const n of [0, 2, 13]) {
@@ -178,7 +178,7 @@ describe("POST /api/slide-tour", () => {
     const { deps, redis } = slideDeps();
     const noBrand = await call(deps, { photos: dataPhotos(3), includeSlate: true });
     assert.equal(noBrand.statusCode, 400); assert.equal(noBrand.body.code, "slate_needs_brand");
-    await setBranding(redis, "owner", normalizeBranding({ name: "Miguel Soza", brokerage: "Smart Home Realty" }));
+    await setBranding(redis, "owner", normalizeBranding({ name: "Miguel Soza", brokerage: "Keller Williams ONEChicago" }));
     const res = await call(deps, { photos: dataPhotos(3), aspectRatio: "9:16", includeSlate: true });
     assert.equal(res.statusCode, 200);
     assert.equal(res.body.durationSeconds, 3 * 2.8 - 2 * 0.35 + 3);

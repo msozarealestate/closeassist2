@@ -394,7 +394,7 @@ test("12. rendering: source line, data-updated, notes escaped, no broker-only fi
     assert.ok(!preview.body.text.includes(bad), `text must not contain ${bad}`);
   }
   const report = preview.body.report;
-  const en = renderReportText({ ...report, lang: "en" }, { agent: { name: "Miguel Soza", brokerage: "Smart Home Realty" } });
+  const en = renderReportText({ ...report, lang: "en" }, { agent: { name: "Miguel Soza", brokerage: "Keller Williams ONEChicago" } });
   assert.ok(en.includes("MLS data last updated:"));
   assert.ok(en.includes("Are we priced to sell your house, or your neighbors'?"));
   const html = renderReportHtml(report, { printable: true });

@@ -79,7 +79,7 @@ test("unknown agent slug 404s; Miguel's page is the first configured", async () 
   assert.equal((await page(h, { agent: "someone-else" })).statusCode, 404);
   assert.equal((await page(h, { agent: "../etc" })).statusCode, 404);
   assert.equal(Object.keys(IDX_AGENTS)[0], "miguel-soza");
-  assert.equal(idxAgent("Miguel-Soza").brokerage, "Smart Home Realty");
+  assert.equal(idxAgent("Miguel-Soza").brokerage, "Keller Williams ONEChicago");
   assert.equal(idxAgent("constructor"), null);
 });
 
@@ -206,9 +206,9 @@ test("page carries every required notice, brokerage credit, last-updated time an
   assert.match(N.dmca1, /17 U\.S\.C\. § 512/); assert.match(N.dmca1, /msozarealestate@gmail\.com\.$/);
   assert.match(N.dmca2, /\(6\) a physical or electronic signature/);
   assert.equal(boot.search.results[0].office, "Other Brokerage A");
-  assert.equal(boot.agent.brokerage, "Smart Home Realty");
+  assert.equal(boot.agent.brokerage, "Keller Williams ONEChicago");
   assert.ok(p.body.includes('data-slot="mlsgrid-idx-icon"'), "logo slot on the first page with listings");
-  assert.ok(p.body.includes("<div class=\"brk\">Smart Home Realty</div>"), "brokerage named prominently in the header");
+  assert.ok(p.body.includes("<div class=\"brk\">Keller Williams ONEChicago</div>"), "brokerage named prominently in the header");
   assert.ok(!/search the mls|access the mls|search the blc/i.test(p.body));
   assert.ok(!/api\.mlsgrid\.com|media\.mlsgrid/i.test(p.body));
   // the detail view shows brokerage, MLS #, status and the participant contact together
