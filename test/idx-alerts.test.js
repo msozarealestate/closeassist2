@@ -342,7 +342,7 @@ test("email adapter: dry-run unless Resend is configured; never logs full addres
 });
 
 test("alerts stay dry-run while the agent's postal address is missing (CAN-SPAM)", async () => {
-  assert.equal(IDX_AGENTS["miguel-soza"].postalAddress, "121 E Commercial St, Suite B, Wood Dale, IL 60191");
+  assert.equal(IDX_AGENTS["miguel-soza"].postalAddress, "2211 N Elston Ave, Chicago, IL 60614");
   assert.equal(IDX_AGENTS["miguel-soza"].phone, "(773) 954-4604");
   assert.equal(IDX_AGENTS["miguel-soza"].dmcaEmail, "msozarealestate@gmail.com");
   const redis = await seeded([rec("1")]);
@@ -448,7 +448,7 @@ test("alert footer: brokerage postal address + 'Unsubscribe with one click'; no 
   await run(redis, s, NOW + 60000, { agents: IDX_AGENTS });
   const { html, text } = s.sent[0];
   for (const body of [html, text]) {
-    assert.ok(body.includes("121 E Commercial St, Suite B, Wood Dale, IL 60191"));
+    assert.ok(body.includes("2211 N Elston Ave, Chicago, IL 60614"));
     assert.ok(body.includes("Unsubscribe with one click"));
     assert.ok(!/reply stop/i.test(body));
   }

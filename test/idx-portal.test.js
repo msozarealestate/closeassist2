@@ -373,7 +373,7 @@ test("portal sign-in email: postal address + one-click unsubscribe in the footer
   await post(h, { action: "portal_link", email: "client@example.com" });
   const m = sent[0];
   for (const body of [m.html, m.text]) {
-    assert.ok(body.includes("121 E Commercial St, Suite B, Wood Dale, IL 60191"));
+    assert.ok(body.includes("2211 N Elston Ave, Chicago, IL 60614"));
     assert.ok(body.includes("unsubscribe with one click") || body.includes("Unsubscribe from listing alert emails with one click"));
     assert.ok(!/reply stop/i.test(body));
   }
